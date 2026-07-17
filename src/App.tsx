@@ -1,11 +1,46 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import reactLogo from "./assets/react.svg";
 import { invoke } from "@tauri-apps/api/core";
+import { getDb } from "./db/client";
 import "./App.css";
+
+type DbStatus = { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string };
+
+function DbStatusBanner({ status }: { status: DbStatus }) {
+  if (status.kind === "loading") {
+    return <p role="status">Initializing local database…</p>;
+  }
+  if (status.kind === "error") {
+    return (
+      <p role="alert" style={{ color: "crimson" }}>
+        Failed to initialize the local database: {status.message}
+      </p>
+    );
+  }
+  return <p role="status">Local database ready.</p>;
+}
 
 function App() {
   const [greetMsg, setGreetMsg] = useState("");
   const [name, setName] = useState("");
+  const [dbStatus, setDbStatus] = useState<DbStatus>({ kind: "loading" });
+
+  useEffect(() => {
+    let cancelled = false;
+    getDb()
+      .then(() => {
+        if (!cancelled) setDbStatus({ kind: "ready" });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          const message = error instanceof Error ? error.message : "Unknown error";
+          setDbStatus({ kind: "error", message });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function greet() {
     // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
@@ -15,6 +50,7 @@ function App() {
   return (
     <main className="container">
       <h1>Welcome to NexaNote</h1>
+      <DbStatusBanner status={dbStatus} />
 
       <div className="row">
         <a href="https://vite.dev" target="_blank">

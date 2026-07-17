@@ -5,7 +5,7 @@ project as of this writing and **should be re-verified against each
 package's actual `LICENSE` file at install time**, since licenses can change
 between versions. Nothing here is legal advice.
 
-## Installed Now (Step 1 — Base Project Only)
+## Installed Now (Step 1 base + Phase 1A additions)
 
 | Package | Intended Use | License | Acceptable for Private Personal Project? | Notes |
 |---|---|---|---|---|
@@ -17,24 +17,36 @@ between versions. Nothing here is legal advice.
 | `vite`, `@vitejs/plugin-react` | Dev server/bundler | MIT | Yes | |
 | Rust: `tauri`, `tauri-build` | Desktop shell/runtime | MIT/Apache-2.0 | Yes | |
 | Rust: `serde`, `serde_json` | Serialization | MIT/Apache-2.0 | Yes | |
+| `@tauri-apps/plugin-sql` (installed `^2.4.0`) | Official SQLite access from the frontend | MIT/Apache-2.0 | Yes | Installed in Phase 1A. Production `SqlDriver` implementation. |
+| Rust: `tauri-plugin-sql` (installed `2.4.0`, `sqlite` feature) | Official SQLite access, Rust side | MIT/Apache-2.0 | Yes | Installed in Phase 1A; registered in `src-tauri/src/lib.rs`. Only `sql:default` + `sql:allow-execute` capabilities granted (see docs/SECURITY.md) — no network-related permission requested. |
+| `zod` (installed `^4.4.3`) | Runtime validation | MIT | Yes | Installed in Phase 1A for domain schemas and row validation. |
+| `vitest` (installed `^3.2.7`) | Unit/repository testing | MIT | Yes | Installed in Phase 1A. |
+| `@types/node` (installed `^26.1.1`) | Type definitions for `node:sqlite`/`node:fs`/`node:os`/`node:path` used by the **test-only** SQLite driver | MIT | Yes | Dev dependency; never shipped in the production bundle (Vite only bundles what's reachable from `src/main.tsx`, which does not import the test driver). |
+| `eslint`, `typescript-eslint`, `@eslint/js` | Linting | MIT | Yes | Installed in Phase 1A to satisfy the `npm run lint` requirement; minimal flat-config setup, no React-specific plugins added yet. |
+
+**Note on `node:sqlite`**: the test-only SQLite driver
+(`src/db/testing/nodeSqliteDriver.ts`) uses Node's **built-in**
+`node:sqlite` module — not an npm package, so it has no separate license
+entry, but it is worth noting it is still an experimental Node API as of
+this writing (Node 22+). It is never imported from production code.
 
 ## Planned (Not Yet Installed) — Documented for Later Phases
 
 | Package | Intended Use | License | Acceptable? | Restrictions / Notes |
 |---|---|---|---|---|
-| `@tauri-apps/plugin-sql` | Official SQLite access | MIT/Apache-2.0 | Yes | Needed from Phase 1 (page repository). |
+| `zustand` | Ephemeral UI state | MIT | Yes | Not needed until UI work begins (Phase 1B+); deferred per "install only what's needed now". |
+| `tailwindcss`, shadcn/ui | Styling / UI components | MIT | Yes | Deferred to Phase 1B — Phase 1A has no UI beyond a minimal startup status line. |
 | `@blocknotejs/core`, `@blocknotejs/react`, `@blocknotejs/mantine` (core BlockNote packages) | Rich block editor | **MPL-2.0** (BlockNote core) | Yes, with care | MPL-2.0 is a weak-copyleft, file-level license: it permits closed-source/commercial use of the *combined* application, but modifications to MPL-licensed *files themselves* must be shared under MPL-2.0 if distributed. For NexaNote (a personal app not being distributed/sold as a product built on modified BlockNote source), this is acceptable — but if NexaNote is ever distributed to others, do not modify BlockNote's own source files without complying with MPL-2.0, or keep customization at the plugin/extension-API level instead. **Do not use `@blocknotejs/xl-*` packages** (e.g. XL PDF, XL email, XL multi-column, XL AI) — BlockNote's XL extensions are marketed as premium/business features and have historically required a commercial license for certain use cases; this is explicitly out of scope per project instructions. Re-verify current BlockNote licensing terms at blocknotejs.org before relying on this. |
-| `tailwindcss` | Utility CSS | MIT | Yes | |
-| `shadcn/ui` (generated components, not an npm package) | UI components | MIT | Yes | Code is copied into the repo, not installed as a dependency — review each generated component's header comment if any upstream attribution is included. |
-| `zustand` | Ephemeral UI state | MIT | Yes | |
-| `zod` | Runtime validation | MIT | Yes | |
 | `pdfjs-dist` (PDF.js) | PDF rendering | Apache-2.0 | Yes | Mozilla project. |
 | `@tanstack/react-table` | Table view | MIT | Yes | |
 | `@dnd-kit/core` (+ related dnd-kit packages) | Drag and drop | MIT | Yes | |
 | `@fullcalendar/react` + core/plugins | Calendar view | MIT (core packages) | Yes, with care | FullCalendar's core and most view plugins are MIT. FullCalendar also sells **premium plugins** (e.g. resource/timeline scheduler views) under a separate commercial license — do not add any FullCalendar "Premium" package without a paid license; stick to standard (dayGrid/timeGrid/list/interaction) plugins, which are free/MIT. |
-| `vitest` | Unit/repository testing | MIT | Yes | |
 | `@playwright/test` | E2E testing | Apache-2.0 | Yes | |
-| `uuid` (or `crypto.randomUUID()`) | UUID generation | MIT (if `uuid` package used) | Yes | Prefer built-in `crypto.randomUUID()` (Web Crypto, available in Tauri's WebView) to avoid an extra dependency if it meets uuid v4 needs. |
+
+`uuid` (npm package) was **not** needed: Phase 1A generates page ids via the
+built-in `crypto.randomUUID()` (Web Crypto, available in both Tauri's
+WebView and Node), avoiding an extra dependency entirely, as the original
+plan preferred.
 
 ## Purpose Summary (Why Each Is Needed)
 
@@ -72,9 +84,12 @@ between versions. Nothing here is legal advice.
   `@tauri-apps/plugin-opener`, `react`, `react-dom`, `typescript`, `vite`,
   Rust `tauri`/`tauri-build`/`serde`/`serde_json` — already installed by the
   scaffold.
-- **Needed early in Phase 1**: `@tauri-apps/plugin-sql`, `zod`, `zustand`,
-  `vitest`, `tailwindcss` (for the basic shell layout), and shadcn/ui
-  component generation as needed.
+- **Installed in Phase 1A**: `@tauri-apps/plugin-sql` + Rust
+  `tauri-plugin-sql`, `zod`, `vitest`, `@types/node` (test-only typings),
+  `eslint`/`typescript-eslint`/`@eslint/js`.
+- **Deferred to Phase 1B (UI work)**: `zustand`, `tailwindcss`, shadcn/ui
+  component generation — not installed in Phase 1A since there is no UI
+  state or styled UI to support yet.
 - **Needed later**: BlockNote (Phase 2), PDF.js (Phase 3), TanStack Table +
   dnd-kit (Phase 5/6), FullCalendar (Phase 6), Playwright (introduced once
   there's a stable flow to automate, likely end of Phase 1 or during Phase 2).

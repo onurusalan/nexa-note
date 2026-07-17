@@ -1,0 +1,15 @@
+import type { Migration } from "./types";
+import { migration0001Init } from "./0001_init";
+
+/**
+ * All migrations, in the order they must be considered by the runner.
+ * The runner re-sorts by `version` and rejects duplicate version numbers
+ * defensively, but this array is the canonical source of truth and should
+ * be kept in ascending order.
+ *
+ * To add a schema change: append a new `NNNN_description.ts` migration file
+ * exporting a `Migration`, and add it here. Never edit an already-applied
+ * migration's `up` statements after it has shipped — add a new migration
+ * instead.
+ */
+export const migrations: readonly Migration[] = [migration0001Init];

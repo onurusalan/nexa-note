@@ -1,5 +1,61 @@
 # NexaNote — Phase 1 Implementation Plan
 
+## Phase 1A Implementation Note (persistence foundation — complete)
+
+Phase 1A implemented the persistence foundation described across Tasks
+1–5 below (dependencies, SQLite init/migrations, domain types, page
+repository, Trash/favorites/recents), **without any of Phase 1's UI**
+(Tasks 6–12 are still entirely unstarted). Actual structure:
+
+- `src/db/sqlDriver.ts`, `tauriSqlDriver.ts`, `testing/nodeSqliteDriver.ts`,
+  `transaction.ts`, `pragmas.ts`, `migrationRunner.ts`, `migrationError.ts`,
+  `client.ts`, `migrations/0001_init.ts` — persistence + migration
+  infrastructure. See docs/ARCHITECTURE.md ("`SqlDriver` abstraction") for
+  why two driver implementations exist.
+- `src/domain/common.ts`, `errors.ts`, `page.ts` — domain types, Zod
+  schemas, typed `AppError` subclasses.
+- `src/repositories/pageRepository.ts` — the single `PageRepository`
+  implementing all Phase 1A operations (create/read/list/rename/move,
+  Trash/restore, favorites, recents, tree building).
+- `src/App.tsx` — minimal addition only: calls `getDb()` on mount and
+  renders a loading/ready/error status line. No sidebar, tree, routing, or
+  page UI — those remain Phase 1B+.
+
+**Trash and Restore Policy (decided in Phase 1A)**: trashing a page cascades
+`is_trashed`/`trashed_at` to all of its descendants in one transaction
+(policy "A" from the two options considered — parent and descendants
+trashed together, rather than descendants remaining independently
+active/inactive). Restoring a page cascades restoration back through that
+same subtree. If a restored page's original parent no longer exists or is
+itself still trashed, the page falls back to root (`parent_id = NULL`)
+rather than staying attached to an unavailable/trashed parent. Both
+`movePageToTrash` and `restorePage` are idempotent no-ops when called on a
+page already in the target state.
+
+**Sibling Ordering Policy (decided in Phase 1A)**: `pages.position` and
+`favorites.position` use a simple append-at-end integer strategy —
+`COALESCE(MAX(position), -1) + 1` among siblings sharing the same
+`parent_id` (or globally, for favorites). There is no fractional/gap-based
+indexing and no drag-and-drop reordering yet; reordering UI is Phase 1B+
+and may require revisiting this strategy (a candidate future ADR) once
+arbitrary reordering (not just append) is needed.
+
+**Known limitations carried out of Phase 1A** (see also
+docs/TESTING_STRATEGY.md and docs/DEPENDENCIES.md):
+
+- No permanent purge (hard delete) — Trash is soft-delete only, by design
+  for this phase.
+- No cap on `recent_pages` row count; `listRecentPages` limits the *query*
+  (default 50, max 200, Zod-validated) but does not prune old rows.
+- `page_contents.content_json` holds only an empty placeholder (`"[]"`);
+  the real BlockNote document shape lands in Phase 2.
+- The test-only `NodeSqliteDriver` depends on Node's experimental
+  `node:sqlite` API; production code never imports it.
+- No React UI beyond the startup status line — Tasks 6–12 (shell, routing,
+  page tree, create/rename/trash/favorites/recent UI, loading/empty/error
+  states) are unstarted.
+
+
 Phase 1 goal (from [FEATURE_ROADMAP.md](FEATURE_ROADMAP.md)): a working
 application shell with real SQLite-backed pages supporting unlimited
 nesting, navigation, Trash, favorites, and recents — **no rich editor, no

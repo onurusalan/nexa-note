@@ -69,12 +69,31 @@
 
 - Tests never touch the real macOS app data directory
   (`~/Library/Application Support/com.onurusalan.nexanote/`).
-- Each test run uses a fresh temp SQLite file (or `:memory:` where
-  file-specific behavior like WAL isn't under test), created and torn down
-  per test file/suite.
+- **As implemented in Phase 1A**: the production code path
+  (`src/db/client.ts`) talks to SQLite through `@tauri-apps/plugin-sql`,
+  which only works inside a running Tauri webview (it's an IPC bridge to
+  the Rust host) — there is no Tauri runtime under Vitest/Node. To still
+  test against *real* SQLite rather than a mock, all SQL access is written
+  against a small `SqlDriver` interface (see docs/ARCHITECTURE.md), and
+  tests use `NodeSqliteDriver` (`src/db/testing/nodeSqliteDriver.ts`), which
+  wraps Node's built-in `node:sqlite` — the same SQL engine, a different
+  binding, with no Tauri runtime involved.
+- `src/db/testing/createTestDatabase.ts` creates a fresh on-disk SQLite file
+  in a unique `mkdtemp` temp directory per test file (not `:memory:`,
+  specifically so WAL mode — a real production setting — is exercised, not
+  skipped), applies the same safety pragmas as production, and runs the
+  same migrations as production. `cleanup()` closes the connection and
+  removes the temp directory.
 - Migrations are the only way test databases get their schema — no
   hand-written test-only schema SQL that could drift from production
   migrations.
+- **Known limitation**: `node:sqlite` is an experimental Node API as of
+  this writing (Node emits an `ExperimentalWarning` on first use in the
+  test run). It is never imported from production application code — only
+  from test files and `src/db/testing/`. If Node's API surface for
+  `node:sqlite` changes in a breaking way in a future Node release, only
+  `NodeSqliteDriver` needs to change; no production or repository code
+  depends on it.
 
 ## Mocking Rules
 

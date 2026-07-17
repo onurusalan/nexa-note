@@ -1,8 +1,12 @@
-# NexaNote — Database Schema (Proposed, Phase 1 Scope + Future Areas)
+# NexaNote — Database Schema (Phase 1A Implemented + Future Areas)
 
-This document proposes the initial SQLite schema. **Nothing beyond what is
-listed under "Phase 1 Core Schema" is implemented in Step 1** — this is a
-design document to guide Phase 1 and later phases.
+This document originally proposed the initial SQLite schema as a design-only
+document (Step 1). **As of Phase 1A, `pages`, `page_contents`, `favorites`,
+`recent_pages`, and `schema_migrations` are implemented** via
+`src/db/migrations/0001_init.ts`, with three small, documented deviations
+from the original proposal — see "Phase 1A Implementation Notes" below.
+`attachments`, `page_versions`, `application_settings`, and `search_index`
+remain design-only, not yet created by any migration.
 
 All tables use `TEXT` UUID primary keys (see [ARCHITECTURE.md](ARCHITECTURE.md)
 rule: application entities use UUIDs), `TEXT` ISO-8601 timestamps
@@ -81,9 +85,31 @@ erDiagram
     }
 ```
 
+## Phase 1A Implementation Notes
+
+Three deviations from the original proposal, made during Phase 1A and
+reflected in the schema descriptions below:
+
+1. **`sort_order` → `position`**: the `pages.sort_order` and
+   `favorites.sort_order` columns proposed above were implemented as
+   `position` instead, matching the Phase 1A task instructions. Semantics
+   are unchanged (integer sibling ordering).
+2. **`schema_migrations` is bootstrapped by the runner, not by migration
+   0001**: the migration runner must query `schema_migrations` *before* it
+   can know whether migration 0001 has already run, so the runner itself
+   issues an idempotent `CREATE TABLE IF NOT EXISTS schema_migrations` as a
+   bootstrap step (`src/db/migrationRunner.ts`), ahead of applying any
+   migration. This sidesteps a chicken-and-egg ordering problem and is a
+   common pattern for hand-rolled migration runners.
+3. **`application_settings` was not created in Phase 1A**: nothing in
+   Phase 1A reads or writes application settings, so the table was deferred
+   rather than created speculatively, per the project's anti-overengineering
+   guidance. It will be added by a future migration once a real consumer
+   exists.
+
 ## Phase 1 Core Schema
 
-### `pages`
+### `pages` — **implemented (migration 0001)**
 
 **Purpose**: The universal node of the app. Every page — plain note or
 future database record — is a row here, satisfying "every database record
@@ -94,25 +120,31 @@ must also be an editable page."
   - `parent_id TEXT NULL` — self-referencing FK, `NULL` for root-level pages. Enables unlimited nesting.
   - `title TEXT NOT NULL DEFAULT ''`
   - `icon TEXT NULL` — emoji or icon identifier.
-  - `sort_order INTEGER NOT NULL DEFAULT 0` — sibling ordering.
-  - `is_trashed INTEGER NOT NULL DEFAULT 0` — soft-delete flag (0/1).
+  - `position INTEGER NOT NULL DEFAULT 0` — sibling ordering (named `position`, not `sort_order` — see Phase 1A Implementation Notes above).
+  - `is_trashed INTEGER NOT NULL DEFAULT 0 CHECK (is_trashed IN (0, 1))` — soft-delete flag.
   - `trashed_at TEXT NULL`
   - `created_at TEXT NOT NULL`, `updated_at TEXT NOT NULL`
 - **Foreign keys**: `parent_id REFERENCES pages(id) ON DELETE CASCADE`
   (deleting a page cascades to its children at the row level; the app-level
   UX still routes through Trash — cascading applies to permanent purge, not
   the everyday soft-delete flow, which only sets `is_trashed`).
-- **Indexes**: `idx_pages_parent_id (parent_id)`, `idx_pages_is_trashed (is_trashed)`.
+- **Indexes**: `idx_pages_parent_id (parent_id)`, `idx_pages_is_trashed (is_trashed)`,
+  `idx_pages_parent_position (parent_id, position)`.
 - **Delete behavior**: Everyday delete is a soft delete (`is_trashed = 1`,
-  `trashed_at = now`). Permanent purge (from Trash) issues a real `DELETE`,
-  which cascades to children, `page_contents`, `page_versions`,
-  `attachments`, `favorites`, `recent_pages`, and `search_index` rows via FK
-  cascade / repository-managed cleanup.
+  `trashed_at = now`), and **as implemented in Phase 1A, cascades to all
+  descendants** (trashing a parent trashes its whole subtree together — see
+  the Trash policy in docs/PHASE_1_PLAN.md). Permanent purge (from Trash,
+  not yet implemented) would issue a real `DELETE`, cascading to children,
+  `page_contents`, `page_versions`, `attachments`, `favorites`,
+  `recent_pages`, and `search_index` rows via FK cascade / repository-managed
+  cleanup.
 - **Migration considerations**: `parent_id` self-FK requires
-  `PRAGMA foreign_keys = ON` and care with cascade semantics during bulk
-  moves; nesting depth is unbounded by design (no `CHECK` on depth).
+  `PRAGMA foreign_keys = ON` (enabled by `src/db/pragmas.ts` on every
+  connection) and care with cascade semantics during bulk moves; nesting
+  depth is unbounded by design (no `CHECK` on depth — verified in tests to
+  12+ levels).
 
-### `page_contents`
+### `page_contents` — **implemented (migration 0001), placeholder content only**
 
 **Purpose**: Holds the *current* versioned rich-text JSON body for a page,
 separate from the searchable plain text (requirement: rich-text content
@@ -120,9 +152,14 @@ stored as versioned JSON; searchable text stored separately).
 
 - **Primary key**: `page_id TEXT PRIMARY KEY`.
 - **Important columns**:
-  - `content_json TEXT NOT NULL` — serialized BlockNote document.
-  - `schema_version INTEGER NOT NULL` — version of the content JSON shape,
-    for forward migrations of the editor's document format.
+  - `content_json TEXT NOT NULL` — in Phase 1A, an empty placeholder
+    (`"[]"`) written by `createPage`; the real serialized BlockNote document
+    shape arrives in Phase 2.
+  - `plain_text TEXT NOT NULL DEFAULT ''` — reserved for the searchable
+    plain-text projection used by Phase 4's FTS5 index; unused/empty in
+    Phase 1A.
+  - `schema_version INTEGER NOT NULL DEFAULT 1` — version of the content
+    JSON shape, for forward migrations of the editor's document format.
   - `updated_at TEXT NOT NULL`
 - **Foreign keys**: `page_id REFERENCES pages(id) ON DELETE CASCADE`.
 - **Indexes**: none beyond the PK (1:1 with `pages`).
@@ -169,19 +206,22 @@ directory (requirement: absolute paths never stored; only relative paths).
   (attachments/PDF); table is designed now so `pages` FK relationships are
   stable from Phase 1 onward.
 
-### `favorites`
+### `favorites` — **implemented (migration 0001)**
 
 **Purpose**: User-marked favorite pages, ordered.
 
 - **Primary key**: `page_id TEXT PRIMARY KEY`.
-- **Important columns**: `sort_order INTEGER NOT NULL`, `created_at TEXT NOT NULL`.
+- **Important columns**: `position INTEGER NOT NULL DEFAULT 0` (append-at-end, same strategy as `pages.position`), `created_at TEXT NOT NULL`.
 - **Foreign keys**: `page_id REFERENCES pages(id) ON DELETE CASCADE`.
-- **Indexes**: PK covers lookup; `idx_favorites_sort_order` if list ordering queries need it.
+- **Indexes**: PK covers lookup; `idx_favorites_position (position)`.
 - **Delete behavior**: row removed when the page is purged, or explicitly
-  when un-favorited.
+  when un-favorited (`removeFavorite`).
 - **Migration considerations**: none notable.
+- **Phase 1A behavior**: `listFavorites` joins to `pages` and filters
+  `is_trashed = 0`, so a trashed page's favorite row is preserved (not
+  deleted) but hidden from listings until the page is restored.
 
-### `recent_pages`
+### `recent_pages` — **implemented (migration 0001)**
 
 **Purpose**: Tracks most-recently-visited pages for the "Recent" UI list.
 
@@ -189,9 +229,15 @@ directory (requirement: absolute paths never stored; only relative paths).
 - **Important columns**: `visited_at TEXT NOT NULL`.
 - **Foreign keys**: `page_id REFERENCES pages(id) ON DELETE CASCADE`.
 - **Indexes**: `idx_recent_pages_visited_at (visited_at)` for "most recent N" queries.
-- **Delete behavior**: cascades with page purge; repository also caps
-  retained rows (e.g. keep latest 50) by deleting the oldest beyond the cap.
+- **Delete behavior**: cascades with page purge.
 - **Migration considerations**: none notable.
+- **Phase 1A behavior**: `recordRecentPage` upserts via
+  `ON CONFLICT(page_id) DO UPDATE`, so revisiting a page updates its
+  timestamp in place rather than creating unbounded duplicate rows. No
+  retention cap (e.g. "keep latest 50") is enforced yet — `listRecentPages`
+  takes a caller-supplied, Zod-validated `limit` (default 50, max 200)
+  instead; a hard cap on stored rows is deferred to a later phase if it
+  proves necessary.
 
 ### Trash metadata
 
@@ -218,7 +264,7 @@ width, last-opened page, feature flags) — not user *content*.
 - **Migration considerations**: schema-free by design (JSON value); adding
   a new setting key needs no migration, only application code changes.
 
-### `schema_migrations`
+### `schema_migrations` — **implemented (bootstrapped by the runner)**
 
 **Purpose**: Tracks which migrations have been applied, so the migration
 runner is idempotent and safe to run on every app start.
@@ -229,8 +275,10 @@ runner is idempotent and safe to run on every app start.
 - **Indexes**: PK only (sequential scan is fine at this table's size).
 - **Delete behavior**: rows are never deleted; migrations are forward-only
   in the running app (down-migrations, if any, are a manual/dev-time tool).
-- **Migration considerations**: this table is itself created by migration
-  `0001`, before anything else.
+- **Migration considerations**: as implemented, this table is created by
+  `src/db/migrationRunner.ts` itself (`CREATE TABLE IF NOT EXISTS`, run
+  before checking which migrations are pending), **not** by migration
+  `0001` — see "Phase 1A Implementation Notes" above for why.
 
 ### `search_index` (SQLite FTS5)
 

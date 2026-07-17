@@ -116,6 +116,27 @@ Vitest.
   keep behavior visible and testable — triggers may be reconsidered later as
   an ADR).
 
+### `SqlDriver` abstraction (implemented in Phase 1A)
+
+The Tauri SQL plugin only functions inside a running Tauri webview — it
+talks to SQLite over IPC to the Rust host. Repository and migration tests
+run under Node via Vitest, where that IPC bridge doesn't exist. Rather than
+mock SQL in tests (which the testing strategy explicitly rules out), all SQL
+access goes through a narrow `SqlDriver` interface
+(`src/db/sqlDriver.ts`: `execute`, `select`, `close`), with two real
+implementations:
+
+- `TauriSqlDriver` (`src/db/tauriSqlDriver.ts`) — production, wraps
+  `@tauri-apps/plugin-sql`.
+- `NodeSqliteDriver` (`src/db/testing/nodeSqliteDriver.ts`) — test-only,
+  wraps Node's built-in `node:sqlite` (real SQLite, no Tauri runtime
+  required, no extra dependency).
+
+Migrations and repository SQL are written once, as individual (non-batched)
+SQL statements, and run unchanged against either driver. This means
+repository tests exercise real SQLite semantics (foreign keys, recursive
+CTEs, transactions), not a mock — see docs/TESTING_STRATEGY.md.
+
 ## File Storage Layer
 
 - A dedicated `attachments/` subtree inside the app data directory holds all
@@ -207,5 +228,15 @@ once Phase 1 implementation begins, covering:
 - ADR-0003: UUID generation strategy (client-side JS UUID vs. SQLite extension).
 - ADR-0004: Page content versioning strategy (full snapshots vs. diffs) for `page_versions`.
 - ADR-0005: Migration runner design (custom vs. a library) and rollback policy.
+  **Partially resolved by Phase 1A**: a small custom runner was
+  implemented (`src/db/migrationRunner.ts`) rather than adopting a
+  third-party migration library, to keep the dependency surface minimal and
+  because Phase 1A's needs (ordered, tracked, idempotent, transactional
+  migrations) are simple enough not to justify one. A full ADR write-up
+  is still pending; rollback (down-migrations) remains out of scope.
 - ADR-0006: Soft-delete (Trash) data model and permanent-purge policy.
+  **Trash cascade policy decided in Phase 1A**: trashing a page cascades to
+  all of its descendants, and restoring a page cascades restoration to that
+  same subtree (see docs/PHASE_1_PLAN.md "Trash and Restore Policy").
+  Permanent purge is still not implemented.
 - ADR-0007: Optional application lock and optional local encryption approach.

@@ -425,7 +425,16 @@ now renders the same not-found/trashed/invalid-id/generic-error messaging
 PageView shows in the main content area — without a second `usePage` call
 (still exactly one fetch per page view).
 
-## Runtime Diagnostics — Phase 1 Hotfix Investigation
+## Runtime Diagnostics — Phase 1 Hotfix Investigation (Part 1: capability check)
+
+> **Correction**: this section's conclusion — that there was nothing to
+> fix — was **incomplete**. A follow-up report showed "New page" still
+> failing through the real UI even after this investigation, with the
+> stale-build explanation offered below ruled out. See "Part 2" further
+> down for the actual root cause (a `@tauri-apps/plugin-sql` connection-pool
+> issue, not a capability problem) and the real fix. This section is kept
+> as-is, uncorrected in place, because the capability-configuration finding
+> itself was accurate — it just wasn't the whole story.
 
 A user report described real application behavior after Phase 1C: the app
 starts, the empty workspace and sidebar render, reads work, but clicking
@@ -494,6 +503,124 @@ matching permission/capability-flavored wording (`not allowed`,
 `database_error`, so a future real capability regression is immediately
 identifiable in development logs by category, without exposing SQL text,
 paths, or stack traces in the visible UI.
+
+## Runtime Diagnostics — Phase 1 Hotfix Investigation (Part 2: the real bug)
+
+**The user report was correct and the bug was real.** Part 1's isolated
+write probes (single statements; the exact `BEGIN`/multi-`execute()`/
+`COMMIT` pattern; even the literal `createPageRepository(driver).createPage()`
+call) all passed because they ran essentially alone, immediately after
+`initialize()`, before any other part of the app had mounted and started
+issuing concurrent queries. They were not a faithful reproduction of a
+real "click New Page" — that happens *after* the app has fully booted, with
+the sidebar's `usePageTree`/`useFavorites`/`useRecentPages` hooks already
+mounted and issuing their own reads.
+
+### Reproducing it for real
+
+A temporary, dev-only harness (`NewPageDiagnosticHarness`, removed before
+committing) was mounted inside the real `AppShell` — sharing the exact same
+`RepositoryProvider`, `React.StrictMode`, and router context as the real
+Sidebar "New page" button — and called the real `useCreatePage` hook from
+a real mounted component on startup. Webview `console.log`/`console.error`
+is **not** forwarded to the `tauri dev` terminal (verified empirically: an
+existing `console.info` in the migration runner never appeared in earlier
+session logs), so a temporary `diagnostic_log` Tauri command relayed
+messages via `println!` instead. This reproduced the exact reported
+failure on the first try:
+
+```
+[useCreatePage] repository.createPage() REJECTED name=DatabaseError
+code=DATABASE_ERROR message="Unexpected database error"
+cause="error returned from database: (code: 1) cannot commit - no
+transaction is active"
+```
+
+### Root cause
+
+`@tauri-apps/plugin-sql`'s Rust implementation (`tauri-plugin-sql` v2.4.0,
+`wrapper.rs`) opens SQLite via `sqlx::Pool::connect(...)` — a real
+connection pool (sqlx's default `max_connections` is 10) — and every
+`execute()`/`select()` IPC call independently does `pool.execute(query)` /
+`pool.fetch_all(query)`, acquiring *whatever connection the pool hands
+back* for that one call. There is no session/connection affinity across
+separate calls, and the plugin exposes no way to configure pool size (not
+via its Rust `Builder` API, not via `tauri.conf.json` plugin config, not
+via the `sqlite:` connection URL).
+
+`withTransaction` (`src/db/transaction.ts`) manages a transaction as
+**separate** `BEGIN`, statement(s), and `COMMIT`/`ROLLBACK` calls — each
+its own IPC round trip, hence its own independent pool checkout. Under
+real concurrent load (the sidebar's read hooks firing `SELECT`s at the
+same time `createPage`'s transaction is in flight), the pool can hand
+`BEGIN` to connection A, an `INSERT` to connection B, and `COMMIT` to
+connection C — C never received a `BEGIN`, so `COMMIT` fails with exactly
+the observed error. This also means `applySafetyPragmas`
+(`PRAGMA foreign_keys = ON`, `journal_mode = WAL`, `busy_timeout`) — all
+per-connection settings — could be silently missing on some pooled
+connections entirely, a second latent consequence of the same root cause.
+
+Multiple further checks (documented in the investigation, not reproduced
+here) directly confirmed this exact mechanism, including that `sqlx::query()`
+does not support batching multiple statements into one `execute()` call
+for SQLite (ruling out "send the whole transaction as one call" as a fix).
+
+### Why nothing earlier caught it
+
+- **Node repository tests** use `NodeSqliteDriver` (`node:sqlite`), which
+  is inherently a single, synchronous connection — the connection-pool
+  behavior this bug depends on cannot exist there. This is an accepted,
+  documented trade-off of that testing strategy (see
+  docs/TESTING_STRATEGY.md), not an oversight, but it does mean this whole
+  class of bug is structurally invisible to `npm run test`.
+- **Part 1's isolated probes** didn't run under real concurrency — no
+  other component was mounted and issuing competing queries, so the pool
+  never had a reason to hand out more than one connection, and everything
+  happened to land on the same one.
+- **The direct `createPageRepository(driver).createPage()` diagnostic
+  call in Part 1** suffered the same limitation: called once, in
+  isolation, immediately after driver setup.
+
+### The fix
+
+`src/db/callQueue.ts` (new) — a small `CallQueue` class serializing async
+operations so no two ever run concurrently on the same queue (strict FIFO,
+a rejection doesn't block subsequent operations). `TauriSqlDriver`
+(`src/db/tauriSqlDriver.ts`) now routes every `execute()`/`select()`/
+`close()` call through one `CallQueue` instance. With no more than one
+call ever in flight, the underlying pool's idle-connection reuse never has
+a reason to open a second physical connection under this app's actual
+(single local user, no true parallelism) workload — so `BEGIN`, its
+statements, and `COMMIT` reliably land on the same connection, and the
+pragmas applied at startup reliably apply to the connection everything
+else subsequently uses. This restores the "single, unshared connection"
+behavior `src/db/transaction.ts` already documented and assumed, without
+changing the `SqlDriver` interface or any repository/migration code.
+`NodeSqliteDriver` is untouched — it never had this problem.
+
+Verified through the real UI chain (harness) across multiple runs: create
+→ navigate → re-read root pages all succeeded consistently after the fix,
+with zero "cannot commit" failures, versus 100% failure before it.
+
+### A test-methodology footnote, not a product bug
+
+The harness's own cleanup (deleting its test-created page via raw SQL
+after each run) sometimes appeared to "succeed" (correct `rowsAffected`,
+an immediate re-read confirming the row gone) but the row would reappear
+if the dev process was then killed abruptly (`pkill`/`SIGTERM` sent
+directly to the OS process) rather than exited normally. `tauri-plugin-sql`
+only checkpoints/closes its pool on Tauri's `RunEvent::Exit` (normal window
+close / Cmd+Q / graceful quit) — an abrupt `pkill` bypasses that handler
+entirely, so a WAL checkpoint may not complete. This is an artifact of
+using `pkill` for fast iteration during investigation, not a defect in the
+shipped fix or something a real user would trigger (nobody `SIGTERM`s
+their own running app mid-session). Any orphaned rows this created during
+investigation were manually inspected, backed up, and removed via a
+read-only `sqlite3` CLI session with the app not running (never done
+programmatically, never done by resetting/deleting the database file
+itself). No user data was ever at risk — this project's dev database had
+no real content, only artifacts from this and prior investigation
+sessions.
 
 ## Architecture Decision Records to Create Later
 

@@ -194,3 +194,26 @@ regression guard against someone editing that file incorrectly, **not** a
 substitute for real runtime verification — only actually running
 `npm run tauri dev`/`build` and exercising a write through the real app
 can confirm capability enforcement is actually working end to end.
+
+## Known Gap: `@tauri-apps/plugin-sql`'s Connection Pool Is Not Covered by `npm run test` Either
+
+A second, more serious gap in the same family: `NodeSqliteDriver` is a
+single, synchronous connection, so it also cannot reproduce
+`@tauri-apps/plugin-sql`'s real connection-pooling behavior (a genuine
+production bug — see docs/ARCHITECTURE.md "Runtime Diagnostics — Part 2"
+— where separate `execute()` calls within one manually-managed transaction
+could land on *different* pooled connections under real concurrent app
+activity, breaking `BEGIN`/`COMMIT` atomicity). No Node-based test, however
+thorough, can catch this class of bug, because it depends on the real
+plugin's Rust-side `sqlx::Pool` behavior under real IPC concurrency.
+
+`src/db/__tests__/callQueue.test.ts` unit-tests the actual fix
+(`CallQueue`, which `TauriSqlDriver` now routes every call through) in
+isolation, including a test that models the real pooled-backend failure
+mode directly (a fake backend that throws the exact
+`"cannot commit - no transaction is active"` error when it detects two
+calls overlapping) and confirms serialization prevents it. This is a
+regression test for the *serialization property* the fix relies on — it
+is **not** a substitute for real-runtime verification of the actual
+`@tauri-apps/plugin-sql` pool behavior, which was (and can only be)
+confirmed by running the real app.

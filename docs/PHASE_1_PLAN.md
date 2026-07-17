@@ -10,19 +10,40 @@ been started.
 ## Phase 1 Hotfix Note (runtime database write investigation)
 
 A report described "New page" failing with "Something went wrong
-accessing the local database" in the real running app. Investigation
-(three levels of real-Tauri-runtime write probes, including against a
-fresh app data directory) found `src-tauri/capabilities/default.json`
-already correctly grants `sql:allow-execute` (present since commit
-`b5f6392`, Phase 1A) and that real writes succeed through the current
-codebase — **no capability file change was necessary**. The most likely
-explanation is a stale build artifact having been exercised; `npm run
-tauri build` was re-run clean regardless. A static regression test
-(`src/app/__tests__/tauriCapabilities.test.ts`) and improved dev-only
-error categorization (`logDevError` in `src/lib/errorMessages.ts`) were
-added so a *real* future capability regression is both harder to
-introduce silently and easier to diagnose. Full details in
-docs/ARCHITECTURE.md "Runtime Diagnostics — Phase 1 Hotfix Investigation".
+accessing the local database" in the real running app.
+
+**First investigation pass** (three levels of real-Tauri-runtime write
+probes, including against a fresh app data directory) found
+`src-tauri/capabilities/default.json` already correctly grants
+`sql:allow-execute` (present since commit `b5f6392`, Phase 1A) and that
+isolated writes succeed. This was accurate but **incomplete** — a static
+regression test (`src/app/__tests__/tauriCapabilities.test.ts`) and
+improved dev-only error categorization (`logDevError` in
+`src/lib/errorMessages.ts`) were added and are still valid/useful, but the
+conclusion that "no capability file change was necessary" was mistaken for
+"the bug is fixed." **It wasn't** — a follow-up report showed "New page"
+still failing.
+
+**Second investigation pass**, using a dev-only harness that called the
+real `useCreatePage` hook from a real component mounted inside the real
+`AppShell` (not an isolated repository call), reproduced the failure
+immediately: `cannot commit - no transaction is active`. Root cause:
+`@tauri-apps/plugin-sql` uses a real sqlx connection pool with no
+session affinity across separate IPC calls, so a manually-managed
+transaction's `BEGIN`/statements/`COMMIT` (separate calls) could land on
+different pooled connections under real concurrent app activity (the
+sidebar's read hooks). The first pass's probes ran in isolation, before
+any concurrent activity existed, and never triggered this.
+
+**The actual fix**: `src/db/callQueue.ts` (new) serializes every
+`execute()`/`select()`/`close()` call through `TauriSqlDriver`
+(`src/db/tauriSqlDriver.ts`), so the connection pool never has a reason to
+open more than one physical connection under this app's real workload.
+Verified through the real UI chain across multiple runs after the fix,
+with zero failures (versus 100% failure before it). Full account,
+including why Node-based tests structurally cannot catch this class of
+bug, in docs/ARCHITECTURE.md "Runtime Diagnostics — Phase 1 Hotfix
+Investigation (Part 2: the real bug)".
 
 ## Phase 1A Implementation Note (persistence foundation — complete)
 

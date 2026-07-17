@@ -1,11 +1,20 @@
-import { useEffect, useRef } from "react";
-import { useCreateBlockNote } from "@blocknote/react";
+import { useCallback, useEffect, useRef } from "react";
+import {
+  useCreateBlockNote,
+  SuggestionMenuController,
+  SideMenuController,
+  SideMenu,
+} from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
 import "@blocknote/shadcn/style.css";
 import { nexaNoteBlockSchema, type NexaNoteEditor } from "../../lib/blockNoteSchema";
 import { toInitialBlocks } from "../../lib/pageContentCodec";
+import { filterSuggestionItems, getNexaNoteSlashMenuItems } from "../../lib/slashMenuItems";
 import { usePageContentAutosave } from "../../hooks/usePageContentAutosave";
 import { SaveStatusIndicator } from "./SaveStatusIndicator";
+import { NexaNoteDragHandleMenu } from "./NexaNoteDragHandleMenu";
+import { PageWidthToggle } from "./PageWidthToggle";
+import { useUiStore } from "../../state/uiStore";
 import type { EditorBlock } from "../../domain/pageContent";
 
 export interface BlockNoteEditorProps {
@@ -54,18 +63,36 @@ export function BlockNoteEditor({ pageId, initialBlocks, onEditorReady }: BlockN
   const notifyChangeRef = useRef(notifyChange);
   notifyChangeRef.current = notifyChange;
 
+  // Stable identity across renders (BlockNote re-queries items on every
+  // keystroke; a fresh function per render would work but stays cleaner
+  // to reason about as a fixed reference tied to this one editor instance).
+  const getSlashMenuItems = useCallback(
+    async (query: string) => filterSuggestionItems(getNexaNoteSlashMenuItems(editor), query),
+    [editor],
+  );
+
+  const widthMode = useUiStore((s) => s.pageWidthModes.get(pageId) ?? "normal");
+
   return (
     <div className="flex flex-1 flex-col gap-2 overflow-y-auto">
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-3">
+        <PageWidthToggle pageId={pageId} />
         <SaveStatusIndicator status={status} errorMessage={errorMessage} />
       </div>
-      <div className="mx-auto w-full max-w-3xl flex-1">
+      <div className={`mx-auto w-full flex-1 ${widthMode === "full" ? "max-w-none px-8" : "max-w-3xl"}`}>
         <BlockNoteView
           editor={editor}
           theme="light"
+          slashMenu={false}
+          sideMenu={false}
           onChange={() => notifyChangeRef.current([...editor.document])}
           data-testid="blocknote-editor"
-        />
+        >
+          <SuggestionMenuController triggerCharacter="/" getItems={getSlashMenuItems} />
+          <SideMenuController
+            sideMenu={(props) => <SideMenu {...props} dragHandleMenu={NexaNoteDragHandleMenu} />}
+          />
+        </BlockNoteView>
       </div>
     </div>
   );

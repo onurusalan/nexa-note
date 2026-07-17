@@ -22,6 +22,16 @@ function paragraph(value: string, id = "p1"): EditorBlock {
   } as unknown as EditorBlock;
 }
 
+function toggleListItem(value: string, id = "tg1"): EditorBlock {
+  return {
+    id,
+    type: "toggleListItem",
+    props: { textColor: "default", backgroundColor: "default", textAlignment: "left" },
+    content: [{ type: "text", text: value, styles: {} }],
+    children: [],
+  } as unknown as EditorBlock;
+}
+
 describe("pageRepository: content operations", () => {
   let db: TestDatabase;
   let repo: PageRepository;
@@ -187,4 +197,12 @@ describe("pageRepository: content operations", () => {
     expect(reloaded.blocks).toEqual([paragraph("Persisted")]);
   });
 
+  it("saves and reloads a toggle list item block", async () => {
+    const page = await repo.createPage({ title: "Doc" });
+    await repo.savePageContent({ pageId: page.id, blocks: [toggleListItem("Details")] });
+
+    const reloaded = await repo.getPageContent(page.id);
+    expect(reloaded.blocks).toEqual([toggleListItem("Details")]);
+    expect(reloaded.plainText).toBe("Details");
+  });
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Block } from "@blocknote/core";
+import type { NexaNoteBlock } from "../lib/blockNoteSchema";
 import { isoTimestampSchema, uuidSchema } from "./common";
 import { EMPTY_PAGE_CONTENT_JSON, PAGE_CONTENT_SCHEMA_VERSION } from "./page";
 
@@ -31,14 +31,18 @@ import { EMPTY_PAGE_CONTENT_JSON, PAGE_CONTENT_SCHEMA_VERSION } from "./page";
 export { PAGE_CONTENT_SCHEMA_VERSION, EMPTY_PAGE_CONTENT_JSON };
 
 /**
- * Re-exports BlockNote's own `Block` type under a project-local name, so
- * the rest of the app depends on one alias rather than importing
- * `@blocknote/core` everywhere. This is a type-only dependency (erased at
- * compile time), which is why `src/domain/**` — otherwise free of React/
- * Tauri dependencies per docs/ARCHITECTURE.md — can reference it without
- * violating that layering rule.
+ * Re-exports the app's own schema-derived Block union
+ * (`src/lib/blockNoteSchema.ts`'s `NexaNoteBlock`, which includes
+ * `callout`/`toggleListItem` alongside BlockNote's built-ins) under a
+ * project-local name, so the rest of the app depends on one alias rather
+ * than importing BlockNote types directly. This is a type-only dependency
+ * (erased at compile time) — the *module* it comes from also contains
+ * React/BlockNote runtime code (custom block components), but `import
+ * type` erases that entirely, so `src/domain/**` — otherwise free of
+ * React/Tauri runtime dependencies per docs/ARCHITECTURE.md — can
+ * reference it without violating that layering rule.
  */
-export type EditorBlock = Block;
+export type EditorBlock = NexaNoteBlock;
 
 export interface PageContent {
   pageId: string;

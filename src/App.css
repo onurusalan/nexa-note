@@ -1,6 +1,29 @@
 @import "tailwindcss";
 
 /*
+ * Phase 2B fix — root cause of "slash menu arrow keys appear to do
+ * nothing": Tailwind v4's automatic content detection only scans this
+ * project's own source tree; it does not scan `node_modules`. BlockNote's
+ * shadcn-styled components (`@blocknote/shadcn`, `@blocknote/react`) build
+ * their hover/selected/focus states out of literal Tailwind utility
+ * classes (e.g. `aria-selected:bg-accent`) baked into their own bundled
+ * source — since none of those literal class strings appear anywhere in
+ * *our* `src/`, Tailwind never generated CSS for them, so the keyboard-
+ * selected slash-menu item rendered with no visual indicator at all
+ * (confirmed empirically: zero stylesheet rules matched `aria-selected`
+ * before this fix — see docs/EDITOR_ARCHITECTURE.md "Slash-Menu Keyboard
+ * Bug — Root Cause and Fix"). The underlying selection *state* was never
+ * broken — `aria-selected`/`aria-activedescendant` updated correctly on
+ * every arrow press — only its visual representation was silently
+ * missing. `@source` tells Tailwind to additionally scan these packages'
+ * own source for utility classes to generate, which is the officially
+ * documented mechanism for exactly this "pre-styled third-party
+ * component library" scenario.
+ */
+@source "../node_modules/@blocknote/shadcn/src/**/*.{ts,tsx}";
+@source "../node_modules/@blocknote/react/src/**/*.{ts,tsx}";
+
+/*
  * NexaNote design tokens. Values are raw RGB triples so Tailwind's
  * opacity modifiers (e.g. `bg-background/50`) work; each token also gets a
  * plain `--color-*` alias below for direct use in non-Tailwind CSS.
@@ -60,4 +83,91 @@ body {
 :focus-visible {
   outline: 2px solid rgb(var(--token-accent));
   outline-offset: 2px;
+}
+
+/*
+ * Phase 2B: keyboard-selected vs. merely-hovered slash-menu items.
+ * BlockNote's own item component (correctly, matching upstream) does not
+ * make mouse hover move the real keyboard `selectedIndex` — hover is a
+ * separate, purely visual `:hover` state. Both hover and true keyboard
+ * selection use `bg-accent` by default, which are then visually identical
+ * — with the mouse resting anywhere in the menu, a user could not tell
+ * which item arrow keys had actually selected. Giving hover a distinctly
+ * lighter treatment than the solid keyboard-selected state removes that
+ * ambiguity without touching BlockNote's internal selection state at all.
+ */
+#bn-suggestion-menu [role="option"]:hover:not([aria-selected="true"]) {
+  background-color: rgb(var(--token-muted));
+  color: rgb(var(--token-foreground));
+}
+#bn-suggestion-menu [role="option"][aria-selected="true"] {
+  background-color: rgb(var(--token-accent) / 0.14);
+  color: rgb(var(--token-accent));
+  font-weight: 600;
+}
+
+/*
+ * Phase 2B: editor visual refinement. Restrained, long-form-writing-first
+ * styling layered on top of BlockNote's own structural CSS
+ * (`@blocknote/shadcn/style.css`), using only this file's existing design
+ * tokens — no new color palette, no gradients, no glassmorphism, no
+ * remote fonts. See docs/EDITOR_ARCHITECTURE.md "Visual Design".
+ */
+.bn-editor {
+  font-size: 15px;
+  line-height: 1.7;
+}
+.bn-editor [data-content-type="paragraph"] {
+  margin-block: 2px;
+}
+.bn-editor [data-content-type="heading"] {
+  padding-top: 22px;
+}
+.bn-editor [data-content-type="bulletListItem"],
+.bn-editor [data-content-type="numberedListItem"],
+.bn-editor [data-content-type="checkListItem"] {
+  margin-block: 1px;
+}
+.bn-editor [data-content-type="checkListItem"] > div > input {
+  accent-color: rgb(var(--token-accent));
+}
+.bn-editor [data-content-type="quote"] blockquote {
+  color: rgb(var(--token-muted-foreground));
+  border-left-color: rgb(var(--token-border));
+  font-style: italic;
+}
+.bn-editor [data-content-type="codeBlock"] {
+  border-radius: 8px;
+}
+.bn-editor [data-content-type="divider"] hr {
+  border-top-color: rgb(var(--token-border));
+  margin-block: 4px;
+}
+
+/* Toggle (official BlockNote block) — subtle, matches list-item rhythm. */
+.bn-toggle-button {
+  color: rgb(var(--token-muted-foreground));
+}
+.bn-toggle-button:hover {
+  background-color: rgb(var(--token-muted));
+}
+
+/* Formatting toolbar / link toolbar / block side menu: keep within the visible editor area, no clipping. */
+.bn-toolbar,
+.bn-side-menu {
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.08);
+}
+
+/* Text selection color, consistent with the accent token rather than the browser default. */
+.bn-editor ::selection {
+  background-color: rgb(var(--token-accent) / 0.22);
+}
+
+/* Respect reduced-motion preferences for menu/toolbar open-close animation. */
+@media (prefers-reduced-motion: reduce) {
+  .bn-suggestion-menu,
+  #bn-suggestion-menu {
+    animation: none !important;
+    transition: none !important;
+  }
 }

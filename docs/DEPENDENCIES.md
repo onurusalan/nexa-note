@@ -31,6 +31,7 @@ between versions. Nothing here is legal advice.
 | `@blocknote/core` (installed `0.51.4`) | Block editor engine (schema, transactions, document model) | **MPL-2.0** (verified against the package's own `LICENSE` file at install time) | Yes | Installed in Phase 2A. Only core is used — no XL/AI/commercial packages. See "BlockNote Licensing" below. |
 | `@blocknote/react` (installed `0.51.4`) | React bindings (`useCreateBlockNote`, default menu/toolbar components) | **MPL-2.0** | Yes | Installed in Phase 2A. |
 | `@blocknote/shadcn` (installed `0.51.4`) | shadcn-styled `BlockNoteView` (chosen over `@blocknote/mantine` for visual consistency with the app's existing Tailwind/shadcn-style UI primitives, and over `@blocknote/ariakit` which is a newer/less-established option) | **MPL-2.0** | Yes | Installed in Phase 2A. Ships its own scoped CSS (`@blocknote/shadcn/style.css`); does not require adopting shadcn's full theming system — see docs/EDITOR_ARCHITECTURE.md "Visual Design". |
+| `@playwright/test` (installed `1.61.1`) | Browser-level (WebKit) test suite for editor keyboard/CSS/overlay behavior that jsdom cannot verify | Apache-2.0 | Yes | Installed in Phase 2B. WebKit browser binary downloaded via `npx playwright install webkit` (not committed to the repo; `~/Library/Caches/ms-playwright`, machine-local). WebKit chosen over Chromium/Firefox as the closest available engine to Tauri's macOS WKWebView — see docs/EDITOR_ARCHITECTURE.md "Browser Test Fixture and Playwright Suite". |
 
 **Note on `node:sqlite`**: the test-only SQLite driver
 (`src/db/testing/nodeSqliteDriver.ts`) uses Node's **built-in**
@@ -68,7 +69,6 @@ package, and no export-to-PDF/DOCX package of any kind.
 | `@tanstack/react-table` | Table view | MIT | Yes | |
 | `@dnd-kit/core` (+ related dnd-kit packages) | Drag and drop | MIT | Yes | |
 | `@fullcalendar/react` + core/plugins | Calendar view | MIT (core packages) | Yes, with care | FullCalendar's core and most view plugins are MIT. FullCalendar also sells **premium plugins** (e.g. resource/timeline scheduler views) under a separate commercial license — do not add any FullCalendar "Premium" package without a paid license; stick to standard (dayGrid/timeGrid/list/interaction) plugins, which are free/MIT. |
-| `@playwright/test` | E2E testing | Apache-2.0 | Yes | |
 
 `uuid` (npm package) was **not** needed: Phase 1A generates page ids via the
 built-in `crypto.randomUUID()` (Web Crypto, available in both Tauri's
@@ -124,9 +124,11 @@ plan preferred.
   components actually needed" guidance; the shadcn CLI remains available
   for later phases if a more complex generated component is needed.
 - **Needed later**: PDF.js (Phase 3), TanStack Table + dnd-kit (Phase 5/6),
-  FullCalendar (Phase 6), Playwright (introduced once there's a stable flow
-  to automate). BlockNote was installed in Phase 2A (core only — see
-  "BlockNote Licensing" above).
+  FullCalendar (Phase 6). BlockNote was installed in Phase 2A (core only
+  — see "BlockNote Licensing" above); `@playwright/test` was installed in
+  Phase 2B for browser-level editor tests (a Tauri-WebDriver-based full
+  E2E suite, per docs/TESTING_STRATEGY.md "End-to-End Testing", remains a
+  later addition).
 
 ## Potential Alternatives (For the Record)
 

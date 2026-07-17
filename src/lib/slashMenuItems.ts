@@ -1,0 +1,78 @@
+import { filterSuggestionItems } from "@blocknote/core/extensions";
+import { getDefaultReactSlashMenuItems, type DefaultReactSuggestionItem } from "@blocknote/react";
+import type { NexaNoteEditor } from "./blockNoteSchema";
+
+/**
+ * Command groups for the slash menu (Phase 2B). English labels — see
+ * docs/EDITOR_ARCHITECTURE.md "Slash-Menu Language Policy" for why (the
+ * rest of the UI is entirely English; a half-translated menu would be a
+ * worse experience than a consistent one).
+ */
+export const SLASH_MENU_GROUPS = {
+  basic: "Basic",
+  structure: "Structure",
+  technical: "Technical",
+} as const;
+
+/**
+ * Maps BlockNote's default item `title` (English, from its own dictionary
+ * — `DefaultReactSuggestionItem` has no stable `key` field, only `title`)
+ * to one of our three groups. Any title not listed here is dropped (see
+ * `getNexaNoteSlashMenuItems`) — this is what removes heading levels 4-6,
+ * "Toggle Heading" variants, and the "emoji" command from the menu.
+ */
+const GROUP_BY_TITLE: Record<string, string> = {
+  Paragraph: SLASH_MENU_GROUPS.basic,
+  "Heading 1": SLASH_MENU_GROUPS.basic,
+  "Heading 2": SLASH_MENU_GROUPS.basic,
+  "Heading 3": SLASH_MENU_GROUPS.basic,
+  "Bullet List": SLASH_MENU_GROUPS.basic,
+  "Numbered List": SLASH_MENU_GROUPS.basic,
+  "Check List": SLASH_MENU_GROUPS.basic,
+  Quote: SLASH_MENU_GROUPS.structure,
+  "Toggle List": SLASH_MENU_GROUPS.structure,
+  Divider: SLASH_MENU_GROUPS.structure,
+  "Code Block": SLASH_MENU_GROUPS.technical,
+};
+
+/** Extra search aliases layered on top of BlockNote's own dictionary, for commands the task specifically calls out (e.g. "todo" for the checklist). */
+const EXTRA_ALIASES: Record<string, string[]> = {
+  "Check List": ["todo"],
+};
+
+/**
+ * Curated slash-menu command list (Phase 2B). Built on top of
+ * `getDefaultReactSlashMenuItems` — which already excludes every block
+ * type not present in `nexaNoteBlockSchema` (see `blockNoteSchema.ts`),
+ * so image/video/audio/file/table are structurally absent, not filtered
+ * here — with two changes:
+ *
+ * 1. Regroups items into exactly three categories (Basic/Structure/
+ *    Technical) instead of BlockNote's finer-grained default groups.
+ * 2. Drops the default "emoji" item — it opens a `:`-triggered emoji
+ *    picker menu NexaNote has no configuration for, which would be a
+ *    visible command that does nothing useful (explicitly prohibited) —
+ *    and drops heading levels 4-6 and "toggle heading" variants, which
+ *    aren't in the Phase 2A/2B supported-blocks list.
+ *
+ * A category only appears in the menu if it has at least one item in it
+ * (enforced naturally: an empty group produces no items, so
+ * `SuggestionMenu`'s per-group label never renders for it).
+ *
+ * No "Callout" entry: a custom callout block was attempted for Phase 2B
+ * and deferred after a reproducible cursor-placement defect was found —
+ * see docs/EDITOR_ARCHITECTURE.md "Deferred Blocks".
+ */
+export function getNexaNoteSlashMenuItems(
+  editor: NexaNoteEditor,
+): DefaultReactSuggestionItem[] {
+  return getDefaultReactSlashMenuItems(editor)
+    .filter((item) => item.title in GROUP_BY_TITLE)
+    .map((item) => ({
+      ...item,
+      group: GROUP_BY_TITLE[item.title],
+      aliases: [...(item.aliases ?? []), ...(EXTRA_ALIASES[item.title] ?? [])],
+    }));
+}
+
+export { filterSuggestionItems };

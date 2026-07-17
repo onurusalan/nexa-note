@@ -1,11 +1,13 @@
-# NexaNote — Editor Architecture (Phase 2A)
+# NexaNote — Editor Architecture (Phase 2A + Phase 2B)
 
-This document covers the real block editor introduced in Phase 2A:
-BlockNote integration, content persistence, autosave, and the safety
-rules that keep it consistent with the rest of NexaNote's architecture
-(see docs/ARCHITECTURE.md for the app-wide picture). It does not cover
-attachments, PDF, databases, calendar, AI, or any other Phase 2B+ feature
-— none of those exist yet.
+This document covers the real block editor: BlockNote integration,
+content persistence, autosave, and the safety rules that keep it
+consistent with the rest of NexaNote's architecture (see
+docs/ARCHITECTURE.md for the app-wide picture). Phase 2A sections cover
+the original basic editor; the "Phase 2B" heading below covers the
+keyboard-bug fix and the polish/interaction work built on top of it. It
+does not cover attachments, PDF, databases, calendar, AI, or any other
+Phase 2C+ feature — none of those exist yet.
 
 ## Packages and Licensing
 
@@ -211,22 +213,24 @@ raw SQL/plugin detail.
 ## Supported Blocks and Restricted Schema
 
 `nexaNoteBlockSchema` (`src/lib/blockNoteSchema.ts`) is a custom
-`BlockNoteSchema.create({ blockSpecs: { ... } })` containing only:
-paragraph, heading (levels 1–3, per BlockNote defaults), bullet list item,
-numbered list item, check list item, quote, code block, divider. Inline
-formatting (bold/italic/underline/strike/inline code/link) and BlockNote's
-built-in text alignment are unaffected — those are style/props-level
-features of the included blocks, not separate block types.
+`BlockNoteSchema.create({ blockSpecs: { ... } })` containing: paragraph,
+heading (levels 1–3, per BlockNote defaults), bullet list item, numbered
+list item, check list item, toggle list item (added Phase 2B — see
+below), quote, code block (with a curated language list, added Phase
+2B — see "Code Block Language Policy"), divider. Inline formatting
+(bold/italic/underline/strike/inline code/link) and BlockNote's built-in
+text alignment are unaffected — those are style/props-level features of
+the included blocks, not separate block types.
 
 **Explicitly excluded from the schema**: `image`, `video`, `audio`,
-`file` (upload infrastructure), `table` (not in the Phase 2A list),
-`toggleListItem` (not requested). Restricting the *schema* — rather than
-post-filtering the slash menu or formatting toolbar — is what keeps every
-BlockNote-provided menu automatically free of unsupported blocks: the
-default slash menu, the toolbar's block-type-select, and drag-handle
-block-type conversion all enumerate `editor.schema.blockSchema`, so an
-excluded block type cannot appear as a broken/no-op menu item anywhere —
-there is no filtering logic to keep in sync with the schema separately.
+`file` (upload infrastructure), `table` (deferred — see "Deferred
+Blocks" below). Restricting the *schema* — rather than post-filtering the
+slash menu or formatting toolbar — is what keeps every BlockNote-provided
+menu automatically free of unsupported blocks: the default slash menu,
+the toolbar's block-type-select, and drag-handle block-type conversion
+all enumerate `editor.schema.blockSchema`, so an excluded block type
+cannot appear as a broken/no-op menu item anywhere — there is no
+filtering logic to keep in sync with the schema separately.
 
 Check list items are Phase 2A **content only** — a checked/unchecked
 state stored in `props.checked` inside `content_json` like any other
@@ -252,3 +256,371 @@ marketing header, no custom toolbar buttons beyond what BlockNote ships.
 - No dark mode for the editor (or the app generally).
 - Large documents are not virtualized; Phase 2A targets typical
   note-length pages, not extremely large single-page documents.
+
+---
+
+# Phase 2B — Editor Polish and the Slash-Menu Keyboard Bug
+
+## Slash-Menu Keyboard Bug — Root Cause and Fix
+
+**Report**: typing `/` opened the slash menu and displayed commands, but
+ArrowUp/ArrowDown appeared to do nothing, so Enter couldn't reliably
+select a command with the keyboard alone.
+
+**Investigation performed** (see the commit history for the exact
+sequence): direct source inspection of BlockNote's keyboard-handling code
+(`useSuggestionMenuKeyboardHandler`/`useSuggestionMenuKeyboardNavigation`
+in `@blocknote/react`), confirmation that all three `@blocknote/*`
+packages are the same version (`0.51.4`, ruling out a version mismatch),
+confirmation that `react`/`react-dom` are fully deduped in
+`node_modules` (ruling out a dual-React-instance context bug), a search
+of the app's own code for any global `keydown` listener that could
+intercept arrow keys before they reach the editor (none found — the only
+`document`-level listener is `ConfirmationDialog`'s Escape handler, scoped
+to when a dialog is open), and reading `@blocknote/shadcn`'s suggestion
+menu item component (confirmed it is a plain styled `<div role="option">`
+with no competing internal keyboard/focus logic, not a real Radix
+`DropdownMenuItem`).
+
+None of those explained the report. The actual reproduction came from
+building a permanent Playwright/WebKit test fixture (`e2e/fixtures/`,
+see "Browser Test Fixture and Playwright Suite" below) and instrumenting
+the real DOM: **zero CSS rules matched `aria-selected` anywhere in the
+page's stylesheets.** Root cause: Tailwind v4's automatic content
+detection only scans this project's own `src/` tree — it does not scan
+`node_modules`. `@blocknote/shadcn`'s suggestion-menu item component
+builds its hover/selected states out of literal Tailwind utility class
+strings (e.g. `aria-selected:bg-accent`) that live inside its own bundled
+source, so Tailwind never generated CSS for them. The underlying
+selection *state* was never broken — `aria-selected`/
+`aria-activedescendant` updated correctly on every arrow-key press
+(confirmed directly via DOM inspection before any fix) — only the CSS
+that would make that state *visible* was silently missing, so a user
+watching the screen saw no indication that anything had changed.
+
+**Fix** (`src/App.css`):
+
+```css
+@source "../node_modules/@blocknote/shadcn/src/**/*.{ts,tsx}";
+@source "../node_modules/@blocknote/react/src/**/*.{ts,tsx}";
+```
+
+`@source` is Tailwind v4's documented mechanism for telling it to scan
+additional locations for utility classes — exactly the "pre-styled
+third-party component library" scenario this is. Verified via the same
+Playwright harness: before the fix, zero stylesheet rules mentioned
+`aria-selected`; after, one rule exists and the selected slash-menu
+item's computed `background-color` changes from `rgba(0,0,0,0)`
+(transparent) to the accent color as arrow keys move the selection.
+
+**A second, related visual issue** was found and fixed alongside it: even
+with the CSS now generated, a *hovered* (but not keyboard-selected) item
+and the *keyboard-selected* item both resolved to the exact same
+`bg-accent` color — so a stationary mouse cursor over one item could
+still visually mask which item arrow keys had actually selected. Fixed
+with a small CSS override (also in `src/App.css`) that gives `:hover` a
+distinctly lighter treatment (`--token-muted`) than the solid,
+bold-weighted `[aria-selected="true"]` state — a UI clarity fix, not a
+functional one; `filterSuggestionItems`/`selectedIndex` were never wrong.
+
+**Verification performed**: a permanent Playwright/WebKit spec
+(`e2e/slashMenu.spec.ts`) covers the exact reported scenario — open with
+`/`, ArrowDown/ArrowUp move `aria-selected` and the visible highlight,
+Enter inserts the selected block, Escape closes without inserting, typing
+filters the list, and the hover/keyboard-selected states remain visually
+distinct. All pass against real WebKit. Native Tauri WKWebView keystroke
+injection was also attempted (AppleScript System Events) but was
+inconclusive in this sandboxed environment — see "Manual Runtime
+Verification" in the Phase 2B final report for exactly what that showed
+and didn't show; the WebKit test suite is the verified evidence for this
+fix, not a substitute claim of native verification that didn't happen.
+
+## Browser Test Fixture and Playwright Suite
+
+`e2e/fixtures/harness.html` + `harnessMain.tsx` mount the real app shell
+(`AppRoutes`, real `BlockNoteEditor`, real `App.css`) with an in-memory
+stub repository (no Tauri, no SQLite) — a **permanent** fixture, not a
+one-off diagnostic (contrast with the ad-hoc `.mjs` scripts used during
+the initial investigation, which were deleted once their findings were
+encoded as permanent assertions in `e2e/*.spec.ts`). `playwright.config.ts`
+runs everything against WebKit only — Tauri's macOS window is a
+WKWebView, so WebKit is the closest available engine to what users
+actually run; Chromium/Firefox aren't installed for this project. The
+config's `webServer` starts `npm run dev -- --port 1430` automatically.
+Run with `npm run test:e2e`. See docs/TESTING_STRATEGY.md "Browser-Level
+Test Strategy" for the full split between this suite and Vitest.
+
+## Slash-Menu Command Groups and Language Policy
+
+`getNexaNoteSlashMenuItems` (`src/lib/slashMenuItems.ts`) wraps
+BlockNote's own `getDefaultReactSlashMenuItems` (which already only
+enumerates blocks present in `nexaNoteBlockSchema`) and:
+
+1. Regroups items into exactly three categories — **Basic** (paragraph,
+   headings 1–3, bullet/numbered/check list), **Structure** (quote,
+   toggle list, divider), **Technical** (code block) — instead of
+   BlockNote's finer-grained default groups.
+2. Drops the default "emoji" item (opens a `:`-triggered picker menu
+   NexaNote has no configuration for — would be a visible command that
+   does nothing useful) and drops heading levels 4–6 / "toggle heading"
+   variants (not in the supported-blocks list).
+3. Adds "todo" as an extra search alias for the checklist item, on top
+   of BlockNote's own dictionary aliases (which already cover most of
+   the requested search terms — e.g. typing "heading" already matches
+   via substring-of-title, no extra alias needed there).
+
+**Language policy**: English. The rest of NexaNote's UI is entirely
+English (verified — no Turkish strings exist anywhere in `src/`), so the
+slash menu uses English labels/groups rather than creating a
+half-translated interface. If NexaNote is localized in a future phase,
+the slash menu should be localized together with everything else, not
+ahead of it.
+
+## Deferred Blocks
+
+- **Callout** — attempted as a custom block via BlockNote's official
+  `createReactBlockSpec` API (`content: "inline"`, a `variant` prop for
+  icon/color). A real, reproducible defect was found: inserting an empty
+  callout and typing immediately afterward placed the typed text in a
+  new, separate paragraph block instead of inside the callout — not a
+  cosmetic issue, a content-correctness bug. Root-caused partway (an
+  empty content-editable region with no rendered height couldn't receive
+  a visible text cursor; giving it a `min-height` fixed the visibility
+  but not the underlying cursor-placement behavior) but not fully
+  resolved within this phase's remaining budget. Rather than ship a block
+  that can silently misplace typed content, it was removed entirely
+  (`src/lib/blocks/calloutBlock.tsx` deleted, schema/slash-menu/CSS
+  entries reverted). A future attempt should compare against a minimal
+  reproduction using BlockNote's own custom-block example patterns before
+  integrating.
+- **Math/equation block** — not attempted. Would need either a rendering
+  library (KaTeX-class dependency, requiring a fresh license/dependency
+  review) or a plain-text-only representation with no visual rendering
+  benefit over a code block; deferred to a future phase where the
+  tradeoff can get its own dedicated evaluation.
+- **Simple table** — not attempted. BlockNote's own `table` block exists
+  in core and could be added to the schema in principle, but doing so
+  correctly (plain-text extraction with predictable row/cell separators,
+  codec validation for its distinct `tableContent` shape, its own overlay/
+  scroll-container behavior, full test coverage) was judged too large an
+  addition on top of everything else in this phase. Deferred to Phase 2C.
+
+Priority order requested was Callout, Toggle, Math, Table — Toggle
+shipped (official BlockNote block, no defect found); Callout was
+attempted and reverted; Math and Table were not attempted, per budget.
+
+## Block Side Menu and Drag-Handle Actions
+
+`NexaNoteDragHandleMenu` (`src/components/editor/NexaNoteDragHandleMenu.tsx`)
+replaces BlockNote's default drag-handle menu (which only offers Delete
+and block colors) with four actions, wired via `SideMenuController`'s
+`sideMenu` override in `BlockNoteEditor.tsx`:
+
+- **Move up / Move down** — `editor.moveBlocksUp`/`moveBlocksDown`,
+  BlockNote's own public API, not reimplemented.
+- **Duplicate** — `editor.insertBlocks([{ type, props, content }], block,
+  "after")`, copying the block's own type/props/content.
+- **Delete** — BlockNote's own `RemoveBlockItem`, reused as-is.
+
+All four only render once the side menu has an actual target block (same
+guard pattern as BlockNote's own `RemoveBlockItem`), and all four call
+synchronous, always-defined editor methods — no action can silently fail.
+Drag-to-reorder itself (the handle's native drag behavior) is unmodified
+BlockNote/ProseMirror behavior, not custom code.
+
+There is currently no dedicated *keyboard* shortcut for move up/down
+beyond opening the side menu (mouse or, per BlockNote's own menu
+accessibility, keyboard-navigable once the menu is open) — a documented
+gap, not a regression from any prior phase.
+
+## Formatting and Link Toolbars
+
+No customization was needed: BlockNote's default formatting toolbar
+(unmodified — `@blocknote/shadcn`'s stock `BlockNoteView`) already only
+exposes Bold/Italic/Underline/Strike/Code, text/background color, text
+alignment, a block-type select scoped to `nexaNoteBlockSchema`, and a
+link button — verified via `e2e/toolbar.spec.ts`, which asserts the
+toolbar never contains "AI"/"Comment"/"Share"/"Export"/"Upload"/
+"Collaborat[ion]" text, confirms Bold updates the document and persists,
+and confirms the toolbar hides once the selection clears. No AI/export/
+upload/collaboration control exists in the installed open-source
+packages in the first place (those require separate commercial/XL
+packages, never installed).
+
+**Link safety** (`sanitizeBlocks` in `src/lib/pageContentCodec.ts`,
+invoked unconditionally inside `serializeBlocks`): every link's `href` is
+checked against an allow-list (`http:`, `https:`, `mailto:`) using the
+URL parser's own resolved `protocol` — not a hand-rolled string check.
+Any link with a rejected or unparseable scheme (`javascript:`, `data:`,
+`file:`, etc.) has its link wrapper stripped at save time; its visible
+text is preserved as plain text, never silently dropped. This runs
+regardless of *how* the link was created (toolbar, paste, slash menu, or
+a hypothetical future import path), because it's enforced at the
+persistence boundary, not in any one UI entry point. No link is ever
+auto-opened while editing; opening a link (not implemented as a click
+handler in Phase 2B — links render as plain anchors within the
+contenteditable, matching BlockNote's own default behavior) would go
+through the existing Tauri opener plugin if wired up in a future phase,
+never a raw `window.open`. No remote link-preview requests are made.
+
+## Code Block Language Policy
+
+`createCodeBlockSpec({ defaultLanguage: "text", supportedLanguages:
+CODE_BLOCK_LANGUAGES })` (`src/lib/blockNoteSchema.ts`) replaces the
+plain `defaultBlockSpecs.codeBlock` used in Phase 2A. `CODE_BLOCK_LANGUAGES`
+is a small, hardcoded, local list (~20 common languages plus "Plain
+Text") — no dependency, no network fetch. Selecting a language only sets
+`props.language` (plain metadata stored alongside the code text in
+`content_json`), which the generic codec/plain-text-extraction code
+already handled without any block-specific change (code text was already
+included in `extractPlainText` via the generic inline-content walk).
+
+**No syntax highlighting.** BlockNote's codeBlock highlighting
+(`lazyShikiPlugin`, using Shiki) is entirely opt-in via a
+`createHighlighter` option — verified by reading
+`node_modules/@blocknote/core/src/blocks/Code/shiki.ts`: without that
+option, the highlighter plugin no-ops and fetches nothing. NexaNote does
+not provide `createHighlighter`, so no highlighter, grammar, or theme
+asset is ever downloaded — confirmed empirically via a Playwright network
+listener during a code-block-insertion test (zero external requests).
+This matches the task's explicit "a plain code block with language
+metadata is acceptable" guidance and avoids a heavy new dependency.
+
+**Aside**: while investigating the code block, the default `image`/
+`video`/`audio`/`file` block implementations in `@blocknote/core` were
+found to upload to a public third-party service
+(`https://tmpfiles.org/api/v1/upload`) by default when no custom
+`uploadFile` handler is configured. NexaNote's schema excludes all four
+block types entirely, so this path is never reachable — noted here as
+reinforcement for why that exclusion matters, not as something that
+needed a new fix.
+
+## Undo/Redo
+
+BlockNote's built-in history (Tiptap/ProseMirror's own undo stack) is
+unmodified — Cmd+Z/Cmd+Shift+Z work out of the box. Verified via
+`e2e/blockInteractions.spec.ts`: undo reverts a document to its prior
+state, redo restores it, and — since history is entirely in-memory,
+scoped to one ProseMirror editor instance, and each page gets a fresh
+editor instance per docs/EDITOR_ARCHITECTURE.md "Editor Lifecycle" —
+history is inherently page-local; switching pages cannot undo another
+page's content because there is no shared history stack to begin with.
+The autosave controller's existing concurrency guarantees (see "Save
+Concurrency and Atomicity" above) already cover undo/redo without any
+special-casing: an undo is just another `onChange`, subject to the same
+single-in-flight-save rule, so a stale save can never overwrite the
+post-undo/redo document state — verified by
+`e2e/blockInteractions.spec.ts`'s "undo/redo eventually persists the
+final document via autosave" test.
+
+## Focus Management
+
+No changes were needed beyond what Phase 2A already established: clicking
+the page body focuses the editor (native contenteditable behavior), the
+slash/formatting/side menus all set `focusManagerProps: { disabled: true
+}` in their BlockNote configuration (verified by reading
+`SuggestionMenuController.tsx`/`SideMenuController.tsx` — this is
+BlockNote's own upstream default, not something NexaNote configured),
+meaning DOM focus deliberately never leaves the editor while these
+popovers are open, which is what keeps arrow-key/Enter/Escape routing to
+the editor's own keydown handlers correctly. No `autoFocus`-on-every-
+render code was added anywhere. Page rename (`EditablePageTitle`) and the
+body editor are separate DOM regions with no shared focus state,
+confirmed unchanged from Phase 2A.
+
+## Scrolling, Overlays, and Portals
+
+BlockNoteEditor's outer container remains the single scroll boundary
+(`overflow-y-auto`, unchanged from Phase 2A). All floating menus (slash
+menu, formatting toolbar, side menu, link toolbar) use BlockNote's own
+`floating-ui`-based positioning (`autoPlacement`/`shift`/`size` middleware
+— unmodified, upstream defaults), which already keeps them within the
+viewport and repositions on scroll; no portal-target override was needed
+since `@blocknote/shadcn`'s default portal (mounted inside `bn-container`)
+was never observed to clip any menu in either the harness or the real
+three-column shell. Long code lines wrap via `pre`'s own `overflow-x:
+auto` (BlockNote's own default codeBlock CSS, unmodified) rather than
+widening the page.
+
+## Editor Visual Refinement
+
+`src/App.css` gained a "Phase 2B: editor visual refinement" section
+(restrained, using only the existing design-token system — no new color
+palette beyond what tokens already existed, no gradients, no
+glassmorphism): tightened paragraph/heading/list spacing, an accent-
+colored checkbox (`accent-color`), quote styling using
+`--token-muted-foreground`/`--token-border`, code-block corner radius,
+divider spacing, an accent-tinted text-selection color, a subtle
+box-shadow on the toolbar/side-menu (kept within the visible editor
+area), and a `prefers-reduced-motion` override that disables the
+suggestion menu's open/close animation for users who've requested
+reduced motion.
+
+## Page Width Mode
+
+`useUiStore` (`src/state/uiStore.ts`) gained `pageWidthModes: Map<pageId,
+"normal" | "full">` and `setPageWidthMode`. `PageWidthToggle`
+(`src/components/editor/PageWidthToggle.tsx`) renders two labeled,
+`aria-pressed`-correct buttons next to the save-status indicator;
+`BlockNoteEditor` reads the current page's mode and swaps the content
+container between `max-w-3xl` (normal) and `max-w-none px-8` (full).
+
+**Deliberately not persisted** — this is in-memory, per-session state
+only, lost on restart or navigating away and back, matching the
+"may initially be temporary UI state... do not add a database column
+solely for this" guidance. A `pages` column (or a new settings table) was
+judged unnecessary complexity for what is currently a lightweight reading
+preference, not a document property; this can be revisited if user
+feedback indicates the preference should survive restarts.
+
+## Accessibility (Phase 2B additions)
+
+- Slash-menu selection is both visually distinct (see the keyboard-bug
+  fix above) and semantically identifiable via BlockNote's own
+  `aria-selected`/`role="option"`/`aria-activedescendant` wiring
+  (unmodified upstream behavior — Phase 2B fixed the missing CSS, not
+  the ARIA attributes, which were already correct).
+- `PageWidthToggle`'s buttons have explicit `aria-label`s and
+  `aria-pressed` state, plus a `role="group"`/`aria-label="Page width"`
+  wrapper.
+- Formatting toolbar buttons already carry accessible labels (BlockNote's
+  own default components) — verified via `toolbar.getByLabel(/bold/i)`
+  succeeding in `e2e/toolbar.spec.ts`.
+- `prefers-reduced-motion` is respected for the one place Phase 2B
+  touches animation (the suggestion menu's open/close transition).
+- **Known gap, not fixed this phase**: BlockNote's own default toggle
+  block's expand/collapse `<button>` does not carry an `aria-expanded`
+  attribute (it communicates state only via a `data-show-children`
+  attribute on a sibling wrapper element) — this is upstream BlockNote
+  behavior in the installed version, not something NexaNote's code
+  controls without forking the block; noted honestly rather than silently
+  left unmentioned.
+
+## Autosave Safety — Phase 2B Verification
+
+All new interactions were verified to go through the *existing*,
+unmodified autosave controller (`src/lib/autosaveController.ts`) — no
+autosave code was changed in Phase 2B. Covered by
+`e2e/blockInteractions.spec.ts`: moving a block, duplicating a block,
+deleting a block, toggling a checklist, expanding/collapsing a toggle
+block, formatting text (bold), and undo/redo all eventually reach a
+`role="status"` text of "Saved"; opening and closing menus without
+changing content does not (verified implicitly — the dedup-by-serialized-
+content rule in the autosave controller, unchanged from Phase 2A, already
+covers this and is covered by that controller's own existing unit tests).
+
+## Known Limitations (Phase 2B)
+
+- Callout, math, and simple-table blocks are deferred — see "Deferred
+  Blocks" above.
+- No dedicated keyboard shortcut for block move up/down beyond the side
+  menu.
+- BlockNote's own toggle block lacks `aria-expanded` on its
+  expand/collapse button (upstream limitation, not fixed this phase).
+- Page width mode is session-only, not persisted.
+- Native Tauri WKWebView keystroke verification for the slash-menu fix
+  was attempted but inconclusive in this sandboxed environment (no Screen
+  Recording permission, and AppleScript-driven keystroke delivery into
+  the WKWebView could not be confirmed reliable) — the WebKit Playwright
+  suite is the verified evidence for the fix; see the Phase 2B final
+  report's "Manual Runtime Verification" section for the full account.

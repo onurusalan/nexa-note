@@ -94,6 +94,16 @@ function codeBlock(value: string, language = "javascript", id = "cb1"): EditorBl
   } as unknown as EditorBlock;
 }
 
+function toggleListItem(value: string, id = "tg1", children: EditorBlock[] = []): EditorBlock {
+  return {
+    id,
+    type: "toggleListItem",
+    props: { textColor: "default", backgroundColor: "default", textAlignment: "left" },
+    content: text(value),
+    children,
+  } as unknown as EditorBlock;
+}
+
 describe("pageContentCodec: serialization", () => {
   it("serializes an empty document as an empty JSON array", () => {
     expect(serializeBlocks([])).toBe("[]");
@@ -177,6 +187,16 @@ describe("pageContentCodec: serialization", () => {
         children: [],
       } as unknown as EditorBlock,
     ];
+    const parsed = parseStoredContent(
+      "page-1",
+      serializeBlocks(blocks),
+      PAGE_CONTENT_SCHEMA_VERSION,
+    );
+    expect(parsed).toEqual(blocks);
+  });
+
+  it("round-trips toggle list content, including nested children", () => {
+    const blocks = [toggleListItem("Parent toggle", "tg1", [paragraph("Nested", "p-nested")])];
     const parsed = parseStoredContent(
       "page-1",
       serializeBlocks(blocks),
@@ -338,5 +358,78 @@ describe("pageContentCodec: plain text extraction", () => {
     expect(result).not.toContain("checked");
     expect(result).not.toContain("{");
     expect(result).not.toContain("props");
+  });
+
+  it("extracts toggle text, including nested content in reading order", () => {
+    const result = extractPlainText([
+      toggleListItem("Parent toggle", "tg1", [
+        paragraph("First nested line", "n1"),
+        paragraph("Second nested line", "n2"),
+      ]),
+    ]);
+    expect(result).toBe("Parent toggle\nFirst nested line\nSecond nested line");
+  });
+});
+
+describe("pageContentCodec: link safety", () => {
+  function paragraphWithLink(href: string, text = "click here"): EditorBlock {
+    return {
+      id: "p1",
+      type: "paragraph",
+      props: {},
+      content: [{ type: "link", href, content: [{ type: "text", text, styles: {} }] }],
+      children: [],
+    } as unknown as EditorBlock;
+  }
+
+  it("allows http links", () => {
+    const json = serializeBlocks([paragraphWithLink("http://example.com")]);
+    expect(JSON.parse(json)[0].content[0].type).toBe("link");
+    expect(JSON.parse(json)[0].content[0].href).toBe("http://example.com");
+  });
+
+  it("allows https links", () => {
+    const json = serializeBlocks([paragraphWithLink("https://example.com/page")]);
+    expect(JSON.parse(json)[0].content[0].href).toBe("https://example.com/page");
+  });
+
+  it("allows mailto links", () => {
+    const json = serializeBlocks([paragraphWithLink("mailto:someone@example.com")]);
+    expect(JSON.parse(json)[0].content[0].href).toBe("mailto:someone@example.com");
+  });
+
+  it("strips a javascript: link but keeps the visible text", () => {
+    const json = serializeBlocks([paragraphWithLink("javascript:alert(1)", "click here")]);
+    const content = JSON.parse(json)[0].content;
+    expect(content.some((n: { type: string }) => n.type === "link")).toBe(false);
+    expect(content.map((n: { text?: string }) => n.text).join("")).toBe("click here");
+  });
+
+  it("strips a data: link but keeps the visible text", () => {
+    const json = serializeBlocks([
+      paragraphWithLink("data:text/html,<script>alert(1)</script>", "safe label"),
+    ]);
+    const content = JSON.parse(json)[0].content;
+    expect(content.some((n: { type: string }) => n.type === "link")).toBe(false);
+    expect(content.map((n: { text?: string }) => n.text).join("")).toBe("safe label");
+  });
+
+  it("strips links using an unrecognized scheme (allow-list, not a deny-list)", () => {
+    const json = serializeBlocks([paragraphWithLink("file:///etc/passwd", "text")]);
+    const content = JSON.parse(json)[0].content;
+    expect(content.some((n: { type: string }) => n.type === "link")).toBe(false);
+  });
+
+  it("sanitizes links nested inside block children", () => {
+    const parent = {
+      id: "parent",
+      type: "toggleListItem",
+      props: {},
+      content: [],
+      children: [paragraphWithLink("javascript:alert(1)", "bad")],
+    } as unknown as EditorBlock;
+    const json = serializeBlocks([parent]);
+    const child = JSON.parse(json)[0].children[0];
+    expect(child.content.some((n: { type: string }) => n.type === "link")).toBe(false);
   });
 });

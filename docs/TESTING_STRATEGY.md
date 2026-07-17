@@ -112,9 +112,52 @@ editor through its own public transaction API
 a real keystroke ultimately produces (a ProseMirror transaction →
 `onChange`), so this still exercises the real autosave/save/persistence
 pipeline end-to-end, not a mock. Real keystroke-level interaction is
-covered only by manual `tauri dev` verification, not by the automated
-suite — see the final Phase 2A report's "Manual Runtime Verification"
-section for exactly what was and wasn't checked that way.
+covered by the Playwright/WebKit suite below (added Phase 2B), not by
+Vitest/jsdom.
+
+## Browser-Level Test Strategy (Phase 2B)
+
+Some defects are invisible to jsdom by construction — not because jsdom
+is missing a specific API (that's the section above), but because they
+depend on a real layout/style engine actually computing CSS. The Phase 2B
+slash-menu keyboard bug was exactly this: the underlying `aria-selected`
+state was always correct, and a jsdom test asserting on that attribute
+alone would have passed even with the real bug present (a missing CSS
+rule, invisible to jsdom since it never lays anything out or paints
+anything). Only a real browser catches this class of bug.
+
+**Setup**: `@playwright/test` (dev dependency), configured in
+`playwright.config.ts` for **WebKit only** — Tauri's macOS window is a
+WKWebView, so WebKit is the engine closest to what users actually run
+(Chromium/Firefox are not installed for this project). The config starts
+`npm run dev -- --port 1430` automatically as its `webServer`. Run with
+`npm run test:e2e`; specs live in `e2e/*.spec.ts`.
+
+**Fixture**: `e2e/fixtures/harness.html` + `harnessMain.tsx` mount the
+real app shell (`AppRoutes`, real `BlockNoteEditor`, real `App.css`) with
+an in-memory stub repository (`createStubRepository`) — no Tauri IPC, no
+SQLite, never the user's real database. This is a **permanent** fixture
+(unlike the ad-hoc diagnostic `.mjs` scripts used only during the initial
+bug investigation, which were deleted once their findings became
+permanent assertions in the `.spec.ts` files).
+
+**What this suite covers that Vitest/jsdom cannot**: real computed CSS
+(the slash-menu selection-visibility bug), real floating-ui overlay
+positioning, real focus/keyboard event routing through the actual browser
+input pathway, and real `getComputedStyle` comparisons (e.g. asserting
+hover and keyboard-selection remain visually distinct colors). See
+docs/EDITOR_ARCHITECTURE.md "Slash-Menu Keyboard Bug — Root Cause and
+Fix" for the full incident writeup, and "Browser Test Fixture and
+Playwright Suite" for what each spec file covers.
+
+**What this suite does not cover**: real native Tauri IPC (the fixture
+uses a stub repository, never a Tauri-backed one), and real physical
+keyboard/OS-level input — Playwright's keyboard events are synthetic
+(standards-compliant `KeyboardEvent`s dispatched through the browser's own
+input pipeline, not OS-level key injection). Native Tauri WKWebView
+verification was attempted separately via AppleScript System Events but
+was inconclusive in this sandboxed environment — see
+docs/EDITOR_ARCHITECTURE.md "Known Limitations (Phase 2B)".
 
 ## End-to-End Testing
 
@@ -126,6 +169,13 @@ section for exactly what was and wasn't checked that way.
   dir path for test runs), never the developer's real NexaNote data.
 - Not required to exist before Phase 1 is functionally complete; introduced
   once there's a stable shell to automate against.
+- **Distinct from "Browser-Level Test Strategy" above**: the Phase 2B
+  Playwright suite (`e2e/*.spec.ts`) drives the app shell in a plain
+  browser (WebKit) against a stub repository — it verifies UI/CSS/keyboard
+  behavior, not real Tauri IPC. True Tauri WebDriver E2E (this section,
+  still not implemented) would additionally exercise the real Rust
+  backend/SQLite through Tauri's own automation bridge. Both are useful;
+  they answer different questions and neither replaces the other.
 
 ## File-System Testing
 

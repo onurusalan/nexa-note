@@ -1,10 +1,56 @@
-import { BlockNoteSchema, defaultBlockSpecs, type BlockNoteEditor } from "@blocknote/core";
+import {
+  BlockNoteSchema,
+  createCodeBlockSpec,
+  defaultBlockSpecs,
+  type Block,
+  type BlockNoteEditor,
+} from "@blocknote/core";
 
 /**
- * The Phase 2A editor schema: only BlockNote's basic, local, text-oriented
- * blocks. Deliberately excludes `image`, `video`, `audio`, `file` (upload
- * infrastructure — Phase 2B+), `table` (not in the Phase 2A supported-blocks
- * list), and `toggleListItem` (not requested for Phase 2A).
+ * A curated, local, plain-text list of common languages for the code
+ * block's language selector — no highlighter, no remote grammar/theme
+ * fetch (BlockNote's syntax highlighting is opt-in via a `createHighlighter`
+ * option we deliberately do not provide — see docs/EDITOR_ARCHITECTURE.md
+ * "Code Block Language Policy"). Selecting a language only sets
+ * `props.language`, stored as plain metadata alongside the code text.
+ */
+export const CODE_BLOCK_LANGUAGES: Record<string, { name: string; aliases?: string[] }> = {
+  text: { name: "Plain Text", aliases: ["plaintext", "txt"] },
+  javascript: { name: "JavaScript", aliases: ["js"] },
+  typescript: { name: "TypeScript", aliases: ["ts"] },
+  jsx: { name: "JSX" },
+  tsx: { name: "TSX" },
+  python: { name: "Python", aliases: ["py"] },
+  rust: { name: "Rust", aliases: ["rs"] },
+  go: { name: "Go", aliases: ["golang"] },
+  java: { name: "Java" },
+  c: { name: "C" },
+  cpp: { name: "C++" },
+  csharp: { name: "C#", aliases: ["cs"] },
+  swift: { name: "Swift" },
+  kotlin: { name: "Kotlin" },
+  ruby: { name: "Ruby", aliases: ["rb"] },
+  php: { name: "PHP" },
+  html: { name: "HTML" },
+  css: { name: "CSS" },
+  sql: { name: "SQL" },
+  json: { name: "JSON" },
+  yaml: { name: "YAML", aliases: ["yml"] },
+  bash: { name: "Bash", aliases: ["sh", "shell"] },
+  markdown: { name: "Markdown", aliases: ["md"] },
+};
+
+/**
+ * The NexaNote editor schema: BlockNote's basic, local, text-oriented
+ * blocks, plus one addition in Phase 2B — `toggleListItem`, the official
+ * BlockNote collapsible-content block. A custom `callout` block was
+ * attempted and then deferred after a real, reproducible defect was found
+ * in its cursor placement (typing immediately after inserting an empty
+ * callout landed in a different, auto-created block instead) — see
+ * docs/EDITOR_ARCHITECTURE.md "Deferred Blocks" for the full writeup and
+ * root-cause investigation notes. Deliberately still excludes `image`,
+ * `video`, `audio`, `file` (upload infrastructure — explicitly out of
+ * scope through Phase 2B) and `table`/math (deferred — same doc section).
  *
  * Restricting the *schema* — rather than post-filtering the slash menu or
  * formatting toolbar — is what keeps every BlockNote-provided menu
@@ -22,8 +68,12 @@ export const nexaNoteBlockSchema = BlockNoteSchema.create({
     bulletListItem: defaultBlockSpecs.bulletListItem,
     numberedListItem: defaultBlockSpecs.numberedListItem,
     checkListItem: defaultBlockSpecs.checkListItem,
+    toggleListItem: defaultBlockSpecs.toggleListItem,
     quote: defaultBlockSpecs.quote,
-    codeBlock: defaultBlockSpecs.codeBlock,
+    codeBlock: createCodeBlockSpec({
+      defaultLanguage: "text",
+      supportedLanguages: CODE_BLOCK_LANGUAGES,
+    }),
     divider: defaultBlockSpecs.divider,
   },
 });
@@ -38,6 +88,21 @@ export const nexaNoteBlockSchema = BlockNoteSchema.create({
  * docs/TESTING_STRATEGY.md "BlockNote under jsdom".
  */
 export type NexaNoteEditor = BlockNoteEditor<
+  (typeof nexaNoteBlockSchema)["blockSchema"],
+  (typeof nexaNoteBlockSchema)["inlineContentSchema"],
+  (typeof nexaNoteBlockSchema)["styleSchema"]
+>;
+
+/**
+ * The concrete `Block` union produced by `nexaNoteBlockSchema` — i.e. every
+ * block type this app's editor can actually create, including
+ * `toggleListItem`. `src/domain/pageContent.ts`'s `EditorBlock` is a
+ * type-only re-export of this (erased at compile time, so the domain layer
+ * stays free of runtime React/BlockNote dependencies — see that file's doc
+ * comment). Kept here, not in `domain/`, because it must be derived from
+ * the schema itself to stay in sync as blocks are added or removed.
+ */
+export type NexaNoteBlock = Block<
   (typeof nexaNoteBlockSchema)["blockSchema"],
   (typeof nexaNoteBlockSchema)["inlineContentSchema"],
   (typeof nexaNoteBlockSchema)["styleSchema"]

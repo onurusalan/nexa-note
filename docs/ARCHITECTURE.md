@@ -344,7 +344,7 @@ Trash, a Trash view, and restore. Key decisions:
   (the page you're viewing always has its own management controls visible,
   not hover-gated).
 
-## Block Editor (Phase 2A)
+## Block Editor (Phase 2A, polished in Phase 2B)
 
 `PageView`'s Phase 1 "block editor arrives later" placeholder is gone —
 `/page/:pageId` now renders a real BlockNote-based editor once the page's
@@ -357,8 +357,19 @@ re-trigger a fetch loop" reason `recordRecentPage` avoids it — the editor
 already holds the current in-memory document; there is nothing for a
 version-bumped refetch to usefully do besides risk clobbering unsaved
 local state. Full detail — schema versioning, stored format, autosave,
-concurrency, lifecycle, error handling, supported blocks — is in
-docs/EDITOR_ARCHITECTURE.md, not duplicated here.
+concurrency, lifecycle, error handling, supported blocks, and Phase 2B's
+keyboard-bug fix, block side menu, code block languages, link safety, and
+page-width mode — is in docs/EDITOR_ARCHITECTURE.md, not duplicated here.
+
+**Phase 2B Tailwind note**: `src/App.css` gained two `@source` directives
+telling Tailwind v4 to also scan `@blocknote/shadcn`'s and
+`@blocknote/react`'s own source for utility classes — required because
+Tailwind's default content detection never scans `node_modules`, which
+was the root cause of a real bug (see docs/EDITOR_ARCHITECTURE.md
+"Slash-Menu Keyboard Bug"). Any future pre-styled third-party component
+library integrated into NexaNote should be checked for the same class of
+issue if its interactive states appear visually broken despite correct
+underlying behavior.
 
 ## Data Refresh Strategy (Phase 1B, extended in Phase 1C)
 

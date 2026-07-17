@@ -86,16 +86,64 @@ phases build on earlier phases' schema and architecture.
   reset needed.
 - **Full detail**: docs/EDITOR_ARCHITECTURE.md.
 
-## Phase 2B — Editor Extensions (Not Started)
+## Phase 2B — Editor Polish and Interaction Quality — **complete**
 
-- **Goal**: Everything explicitly deferred from Phase 2A above:
-  `page_versions` history snapshots, attachments/embeds inside blocks
-  (may instead land as part of Phase 3), a table block, and any other
-  block type beyond Phase 2A's basic set.
-- **Excluded from 2B too**: databases-as-blocks (Phase 5+), BlockNote XL
+- **Goal**: diagnose and fix the reported slash-menu keyboard defect, and
+  bring the Phase 2A basic editor up to a keyboard-friendly, polished
+  writing experience — without adding media/attachments.
+- **Slash-menu keyboard bug**: root-caused to Tailwind v4 never scanning
+  `node_modules` for utility classes, so `@blocknote/shadcn`'s
+  `aria-selected` styling was never generated — the underlying selection
+  state was always correct, only its visual representation was missing.
+  Fixed via two `@source` directives in `src/App.css`. Full incident
+  writeup: docs/EDITOR_ARCHITECTURE.md "Slash-Menu Keyboard Bug — Root
+  Cause and Fix".
+- **Included**: the keyboard-bug fix above; a permanent Playwright/WebKit
+  browser test suite (`e2e/`, `npm run test:e2e`) for keyboard/CSS/overlay
+  behavior jsdom cannot verify; curated slash-menu command groups
+  (Basic/Structure/Technical) with extra search aliases; the official
+  BlockNote `toggleListItem` block added to the schema; a custom block
+  side menu (Move up/down, Duplicate, Delete — BlockNote's default only
+  offers Delete); code block language selection (curated local list, no
+  syntax highlighter, no network fetch); link-scheme sanitization
+  (`http`/`https`/`mailto` allow-list, enforced at the persistence
+  boundary); a session-only page-width toggle (normal/full, not
+  persisted); editor visual refinement (spacing, selection color,
+  reduced-motion support) using only the existing design tokens.
+- **Explicitly excluded from Phase 2B** (deferred): attachments/PDF/
+  image/video/audio/file blocks (never in scope for 2A or 2B), a callout
+  block (attempted via BlockNote's custom-block API, then reverted after
+  a reproducible cursor-placement defect was found — see
+  docs/EDITOR_ARCHITECTURE.md "Deferred Blocks"), a math/equation block
+  (not attempted — would need a new rendering dependency), a table block
+  (not attempted — deferred to Phase 2C), `page_versions` history
+  snapshots (still Phase 2C), databases-as-blocks (Phase 5+), BlockNote
+  XL/AI/commercial packages.
+- **Main files/modules**: `src/App.css` (Tailwind `@source` fix + visual
+  refinement), `src/lib/slashMenuItems.ts`, `src/lib/blockNoteSchema.ts`
+  (toggle + code-block languages), `src/components/editor/
+  NexaNoteDragHandleMenu.tsx`, `src/components/editor/PageWidthToggle.tsx`,
+  `src/lib/pageContentCodec.ts` (link sanitization), `e2e/**`,
+  `playwright.config.ts`.
+- **Database changes**: none (no new migration — Phase 2B added no new
+  columns/tables).
+- **Tests**: 15 Playwright/WebKit specs (`e2e/slashMenu.spec.ts`,
+  `e2e/blockInteractions.spec.ts`, `e2e/toolbar.spec.ts`) plus Vitest
+  additions for the toggle block (codec + repository) and link-scheme
+  sanitization (codec).
+- **Full detail**: docs/EDITOR_ARCHITECTURE.md (Phase 2B section).
+
+## Phase 2C — Editor Extensions (Not Started)
+
+- **Goal**: everything deferred from Phase 2B above — a callout block
+  (redone correctly this time), a math/equation block, a simple table
+  block, and `page_versions` history snapshots.
+- **Excluded from 2C too**: databases-as-blocks (Phase 5+), BlockNote XL
   packages (licensing — see [DEPENDENCIES.md](DEPENDENCIES.md)).
 - **Risks**: BlockNote schema evolution requiring `schema_version` bumps
-  and migration/conversion logic for already-stored Phase 2A documents.
+  and migration/conversion logic for already-stored documents; a math
+  block would need a new rendering dependency requiring its own license
+  review.
 
 ## Phase 3 — Attachments and PDF Support
 

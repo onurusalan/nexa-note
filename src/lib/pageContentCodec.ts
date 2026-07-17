@@ -61,9 +61,76 @@ export function toInitialBlocks(blocks: EditorBlock[]): EditorBlock[] | undefine
   return isEmptyStoredDocument(blocks) ? undefined : blocks;
 }
 
-/** Serializes blocks for storage. Centralized so nothing else calls `JSON.stringify` on editor content directly. */
+/**
+ * Schemes allowed for a link's `href`. Deliberately an allow-list, not a
+ * deny-list — `javascript:`/`data:`/anything else unrecognized is
+ * rejected by default rather than requiring this list to be kept in sync
+ * with every dangerous scheme that might ever be invented.
+ */
+const ALLOWED_LINK_SCHEMES = ["http:", "https:", "mailto:"];
+
+function isSafeLinkHref(href: string): boolean {
+  try {
+    // A base is required to parse scheme-relative/relative strings the
+    // same way a browser would; only the resulting protocol is checked.
+    const url = new URL(href, "http://localhost");
+    return ALLOWED_LINK_SCHEMES.includes(url.protocol);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Recursively strips any link's `href` that isn't `http:`/`https:`/
+ * `mailto:` (e.g. `javascript:`, `data:`) before content is serialized
+ * for storage — see docs/EDITOR_ARCHITECTURE.md "Link Safety". Applied
+ * unconditionally inside `serializeBlocks`, so it can't be bypassed by
+ * any editor interaction that produces a link (toolbar, paste, slash
+ * menu) — a link with a rejected scheme is converted to plain text (its
+ * inner text content is kept, only the `href`/link wrapper is removed),
+ * never silently dropped.
+ */
+function sanitizeInlineContent(content: unknown): unknown {
+  if (!Array.isArray(content)) return content;
+  const result: unknown[] = [];
+  for (const node of content) {
+    if (node && typeof node === "object" && (node as { type?: unknown }).type === "link") {
+      const linkNode = node as { href?: unknown; content?: unknown };
+      if (typeof linkNode.href === "string" && isSafeLinkHref(linkNode.href)) {
+        result.push(node);
+      } else {
+        // Unsafe/malformed href: keep the visible text, drop the link wrapper.
+        const inner = sanitizeInlineContent(linkNode.content);
+        if (Array.isArray(inner)) result.push(...inner);
+      }
+    } else {
+      result.push(node);
+    }
+  }
+  return result;
+}
+
+function sanitizeBlocks(blocks: EditorBlock[]): EditorBlock[] {
+  return blocks.map((block) => {
+    const b = block as unknown as { content?: unknown; children?: unknown };
+    return {
+      ...block,
+      ...(b.content !== undefined ? { content: sanitizeInlineContent(b.content) } : {}),
+      ...(Array.isArray(b.children)
+        ? { children: sanitizeBlocks(b.children as EditorBlock[]) }
+        : {}),
+    } as EditorBlock;
+  });
+}
+
+/**
+ * Serializes blocks for storage. Centralized so nothing else calls
+ * `JSON.stringify` on editor content directly, and so link-scheme
+ * sanitization (see `sanitizeBlocks` above) always runs before content is
+ * persisted.
+ */
 export function serializeBlocks(blocks: EditorBlock[]): string {
-  return JSON.stringify(blocks);
+  return JSON.stringify(sanitizeBlocks(blocks));
 }
 
 export { EMPTY_PAGE_CONTENT_JSON };

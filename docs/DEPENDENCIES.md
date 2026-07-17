@@ -1,0 +1,110 @@
+# NexaNote — Dependencies
+
+License information below reflects general public knowledge of each
+project as of this writing and **should be re-verified against each
+package's actual `LICENSE` file at install time**, since licenses can change
+between versions. Nothing here is legal advice.
+
+## Installed Now (Step 1 — Base Project Only)
+
+| Package | Intended Use | License | Acceptable for Private Personal Project? | Notes |
+|---|---|---|---|---|
+| `@tauri-apps/api` | Frontend↔Rust bridge | MIT/Apache-2.0 | Yes | Core Tauri package. |
+| `@tauri-apps/cli` | Build/dev tooling | MIT/Apache-2.0 | Yes | Dev dependency. |
+| `@tauri-apps/plugin-opener` | Open links/files with OS default app | MIT/Apache-2.0 | Yes | Default scaffold plugin. |
+| `react`, `react-dom` | UI rendering | MIT | Yes | |
+| `typescript` | Type checking | Apache-2.0 | Yes | |
+| `vite`, `@vitejs/plugin-react` | Dev server/bundler | MIT | Yes | |
+| Rust: `tauri`, `tauri-build` | Desktop shell/runtime | MIT/Apache-2.0 | Yes | |
+| Rust: `serde`, `serde_json` | Serialization | MIT/Apache-2.0 | Yes | |
+
+## Planned (Not Yet Installed) — Documented for Later Phases
+
+| Package | Intended Use | License | Acceptable? | Restrictions / Notes |
+|---|---|---|---|---|
+| `@tauri-apps/plugin-sql` | Official SQLite access | MIT/Apache-2.0 | Yes | Needed from Phase 1 (page repository). |
+| `@blocknotejs/core`, `@blocknotejs/react`, `@blocknotejs/mantine` (core BlockNote packages) | Rich block editor | **MPL-2.0** (BlockNote core) | Yes, with care | MPL-2.0 is a weak-copyleft, file-level license: it permits closed-source/commercial use of the *combined* application, but modifications to MPL-licensed *files themselves* must be shared under MPL-2.0 if distributed. For NexaNote (a personal app not being distributed/sold as a product built on modified BlockNote source), this is acceptable — but if NexaNote is ever distributed to others, do not modify BlockNote's own source files without complying with MPL-2.0, or keep customization at the plugin/extension-API level instead. **Do not use `@blocknotejs/xl-*` packages** (e.g. XL PDF, XL email, XL multi-column, XL AI) — BlockNote's XL extensions are marketed as premium/business features and have historically required a commercial license for certain use cases; this is explicitly out of scope per project instructions. Re-verify current BlockNote licensing terms at blocknotejs.org before relying on this. |
+| `tailwindcss` | Utility CSS | MIT | Yes | |
+| `shadcn/ui` (generated components, not an npm package) | UI components | MIT | Yes | Code is copied into the repo, not installed as a dependency — review each generated component's header comment if any upstream attribution is included. |
+| `zustand` | Ephemeral UI state | MIT | Yes | |
+| `zod` | Runtime validation | MIT | Yes | |
+| `pdfjs-dist` (PDF.js) | PDF rendering | Apache-2.0 | Yes | Mozilla project. |
+| `@tanstack/react-table` | Table view | MIT | Yes | |
+| `@dnd-kit/core` (+ related dnd-kit packages) | Drag and drop | MIT | Yes | |
+| `@fullcalendar/react` + core/plugins | Calendar view | MIT (core packages) | Yes, with care | FullCalendar's core and most view plugins are MIT. FullCalendar also sells **premium plugins** (e.g. resource/timeline scheduler views) under a separate commercial license — do not add any FullCalendar "Premium" package without a paid license; stick to standard (dayGrid/timeGrid/list/interaction) plugins, which are free/MIT. |
+| `vitest` | Unit/repository testing | MIT | Yes | |
+| `@playwright/test` | E2E testing | Apache-2.0 | Yes | |
+| `uuid` (or `crypto.randomUUID()`) | UUID generation | MIT (if `uuid` package used) | Yes | Prefer built-in `crypto.randomUUID()` (Web Crypto, available in Tauri's WebView) to avoid an extra dependency if it meets uuid v4 needs. |
+
+## Purpose Summary (Why Each Is Needed)
+
+- **Tauri 2**: cross-platform native shell with a minimal, capability-scoped
+  Rust core — chosen over Electron for smaller binaries and a stricter
+  permission model, which fits the "no hidden network requests" requirement.
+- **React + TypeScript + Vite**: standard, well-supported SPA stack for the
+  webview UI; Vite gives fast local dev builds (still fully offline once
+  deps are installed).
+- **SQLite + official SQL plugin**: local, file-based, ACID-compliant
+  database — the natural fit for "SQLite is the persistent source of truth."
+- **BlockNote**: Notion-style block editor with a JSON document model that
+  matches the "versioned JSON content" requirement, avoiding building a rich
+  text editor from scratch.
+- **Tailwind CSS + shadcn/ui**: fast, consistent, accessible UI styling
+  without shipping a heavy component library runtime (shadcn/ui components
+  are copied into the repo, so there's no ongoing external dependency
+  surface for the UI kit itself).
+- **Zustand**: minimal state library for transient UI state, deliberately
+  avoided as a persistence layer per architecture rules.
+- **Zod**: runtime validation at every boundary (DB rows, imported files,
+  future IPC), keeping TypeScript types honest.
+- **PDF.js**: mature, well-maintained, offline-capable PDF rendering.
+- **TanStack Table**: headless table logic for the future database table view.
+- **dnd-kit**: accessible drag-and-drop for page tree reordering and future
+  board/kanban views.
+- **FullCalendar**: full-featured calendar view for the future calendar
+  database view.
+- **Vitest + Playwright**: fast unit/integration testing colocated with
+  Vite, plus real browser/app-level E2E coverage.
+
+## Needed Now vs. Later
+
+- **Needed now (Step 1)**: `@tauri-apps/api`, `@tauri-apps/cli`,
+  `@tauri-apps/plugin-opener`, `react`, `react-dom`, `typescript`, `vite`,
+  Rust `tauri`/`tauri-build`/`serde`/`serde_json` — already installed by the
+  scaffold.
+- **Needed early in Phase 1**: `@tauri-apps/plugin-sql`, `zod`, `zustand`,
+  `vitest`, `tailwindcss` (for the basic shell layout), and shadcn/ui
+  component generation as needed.
+- **Needed later**: BlockNote (Phase 2), PDF.js (Phase 3), TanStack Table +
+  dnd-kit (Phase 5/6), FullCalendar (Phase 6), Playwright (introduced once
+  there's a stable flow to automate, likely end of Phase 1 or during Phase 2).
+
+## Potential Alternatives (For the Record)
+
+- BlockNote → TipTap/ProseMirror directly (more control, much more
+  integration work) or Lexical (Meta, MIT license, different ergonomics).
+  BlockNote chosen because it's purpose-built for Notion-style block UX out
+  of the box.
+- FullCalendar → building a custom calendar view (more control, no
+  premium-plugin licensing question at all, significantly more effort).
+- TanStack Table → AG Grid (more features, but AG Grid's advanced features
+  are a paid "Enterprise" tier — avoid unless a specific need justifies
+  reassessing).
+
+## Known Risks
+
+- **BlockNote licensing drift**: BlockNote's licensing model (MPL-2.0 core,
+  commercial XL add-ons) should be re-checked at the time of Phase 2
+  implementation, since license terms and package boundaries can change
+  between versions.
+- **FullCalendar premium plugin misuse**: easy to accidentally `npm install`
+  a `@fullcalendar/resource-*` premium package by copying an example from
+  FullCalendar's docs — Phase 6 implementation must double-check each
+  FullCalendar package's license before adding it.
+- **Supply-chain drift**: all planned dependencies are widely used
+  open-source projects with active maintenance as of this writing, but this
+  should be periodically re-verified (`npm audit`, `cargo audit`,
+  checking for abandoned packages) rather than assumed permanently safe.
+- **shadcn/ui is not a versioned npm dependency**: because components are
+  copied into the repo via its CLI, there's no automatic upstream security
+  patch flow — updates must be pulled in manually when needed.

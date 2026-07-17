@@ -1,0 +1,228 @@
+# NexaNote — Feature Roadmap
+
+Each phase is independently testable and should leave the app in a working,
+buildable state. No phase depends on a later phase's code, though later
+phases build on earlier phases' schema and architecture.
+
+## Phase 0 — Environment and Project Foundation
+
+- **Goal**: A working, empty Tauri 2 + React + TypeScript + Vite shell that
+  builds and runs.
+- **Included**: project scaffold, naming/identifier, base `.gitignore`, git
+  init, this documentation set.
+- **Excluded**: everything feature-related.
+- **Main files/modules**: `src-tauri/`, `src/`, `package.json`, `docs/`.
+- **Database changes**: none.
+- **Tests required**: `npm run build` and `npm run tauri build` succeed.
+- **Completion criteria**: base app launches; documentation set exists.
+- **Risks**: missing macOS system dependencies (Xcode CLT, Rust toolchain)
+  blocking the build — see final report for this project's actual status.
+- **Status**: this is what Step 1 (this document set) completes.
+
+## Phase 1 — Application Shell and Page Hierarchy
+
+- **Goal**: Real SQLite-backed pages with unlimited nesting, navigation,
+  Trash, favorites, and recents — no rich editor yet.
+- **Included**: three-column layout, sidebar page tree, SQLite init +
+  migrations, page repository, create/rename/delete/restore, favorites,
+  recents, routing, loading/empty/error states, repository unit tests.
+- **Excluded**: BlockNote editor, attachments, PDFs, databases, calendar,
+  formulas, reminders, AI, cloud sync, auth.
+- **Main files/modules**: `src-tauri/capabilities/`, `src/db/migrations/`,
+  `src/repositories/pageRepository.ts`, `src/domain/page.ts`,
+  `src/components/Sidebar/`, `src/components/PageTree/`, `src/routes/`.
+- **Database changes**: `pages`, `favorites`, `recent_pages`,
+  `application_settings`, `schema_migrations` (from
+  [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)); `page_contents` created but
+  holds only a placeholder/empty document.
+- **Tests required**: repository unit tests (CRUD, nesting, cascade,
+  trash/restore), migration tests.
+- **Completion criteria**: see [PHASE_1_PLAN.md](PHASE_1_PLAN.md).
+- **Risks**: getting the migration runner and repository patterns right
+  here sets the template for every later phase — worth over-investing in
+  correctness now.
+
+## Phase 2 — Block Editor
+
+- **Goal**: Replace the placeholder page body with a real BlockNote editor,
+  writing versioned JSON to `page_contents`/`page_versions`.
+- **Included**: BlockNote integration, debounced autosave, version
+  snapshots, basic formatting blocks (text, headings, lists, checkboxes).
+- **Excluded**: attachments/embeds inside blocks (Phase 3), databases as
+  blocks (Phase 5+), BlockNote XL packages (licensing — see
+  [DEPENDENCIES.md](DEPENDENCIES.md)).
+- **Main files/modules**: `src/components/Editor/`,
+  `src/repositories/pageContentRepository.ts`.
+- **Database changes**: `page_contents.content_json` actively used;
+  `page_versions` populated on debounced save.
+- **Tests required**: repository tests for content save/versioning;
+  component tests for autosave debounce behavior.
+- **Completion criteria**: typing in a page persists across app restart;
+  version history rows are created.
+- **Risks**: BlockNote schema evolution requiring `schema_version` bumps
+  and migration logic for stored documents.
+
+## Phase 3 — Attachments and PDF Support
+
+- **Goal**: Import files into pages, view PDFs inline.
+- **Included**: file import (copy-in, hash, relative-path storage), MIME
+  validation, PDF.js viewer, thumbnail generation for images.
+- **Excluded**: cloud storage of attachments, OCR, editing PDFs.
+- **Main files/modules**: `src/repositories/attachmentRepository.ts`,
+  `src/services/fileImportService.ts`, `src/components/PdfViewer/`.
+- **Database changes**: `attachments` table goes live.
+- **Tests required**: file-system tests (path safety, hashing, dedupe),
+  repository tests.
+- **Completion criteria**: user can attach a file/PDF to a page and view it
+  after restart.
+- **Risks**: path traversal and MIME-spoofing — see
+  [SECURITY.md](SECURITY.md).
+
+## Phase 4 — Global Search
+
+- **Goal**: Instant full-text search across all non-trashed pages.
+- **Included**: `search_index` FTS5 table, sync-on-save, search UI (command
+  palette style), ranking/snippets.
+- **Excluded**: fuzzy semantic search, AI-assisted search (Phase 11).
+- **Main files/modules**: `src/repositories/searchRepository.ts`,
+  `src/components/SearchPalette/`.
+- **Database changes**: `search_index` FTS5 virtual table goes live.
+- **Tests required**: repository tests for index sync on create/update/
+  delete/restore.
+- **Completion criteria**: search returns correct results within
+  milliseconds on a few thousand test pages.
+- **Risks**: keeping FTS5 in sync through all page lifecycle transitions
+  (trash/restore/permanent delete).
+
+## Phase 5 — Database Table View
+
+- **Goal**: First "database" (Notion-style structured collection) view:
+  table.
+- **Included**: `databases`, `database_properties`, `property_values`
+  tables go live; TanStack Table-based table view; property types
+  (text/number/select/date/checkbox).
+- **Excluded**: relations/rollups (Phase 7), other views (Phase 6).
+- **Main files/modules**: `src/repositories/databaseRepository.ts`,
+  `src/components/DatabaseTable/`.
+- **Database changes**: `databases`, `database_properties`,
+  `property_values` (see [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) future
+  areas — detailed schema to be written at start of this phase).
+- **Tests required**: repository tests for property CRUD and value storage.
+- **Completion criteria**: user can define a simple table database and add
+  rows/records (each a real page).
+- **Risks**: property-value storage model (typed columns vs. generic
+  JSON/EAV) is a real design decision deferred to this phase's own ADR.
+
+## Phase 6 — Board, List, Gallery and Calendar Views
+
+- **Goal**: Additional views over the same database records.
+- **Included**: `database_views` table, board (kanban via dnd-kit), list,
+  gallery, calendar (FullCalendar, non-premium plugins only).
+- **Excluded**: recurring events (Phase 8), resource/timeline premium
+  calendar views.
+- **Main files/modules**: `src/components/DatabaseBoard/`,
+  `src/components/DatabaseCalendar/`, etc.
+- **Database changes**: `database_views` goes live.
+- **Tests required**: view-config repository tests; drag-and-drop
+  component tests.
+- **Completion criteria**: the same records render correctly across all
+  view types.
+- **Risks**: FullCalendar premium-plugin licensing boundary (see
+  [DEPENDENCIES.md](DEPENDENCIES.md)).
+
+## Phase 7 — Relations, Rollups and Formulas
+
+- **Goal**: Cross-database links and computed values.
+- **Included**: `relations`, `rollups` tables; formula evaluation engine
+  (local, no external calls).
+- **Excluded**: cross-app data import for relations.
+- **Main files/modules**: `src/repositories/relationRepository.ts`,
+  `src/domain/formula/`.
+- **Database changes**: `relations`, `rollups` go live.
+- **Tests required**: formula evaluation unit tests; relation cascade tests.
+- **Completion criteria**: a rollup value updates correctly when a related
+  record changes.
+- **Risks**: formula engine complexity/scope creep — keep to a small,
+  well-tested operator set initially.
+
+## Phase 8 — Task Management and Reminders
+
+- **Goal**: Tasks as a specialized database + due dates/reminders.
+- **Included**: `reminders`, `recurring_tasks` tables; local notification
+  scheduling (OS-level, no network).
+- **Excluded**: shared/collaborative task assignment (no multi-user model
+  exists).
+- **Main files/modules**: `src/repositories/reminderRepository.ts`.
+- **Database changes**: `reminders`, `recurring_tasks` go live.
+- **Tests required**: recurrence-rule generation tests; reminder scheduling
+  tests.
+- **Completion criteria**: a recurring task correctly generates future
+  instances and a local reminder fires.
+- **Risks**: macOS local notification permissions/APIs via Tauri.
+
+## Phase 9 — Import, Export, Backup and Restore
+
+- **Goal**: Data portability and disaster recovery.
+- **Included**: Markdown/HTML export, backup/restore UI implementing the
+  process in [FILE_STORAGE.md](FILE_STORAGE.md).
+- **Excluded**: Notion import (explicitly excluded per project scope).
+- **Main files/modules**: `src/services/backupService.ts`,
+  `src/services/exportService.ts`.
+- **Database changes**: none (uses existing schema).
+- **Tests required**: backup/restore integration tests (see
+  [TESTING_STRATEGY.md](TESTING_STRATEGY.md)).
+- **Completion criteria**: a backup can be restored to reproduce identical
+  application state.
+- **Risks**: restore safety (must never silently destroy live data on a
+  failed restore).
+
+## Phase 10 — Security and Application Lock
+
+- **Goal**: Optional local passphrase lock; revisit encryption-at-rest.
+- **Included**: app lock screen, passphrase hash storage, lock timeout
+  setting; encryption strategy decision (ADR) and possible implementation.
+- **Excluded**: any cloud-based recovery of a forgotten passphrase (would
+  violate the no-cloud principle) — local-only recovery mechanisms only, or
+  explicit "no recovery" tradeoff communicated to the user.
+- **Main files/modules**: `src/services/authLockService.ts`.
+- **Database changes**: `application_settings` entries for lock config; no
+  new table expected.
+- **Tests required**: lock/unlock unit tests; timeout behavior tests.
+- **Completion criteria**: app can be locked and requires the correct
+  passphrase to unlock; wrong passphrase is rejected.
+- **Risks**: getting local key derivation right (see
+  [SECURITY.md](SECURITY.md) — deferred to this phase's ADR).
+
+## Phase 11 — Optional Offline AI
+
+- **Goal**: Optional, fully local AI assistance (e.g. local model
+  inference), never a cloud API call.
+- **Included**: local model integration (exact approach TBD/ADR), clearly
+  labeled as optional and off by default.
+- **Excluded**: any remote model API — would violate the no-cloud-dependency
+  principle; if ever reconsidered, requires explicit user opt-in and a
+  documented exception to project principles, not a default behavior.
+- **Main files/modules**: `src/services/aiService.ts`.
+- **Database changes**: TBD based on chosen approach.
+- **Tests required**: TBD.
+- **Completion criteria**: TBD — this phase is intentionally the least
+  specified, pending local-AI landscape research at the time it's picked up.
+- **Risks**: local model size/performance on typical hardware; scope
+  creep risk is highest in this phase.
+
+## Phase 12 — Packaging and Release
+
+- **Goal**: Polished, distributable macOS build.
+- **Included**: app icon, code signing/notarization (if distributed beyond
+  the single user's own machine), release build tuning, auto-update
+  strategy decision (likely none, to preserve zero-network-dependency, or
+  an explicit opt-in manual-check-only updater).
+- **Excluded**: Mac App Store distribution (unless separately decided).
+- **Main files/modules**: `src-tauri/tauri.conf.json` (bundle config),
+  CI/release scripts if introduced.
+- **Database changes**: none.
+- **Tests required**: full build verification on a clean machine/VM.
+- **Completion criteria**: a signed (or locally-trusted) `.app`/`.dmg`
+  installs and runs standalone.
+- **Risks**: notarization requires an Apple Developer account — a real
+  external dependency decision to flag to the user before this phase.

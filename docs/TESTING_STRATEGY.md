@@ -1,0 +1,103 @@
+# NexaNote — Testing Strategy
+
+## Unit Testing
+
+- **Tool**: Vitest.
+- Scope: pure domain logic (Zod schemas, entity helpers, sort/tree
+  utilities), and any framework-independent business logic.
+- Runs fully offline, no real SQLite file, no Tauri runtime needed.
+
+## Repository Testing
+
+- Repository modules (`pageRepository.ts`, etc.) are tested against a real,
+  ephemeral SQLite database (e.g. an in-memory or temp-file DB created fresh
+  per test file), not mocked — because the primary risk in this layer is
+  SQL correctness (joins, cascades, transactions), which a mock cannot
+  verify.
+- Each test suite runs migrations against a clean database before
+  asserting on repository behavior, so tests double as a migration
+  smoke-test.
+- Covers: CRUD correctness, cascade deletes, transaction rollback on
+  simulated failure, uniqueness/constraint violations, and FTS5 sync
+  behavior once search exists.
+
+## Migration Testing
+
+- A dedicated test suite applies every migration in order against a fresh
+  database and asserts the final schema matches expectations
+  (`PRAGMA table_info`, `PRAGMA foreign_key_list`).
+- Migrations are also tested for idempotency: running the migration runner
+  twice in a row must not error or double-apply.
+
+## Component Testing
+
+- React component tests (Vitest + React Testing Library, added when the UI
+  layer has enough surface to warrant it) focus on components with real
+  interaction logic (page tree expand/collapse, rename inline-edit, empty
+  states) rather than trivial presentational components.
+- Components under test receive repository data through props/mocked hooks
+  — component tests do not open a real SQLite connection (that's the
+  repository layer's job).
+
+## End-to-End Testing
+
+- **Tool**: Playwright, driving the built Tauri app (via Tauri's WebDriver
+  support) once there is a real user flow worth covering end-to-end (e.g.
+  "create a page, rename it, nest a child, delete it, restore it from
+  Trash").
+- E2E tests run against a disposable app data directory (an override data
+  dir path for test runs), never the developer's real NexaNote data.
+- Not required to exist before Phase 1 is functionally complete; introduced
+  once there's a stable shell to automate against.
+
+## File-System Testing
+
+- Attachment/file-storage logic (Phase 3+) is tested against a temp
+  directory standing in for the app data directory, verifying: relative
+  paths are stored correctly, path-traversal attempts are rejected,
+  duplicate-hash detection works, and orphan cleanup only touches expected
+  files.
+
+## Backup and Restore Testing
+
+- Backup/restore logic (Phase 9) is tested by: creating a populated temp
+  database + attachments tree, running backup, corrupting/deleting the
+  "live" copy, running restore, and asserting the restored state matches
+  the original (including `PRAGMA integrity_check` passing).
+
+## Test Database Strategy
+
+- Tests never touch the real macOS app data directory
+  (`~/Library/Application Support/com.onurusalan.nexanote/`).
+- Each test run uses a fresh temp SQLite file (or `:memory:` where
+  file-specific behavior like WAL isn't under test), created and torn down
+  per test file/suite.
+- Migrations are the only way test databases get their schema — no
+  hand-written test-only schema SQL that could drift from production
+  migrations.
+
+## Mocking Rules
+
+- Do not mock the SQLite layer in repository tests — use a real (temp)
+  database, per [ARCHITECTURE.md](ARCHITECTURE.md) principle that
+  repositories are the SQL boundary and need real verification.
+- Mocking is acceptable for: Tauri plugin calls in component-level tests
+  where the point is UI behavior, not persistence; and for isolating a unit
+  under test from unrelated, already-separately-tested modules.
+- Never mock in a way that would let a test pass while the real
+  integration (e.g. a foreign key cascade) is actually broken.
+
+## Minimum Checks Required Before Completing Each Phase
+
+For every phase in [FEATURE_ROADMAP.md](FEATURE_ROADMAP.md):
+
+1. `npm run build` succeeds (TypeScript strict-mode compiles with no errors).
+2. All Vitest unit and repository tests pass.
+3. Migrations for the phase apply cleanly to a fresh database and are
+   idempotent.
+4. Any new Playwright E2E flow introduced by the phase passes.
+5. No new `any` types introduced without a documented, unavoidable reason.
+6. No SQL string literals found outside the repository layer (spot-checked).
+7. `npm run tauri build` still produces a working bundle (build health,
+   not necessarily run every single phase, but before any release-labeled
+   milestone).

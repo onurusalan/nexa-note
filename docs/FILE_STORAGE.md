@@ -1,0 +1,147 @@
+# NexaNote — File Storage
+
+## macOS Application Data Directory Strategy
+
+NexaNote uses Tauri's standard per-app data directory, resolved via Tauri's
+path APIs (`appDataDir`), not a hardcoded path. On macOS this resolves to:
+
+```
+~/Library/Application Support/com.onurusalan.nexanote/
+```
+
+This directory (and only this directory) is where NexaNote reads and writes
+persistent data. Nothing is written outside it except OS-standard caches
+Tauri itself may create (e.g. WebView cache), which are not user data.
+
+## SQLite Database Location
+
+```
+~/Library/Application Support/com.onurusalan.nexanote/nexanote.db
+```
+(plus `nexanote.db-wal` and `nexanote.db-shm` while WAL mode is active).
+
+The database path is resolved at runtime through the app data directory
+API — never hardcoded as an absolute string in source.
+
+## Attachment Directory Structure
+
+```
+attachments/
+└── <first-2-chars-of-uuid>/
+    └── <attachment-uuid>.<ext>
+```
+
+- Files are copied (not moved, not symlinked) into this tree on import.
+- The two-character UUID-prefix sharding avoids very large flat directories.
+- `attachments.relative_path` in SQLite stores the path relative to the
+  `attachments/` root (e.g. `a3/a3f1...-....png`), never an absolute path —
+  per architecture rule #6/#7.
+
+## Thumbnail Directory
+
+```
+thumbnails/
+└── <same sharding as attachments>/
+    └── <attachment-uuid>.webp
+```
+
+Generated lazily for image/PDF-preview attachments; safe to delete and
+regenerate entirely (not a source of truth).
+
+## Backup Directory
+
+```
+backups/
+└── <ISO-8601-timestamp>/
+    ├── nexanote.db
+    └── attachments/
+```
+
+Each backup is a self-contained snapshot: a copy of the database file plus
+the attachments tree at that point in time, so a backup folder alone is
+sufficient to restore.
+
+## Export Directory
+
+```
+exports/
+└── <export-name>/
+```
+
+User-triggered exports (future feature, e.g. Markdown/HTML export of a page
+tree) are staged here before the user is prompted to save them elsewhere via
+a native save dialog. Not a durable storage location the app depends on.
+
+## Temporary File Strategy
+
+```
+tmp/
+```
+
+Used for in-progress operations that must not corrupt real data if
+interrupted (e.g. writing an import/export archive, staging an attachment
+before its hash is verified). Files here are written, fsynced, and only then
+moved (atomic rename) into their permanent location. `tmp/` is safe to purge
+entirely on startup if leftover files are found from a crash.
+
+## Relative Path Rules
+
+- SQLite never stores an absolute filesystem path for user content.
+- All attachment/thumbnail/export paths stored in the database are relative
+  to their respective root directory (`attachments/`, `thumbnails/`,
+  `exports/`) and are resolved against the app data directory at read time.
+- This makes the entire app data directory portable (e.g. copyable to
+  another machine) without breaking references.
+
+## File-Name Sanitization
+
+- Original filenames are preserved only as metadata (`original_filename`)
+  for display and export; they are never used directly as the on-disk
+  filename.
+- On-disk filenames are always `<uuid>.<normalized-extension>`, eliminating
+  path traversal, reserved-character, and collision concerns entirely (see
+  [SECURITY.md](SECURITY.md)).
+- Extensions are validated against an allowlist derived from the detected
+  MIME type, not trusted from the user-supplied filename string.
+
+## Duplicate Detection Using Hashes
+
+- On import, the file is hashed (SHA-256) before being copied in.
+- If `content_hash` matches an existing `attachments` row, the importer can
+  offer to reuse the existing stored file (link the same `relative_path`
+  from a new `attachments` row) instead of duplicating bytes on disk —
+  exact policy (dedupe vs. always copy) is a Phase 3 decision, but the hash
+  column is captured from the start.
+
+## Safe Deletion
+
+- Deleting an attachment (permanently, from Trash purge) is a two-step
+  repository operation: delete the DB row, then delete the file — performed
+  so that a crash between steps leaves, at worst, an orphaned file (safe) 
+  rather than a DB row pointing at a missing file (unsafe/confusing).
+- Files are never deleted based on user-suppliable paths; only via the
+  UUID-derived path stored in the owning `attachments` row.
+
+## Orphan File Cleanup
+
+- A maintenance routine (run on demand, not automatically in the background)
+  scans `attachments/` and `thumbnails/` for files with no matching
+  `attachments` row and offers to remove them.
+- This routine only ever deletes files strictly inside the app-managed
+  `attachments/`/`thumbnails/` roots, matched by the expected
+  `<uuid>.<ext>` naming pattern — never a heuristic path guess.
+
+## Backup and Restore Process
+
+- **Backup**: copy `nexanote.db` (via SQLite's backup API or a checkpoint +
+  file copy while holding a read lock) and the `attachments/` tree into a
+  new timestamped folder under `backups/`.
+- **Restore**: user selects a backup folder; the app verifies the backup's
+  `nexanote.db` opens cleanly and passes `PRAGMA integrity_check`, then
+  replaces the live database and attachments tree with the backup's
+  contents (with the previous live state itself first moved aside, not
+  deleted, so a failed restore can be rolled back).
+- Full backup/restore UI is out of scope for Phase 1 (see
+  [FEATURE_ROADMAP.md](FEATURE_ROADMAP.md), Phase 9); this document defines
+  the target directory layout and process so Phase 1's data directory
+  structure doesn't need to change later.

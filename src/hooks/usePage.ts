@@ -17,14 +17,21 @@ export type PageLoadState =
  * double-invoked effects in development without double side effects
  * beyond the repository's own idempotent upsert).
  *
- * Deliberately does NOT depend on `pagesVersion`/`recentVersion` for
- * re-fetching: recording a visit bumps `recentVersion`, and if this effect
- * depended on it, that would immediately re-trigger the same fetch →
- * record → bump cycle forever. Only a `pageId` change re-fetches.
+ * Refetches when `pageId` changes OR when `currentPageVersion` bumps
+ * (rename/trash/restore — see `src/state/dataVersionStore.ts`), so a
+ * rename of the open page updates its own title and a trash/restore
+ * affecting the open page is noticed even if triggered from elsewhere.
+ *
+ * Deliberately does NOT depend on `recentVersion`: recording a visit bumps
+ * `recentVersion`, and if this effect depended on it, that would
+ * immediately re-trigger the same fetch → record → bump cycle forever.
+ * `currentPageVersion` is safe to depend on because nothing in this hook
+ * bumps it (only rename/trash/restore mutation hooks do).
  */
 export function usePage(pageId: string | undefined): PageLoadState {
   const repository = usePageRepository();
   const bumpRecentVersion = useDataVersionStore((s) => s.bumpRecentVersion);
+  const currentPageVersion = useDataVersionStore((s) => s.currentPageVersion);
   const [state, setState] = useState<PageLoadState>({ status: "loading" });
   const recordedForPageIdRef = useRef<string | null>(null);
 
@@ -82,8 +89,8 @@ export function usePage(pageId: string | undefined): PageLoadState {
     return () => {
       cancelled = true;
     };
-    // Intentionally excludes recentVersion/pagesVersion — see doc comment above.
-  }, [repository, pageId]);
+    // Intentionally excludes recentVersion — see doc comment above.
+  }, [repository, pageId, currentPageVersion]);
 
   return state;
 }

@@ -6,14 +6,14 @@ import type { PageTreeNode } from "../domain/page";
 import type { AsyncState } from "./asyncState";
 
 /**
- * Loads the full page tree and refetches whenever `pagesVersion` changes
- * (i.e. after a page is created — see docs/ARCHITECTURE.md "Data Refresh
+ * Loads the full page tree and refetches whenever `treeVersion` changes
+ * (create/rename/trash/restore — see docs/ARCHITECTURE.md "Data Refresh
  * Strategy"). Trashed pages are already excluded by
  * `PageRepository.getPageTree`.
  */
 export function usePageTree(): AsyncState<PageTreeNode[]> {
   const repository = usePageRepository();
-  const pagesVersion = useDataVersionStore((s) => s.pagesVersion);
+  const treeVersion = useDataVersionStore((s) => s.treeVersion);
   const [state, setState] = useState<AsyncState<PageTreeNode[]>>({ status: "loading" });
 
   useEffect(() => {
@@ -34,7 +34,7 @@ export function usePageTree(): AsyncState<PageTreeNode[]> {
     return () => {
       cancelled = true;
     };
-  }, [repository, pagesVersion]);
+  }, [repository, treeVersion]);
 
   return state;
 }

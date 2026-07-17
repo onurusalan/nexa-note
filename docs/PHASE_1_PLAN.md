@@ -1,5 +1,11 @@
 # NexaNote — Phase 1 Implementation Plan
 
+**Status: Phase 1 complete** (Phase 1A persistence foundation + Phase 1B
+application shell/navigation + Phase 1C page management). See the
+implementation notes below for each sub-phase, and "Explicitly Deferred to
+Phase 2" near the end of this document for what remains out of scope. The
+block editor has not been started.
+
 ## Phase 1A Implementation Note (persistence foundation — complete)
 
 Phase 1A implemented the persistence foundation described across Tasks
@@ -309,30 +315,88 @@ deliberately exposes none of their controls in the UI, per the explicit
 Phase 1B scope restriction — page titles are read-only, and there is no
 Trash screen.
 
-## Explicitly Deferred to Phase 1C
+## Phase 1C Implementation Note (page management — complete)
 
-- Page renaming UI (title is read-only in Phase 1B).
-- Delete-to-Trash and restore UI (no Trash screen; repository methods exist
-  but are unused by the UI).
-- Favorite add/remove controls (favorites are read-only/navigation-only).
-- Drag-and-drop page reordering or moving existing pages between parents.
-- Settings UI.
-- The block editor, attachments, PDF, databases, calendar, search, and
-  every other feature already excluded from all of Phase 1 per
-  docs/FEATURE_ROADMAP.md.
+Phase 1C completed the remaining Phase 1 scope: page rename, favorite/
+unfavorite controls, move-to-Trash with confirmation, a `/trash` route and
+view, restore, and the refresh/feedback/right-panel infrastructure needed
+to keep all of that consistent across the UI.
+
+Actual structure (new/changed since Phase 1B):
+
+- **Repository**: `PageRepository.isFavorite(pageId)` and
+  `.listTrashedPages()` added — see docs/DATABASE_SCHEMA.md.
+- **State**: `src/state/dataVersionStore.ts` redesigned from two counters
+  (`pagesVersion`/`recentVersion`) to five (`treeVersion`,
+  `favoritesVersion`, `recentVersion`, `trashVersion`,
+  `currentPageVersion`) — see docs/ARCHITECTURE.md "Data Refresh Strategy"
+  for the full mutation→refresh mapping. `src/state/feedbackStore.ts`
+  added for the toast mechanism.
+- **Context**: `src/app/CurrentPageContext.tsx` widened from sharing just
+  the successfully-loaded `Page` to a full `CurrentPageState` union,
+  fixing the Phase 1B "right panel stuck on an indefinite skeleton on
+  error" limitation.
+- **Hooks**: `useRenamePage`, `useFavoriteToggle`, `useIsFavorite`,
+  `useTrashPage`, `useRestorePage`, `useTrashedPages` added under
+  `src/hooks/`.
+- **Components**: `src/components/ui/ConfirmationDialog.tsx` (hand-built
+  modal, not native `<dialog>` — see docs/ARCHITECTURE.md), `FeedbackRegion.tsx`;
+  `src/components/pageHeader/{EditablePageTitle,FavoriteToggle,
+  PageHeaderActions,MoveToTrashDialog}.tsx`; `src/components/trash/
+  {TrashTree,TrashTreeItem}.tsx`; `src/views/TrashView.tsx` (new `/trash`
+  route in `src/app/AppRoutes.tsx`).
+- **Sidebar**: a Trash nav item added, active-state via `NavLink`.
+- **Lib**: `src/lib/pageTreeUtils.ts` gained `buildTrashTree` (pure
+  root/descendant grouping function) and `pageHasChildren`.
+
+**Page-management control surface**: rename, favorite toggle, and move-to-
+Trash live in the selected-page header (`PageHeaderActions` +
+`EditablePageTitle`) — **not** duplicated on every page-tree item. This
+uses the explicit allowance in the Phase 1C task scope ("full management
+controls [may] exist primarily in the selected-page header, provided users
+can clearly discover them") to keep the UI/test surface bounded. The page
+tree still only has its Phase 1B nested-page-creation action.
+
+**Rename interaction policy, favorite-through-Trash policy, Trash display
+strategy, restore navigation policy, and the refresh/feedback mechanisms**
+are documented in detail in docs/ARCHITECTURE.md "Page Management UI
+(Phase 1C)" and docs/DATABASE_SCHEMA.md, rather than repeated here.
+
+## Explicitly Deferred to Phase 2
+
+Everything below remains out of scope — Phase 1 (1A + 1B + 1C) is now
+**complete** as a page-management shell with no rich content editing:
+
+- **The block editor** (BlockNote), rich-text/body-content editing, and
+  autosave of page *content* — page bodies remain the "block editor will
+  be added in Phase 2" placeholder from Phase 1B; only the page *title* is
+  editable as of Phase 1C.
+- Attachments, PDF support, database table/board/calendar views, search,
+  relations/rollups/formulas, reminders/recurring tasks, offline AI, cloud
+  sync, authentication, encryption, Notion import, GitHub integration.
+- Permanent deletion / "Empty Trash", page duplication, page templates,
+  page sharing, comments.
+- Drag-and-drop reordering or moving an existing page to a different
+  parent (Trash and restore work; ordinary re-parenting/reordering UI does
+  not exist yet — the repository's `movePage` method is unused by the UI).
+- Custom page icons, cover images, Settings UI.
 
 ## Phase 1 Acceptance Criteria
 
-- [ ] `npm run build` and `npm run tauri build` succeed.
-- [ ] All Vitest tests pass (`npx vitest run`).
-- [ ] User can create a root page and nest pages at least 5+ levels deep.
-- [ ] User can rename any page; the name persists after restart.
-- [ ] User can delete a page to Trash and restore it.
-- [ ] User can favorite/unfavorite a page; Favorites persists after restart.
-- [ ] Recently visited pages appear in the Recent list, most recent first.
-- [ ] Navigating between pages updates the route and content correctly.
-- [ ] Loading, empty, and error states are visibly handled, not blank.
-- [ ] No SQL string exists outside `src/repositories/` and `src/db/`.
-- [ ] No `any` type introduced without a documented reason.
-- [ ] BlockNote, attachments, PDF, database, calendar, formula, reminder,
+- [x] `npm run build` and `npm run tauri build` succeed.
+- [x] All Vitest tests pass (`npx vitest run`) — 179/179 as of Phase 1C.
+- [x] User can create a root page and nest pages at least 5+ levels deep.
+- [x] User can rename any page; the name persists after restart.
+- [x] User can delete a page to Trash and restore it.
+- [x] User can favorite/unfavorite a page; Favorites persists after restart.
+- [x] Recently visited pages appear in the Recent list, most recent first.
+- [x] Navigating between pages updates the route and content correctly.
+- [x] Loading, empty, and error states are visibly handled, not blank.
+- [x] No SQL string exists outside `src/repositories/` and `src/db/`.
+- [x] No `any` type introduced without a documented reason.
+- [x] BlockNote, attachments, PDF, database, calendar, formula, reminder,
       AI, cloud-sync, and auth code are all absent from the diff.
+
+**Phase 1 is complete as of commit implementing Phase 1C.** The block
+editor and every feature listed under "Explicitly Deferred to Phase 2"
+above remain deferred — Phase 2 has not begun.

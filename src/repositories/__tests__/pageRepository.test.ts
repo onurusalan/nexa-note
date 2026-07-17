@@ -559,4 +559,114 @@ describe("pageRepository", () => {
       await expect(repo.getPageById(page.id)).rejects.toThrow(DatabaseError);
     });
   });
+
+  // ---------------------------------------------------------------------
+  // isFavorite (Phase 1C)
+  // ---------------------------------------------------------------------
+  describe("isFavorite", () => {
+    it("returns false for a page that has never been favorited", async () => {
+      const page = await repo.createPage({ title: "Plain" });
+      await expect(repo.isFavorite(page.id)).resolves.toBe(false);
+    });
+
+    it("returns true after favoriting", async () => {
+      const page = await repo.createPage({ title: "Fave" });
+      await repo.addFavorite(page.id);
+      await expect(repo.isFavorite(page.id)).resolves.toBe(true);
+    });
+
+    it("returns false after unfavoriting", async () => {
+      const page = await repo.createPage({ title: "Fave" });
+      await repo.addFavorite(page.id);
+      await repo.removeFavorite(page.id);
+      await expect(repo.isFavorite(page.id)).resolves.toBe(false);
+    });
+
+    it("returns false for a nonexistent page id rather than throwing", async () => {
+      await expect(
+        repo.isFavorite("00000000-0000-4000-8000-000000000000"),
+      ).resolves.toBe(false);
+    });
+  });
+
+  // ---------------------------------------------------------------------
+  // listTrashedPages (Phase 1C)
+  // ---------------------------------------------------------------------
+  describe("listTrashedPages", () => {
+    it("returns only trashed pages", async () => {
+      const kept = await repo.createPage({ title: "Kept" });
+      const trashed = await repo.createPage({ title: "Trashed" });
+      await repo.movePageToTrash(trashed.id);
+
+      const result = await repo.listTrashedPages();
+      const ids = result.map((p) => p.id);
+      expect(ids).toContain(trashed.id);
+      expect(ids).not.toContain(kept.id);
+      expect(result.every((p) => p.isTrashed)).toBe(true);
+    });
+
+    it("returns an empty array when nothing is trashed", async () => {
+      await repo.createPage({ title: "Active" });
+      await expect(repo.listTrashedPages()).resolves.toEqual([]);
+    });
+
+    it("orders results deterministically (most recently trashed first)", async () => {
+      const a = await repo.createPage({ title: "A" });
+      const b = await repo.createPage({ title: "B" });
+      await repo.movePageToTrash(a.id);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await repo.movePageToTrash(b.id);
+
+      const result = await repo.listTrashedPages();
+      expect(result[0].id).toBe(b.id);
+      expect(result[1].id).toBe(a.id);
+    });
+
+    it("includes cascade-trashed descendants alongside their trashed ancestor", async () => {
+      const parent = await repo.createPage({ title: "Parent" });
+      const child = await repo.createPage({ title: "Child", parentId: parent.id });
+      await repo.movePageToTrash(parent.id);
+
+      const result = await repo.listTrashedPages();
+      const ids = result.map((p) => p.id);
+      expect(ids).toContain(parent.id);
+      expect(ids).toContain(child.id);
+    });
+
+    it("includes enough metadata to restore (parentId, trashedAt)", async () => {
+      const parent = await repo.createPage({ title: "Parent" });
+      const child = await repo.createPage({ title: "Child", parentId: parent.id });
+      await repo.movePageToTrash(parent.id);
+
+      const result = await repo.listTrashedPages();
+      const childRow = result.find((p) => p.id === child.id);
+      expect(childRow?.parentId).toBe(parent.id);
+      expect(childRow?.trashedAt).not.toBeNull();
+    });
+  });
+
+  // ---------------------------------------------------------------------
+  // Favorite persistence through Trash (Phase 1C policy)
+  // ---------------------------------------------------------------------
+  describe("favorite persistence through trash", () => {
+    it("keeps the favorite record when the page is trashed, but excludes it from listFavorites", async () => {
+      const page = await repo.createPage({ title: "Fave" });
+      await repo.addFavorite(page.id);
+      await repo.movePageToTrash(page.id);
+
+      await expect(repo.isFavorite(page.id)).resolves.toBe(true);
+      const favorites = await repo.listFavorites();
+      expect(favorites.map((p) => p.id)).not.toContain(page.id);
+    });
+
+    it("makes the page reappear in listFavorites after being restored", async () => {
+      const page = await repo.createPage({ title: "Fave" });
+      await repo.addFavorite(page.id);
+      await repo.movePageToTrash(page.id);
+      await repo.restorePage(page.id);
+
+      const favorites = await repo.listFavorites();
+      expect(favorites.map((p) => p.id)).toContain(page.id);
+    });
+  });
 });

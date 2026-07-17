@@ -10,7 +10,7 @@ export function FavoritesSection() {
   const state = useFavorites();
 
   return (
-    <div>
+    <section aria-label="Favorites">
       <SectionHeader>Favorites</SectionHeader>
       {state.status === "loading" && <LoadingState label="Loading favorites…" />}
       {state.status === "error" && <ErrorState message={state.message} />}
@@ -37,6 +37,6 @@ export function FavoritesSection() {
           ))}
         </ul>
       )}
-    </div>
+    </section>
   );
 }

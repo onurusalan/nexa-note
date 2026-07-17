@@ -27,8 +27,10 @@ export function createStubRepository(overrides: Partial<PageRepository> = {}): P
     addFavorite: overrides.addFavorite ?? notImplemented("addFavorite"),
     removeFavorite: overrides.removeFavorite ?? notImplemented("removeFavorite"),
     listFavorites: overrides.listFavorites ?? notImplemented("listFavorites"),
+    isFavorite: overrides.isFavorite ?? notImplemented("isFavorite"),
     recordRecentPage: overrides.recordRecentPage ?? notImplemented("recordRecentPage"),
     listRecentPages: overrides.listRecentPages ?? notImplemented("listRecentPages"),
     getPageTree: overrides.getPageTree ?? notImplemented("getPageTree"),
+    listTrashedPages: overrides.listTrashedPages ?? notImplemented("listTrashedPages"),
   };
 }

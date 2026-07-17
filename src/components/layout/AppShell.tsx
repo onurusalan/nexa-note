@@ -2,6 +2,7 @@ import { Outlet, useParams } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { RightContextPanel } from "./RightContextPanel";
 import { CurrentPageProvider } from "../../app/CurrentPageContext";
+import { FeedbackRegion } from "../ui/FeedbackRegion";
 
 /**
  * Three-column desktop shell: sidebar | main content (routed) | context
@@ -24,8 +25,9 @@ export function AppShell() {
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <Outlet />
         </main>
-        <RightContextPanel pageId={pageId} />
+        <RightContextPanel />
       </div>
+      <FeedbackRegion />
     </CurrentPageProvider>
   );
 }

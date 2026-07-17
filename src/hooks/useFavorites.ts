@@ -5,10 +5,10 @@ import { logDevError, toUserMessage } from "../lib/errorMessages";
 import type { Page } from "../domain/page";
 import type { AsyncState } from "./asyncState";
 
-/** Read-only in Phase 1B: no favorite/unfavorite mutation is exposed yet. */
+/** Refetches whenever `favoritesVersion` changes (favorite/unfavorite/rename/trash/restore). */
 export function useFavorites(): AsyncState<Page[]> {
   const repository = usePageRepository();
-  const pagesVersion = useDataVersionStore((s) => s.pagesVersion);
+  const favoritesVersion = useDataVersionStore((s) => s.favoritesVersion);
   const [state, setState] = useState<AsyncState<Page[]>>({ status: "loading" });
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export function useFavorites(): AsyncState<Page[]> {
     return () => {
       cancelled = true;
     };
-  }, [repository, pagesVersion]);
+  }, [repository, favoritesVersion]);
 
   return state;
 }

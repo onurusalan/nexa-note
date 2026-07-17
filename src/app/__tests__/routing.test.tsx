@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { RepositoryProvider } from "../RepositoryContext";
 import { AppRoutes } from "../AppRoutes";
@@ -43,23 +43,30 @@ describe("routing", () => {
 
   it("shows an error for an invalid (non-UUID) page id", async () => {
     renderAt(testRepo.repository, "/page/not-a-real-uuid");
-    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-    expect(screen.getByRole("alert")).toHaveTextContent(/isn't valid/i);
+    const main = document.querySelector("main") as HTMLElement;
+    await waitFor(() => expect(within(main).getByRole("alert")).toBeInTheDocument());
+    expect(within(main).getByRole("alert")).toHaveTextContent(/isn't valid/i);
   });
 
   it("shows a not-found state for a well-formed but missing page id", async () => {
     renderAt(testRepo.repository, "/page/00000000-0000-4000-8000-000000000000");
-    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-    expect(screen.getByRole("alert")).toHaveTextContent(/could not be found/i);
+    const main = document.querySelector("main") as HTMLElement;
+    await waitFor(() => expect(within(main).getByRole("alert")).toBeInTheDocument());
+    expect(within(main).getByRole("alert")).toHaveTextContent(/could not be found/i);
   });
 
-  it("treats a trashed page as unavailable in normal navigation", async () => {
+  it("treats a trashed page as unavailable in normal navigation, in both the main view and the right panel", async () => {
     const page = await testRepo.repository.createPage({ title: "Doomed" });
     await testRepo.repository.movePageToTrash(page.id);
     renderAt(testRepo.repository, `/page/${page.id}`);
 
-    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-    expect(screen.getByRole("alert")).toHaveTextContent(/trash/i);
+    const main = document.querySelector("main") as HTMLElement;
+    const aside = screen.getByRole("complementary");
+    await waitFor(() => expect(within(main).getByRole("alert")).toBeInTheDocument());
+    expect(within(main).getByRole("alert")).toHaveTextContent(/trash/i);
+    // The right-panel fix (Phase 1C): it no longer gets stuck on an
+    // indefinite skeleton when the selected page is unavailable.
+    await waitFor(() => expect(within(aside).getByRole("alert")).toHaveTextContent(/trash/i));
   });
 
   it("highlights the active page in the sidebar tree", async () => {

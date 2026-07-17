@@ -1,5 +1,5 @@
-import { Plus } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Plus, Trash2 } from "lucide-react";
+import { NavLink, useNavigate } from "react-router-dom";
 import { SidebarHeader } from "./SidebarHeader";
 import { FavoritesSection } from "../sidebar/FavoritesSection";
 import { RecentPagesSection } from "../sidebar/RecentPagesSection";
@@ -50,6 +50,16 @@ export function Sidebar({ activePageId }: { activePageId: string | undefined }) 
               <SectionHeader>Pages</SectionHeader>
               <PageTree activePageId={activePageId} />
             </div>
+            <NavLink
+              to="/trash"
+              className={({ isActive }) =>
+                `flex h-8 items-center gap-2 rounded-md px-2 text-sm hover:bg-muted
+                 ${isActive ? "bg-muted font-medium text-foreground" : "text-foreground/90"}`
+              }
+            >
+              <Trash2 aria-hidden="true" size={14} className="shrink-0 text-muted-foreground" />
+              <span>Trash</span>
+            </NavLink>
           </div>
         </ScrollArea>
       )}

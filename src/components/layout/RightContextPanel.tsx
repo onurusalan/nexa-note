@@ -13,7 +13,7 @@ function formatDate(iso: string): string {
   });
 }
 
-export function RightContextPanel({ pageId }: { pageId: string | undefined }) {
+export function RightContextPanel() {
   const collapsed = useUiStore((s) => s.rightPanelCollapsed);
   const toggleRightPanel = useUiStore((s) => s.toggleRightPanel);
 
@@ -41,14 +41,10 @@ export function RightContextPanel({ pageId }: { pageId: string | undefined }) {
         </IconButton>
       </div>
       <div className="flex-1 overflow-y-auto px-3 py-3">
-        {pageId ? <PageDetails pageId={pageId} /> : <NoSelectionDetails />}
+        <PageDetails />
       </div>
     </aside>
   );
-}
-
-function NoSelectionDetails() {
-  return <p className="text-sm text-muted-foreground">Select a page to see its details.</p>;
 }
 
 /**
@@ -57,12 +53,20 @@ function NoSelectionDetails() {
  * one `usePage` call (in `PageView`), so a page is only ever recorded as
  * "recently opened" once per visit. See docs/ARCHITECTURE.md "Data Refresh
  * Strategy".
+ *
+ * Explicitly handles every `CurrentPageState` branch (none/loading/ready/
+ * unavailable) so a failed page load no longer leaves this panel stuck on
+ * an indefinite skeleton — the Phase 1B limitation fixed in Phase 1C.
  */
-function PageDetails({ pageId }: { pageId: string }) {
-  const { currentPage } = useCurrentPageContext();
+function PageDetails() {
+  const { currentPageState } = useCurrentPageContext();
   const treeState = usePageTree();
 
-  if (!currentPage || currentPage.id !== pageId) {
+  if (currentPageState.status === "none") {
+    return <p className="text-sm text-muted-foreground">Select a page to see its details.</p>;
+  }
+
+  if (currentPageState.status === "loading") {
     return (
       <div className="flex flex-col gap-2">
         <Skeleton className="h-4 w-3/4" />
@@ -72,7 +76,15 @@ function PageDetails({ pageId }: { pageId: string }) {
     );
   }
 
-  const page = currentPage;
+  if (currentPageState.status === "unavailable") {
+    return (
+      <p role="alert" className="text-sm text-muted-foreground">
+        {currentPageState.message}
+      </p>
+    );
+  }
+
+  const page = currentPageState.page;
   const parentName =
     page.parentId && treeState.status === "success"
       ? findNodeTitle(treeState.data, page.parentId) ?? "Root page"

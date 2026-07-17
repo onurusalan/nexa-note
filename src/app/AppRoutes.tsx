@@ -2,6 +2,7 @@ import { Route, Routes } from "react-router-dom";
 import { AppShell } from "../components/layout/AppShell";
 import { HomeView } from "../views/HomeView";
 import { PageView } from "../views/PageView";
+import { TrashView } from "../views/TrashView";
 
 /**
  * Route tree, separated from the router wrapper (`AppRouter.tsx`) so tests
@@ -14,6 +15,7 @@ export function AppRoutes() {
       <Route element={<AppShell />}>
         <Route path="/" element={<HomeView />} />
         <Route path="/page/:pageId" element={<PageView />} />
+        <Route path="/trash" element={<TrashView />} />
       </Route>
     </Routes>
   );

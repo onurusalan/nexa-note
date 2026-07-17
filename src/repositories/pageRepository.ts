@@ -56,9 +56,13 @@ export interface PageRepository {
   addFavorite(pageId: string): Promise<Favorite>;
   removeFavorite(pageId: string): Promise<void>;
   listFavorites(): Promise<Page[]>;
+  /** True if `pageId` currently has a `favorites` row. Does not require the page to exist — a bogus/unknown id simply returns `false`. */
+  isFavorite(pageId: string): Promise<boolean>;
   recordRecentPage(pageId: string): Promise<RecentPage>;
   listRecentPages(limit?: number): Promise<Page[]>;
   getPageTree(): Promise<PageTreeNode[]>;
+  /** Flat list of trashed pages (deterministic order: most recently trashed first). See docs/DATABASE_SCHEMA.md "Trash display strategy" for how callers turn this into a root/descendant tree. */
+  listTrashedPages(): Promise<Page[]>;
 }
 
 function validateTitle(rawTitle: string): string {
@@ -331,6 +335,21 @@ async function listFavoritesImpl(driver: SqlDriver): Promise<Page[]> {
   return rows.map((row) => rowToPage(parsePageRow(row)));
 }
 
+async function isFavoriteImpl(driver: SqlDriver, pageId: string): Promise<boolean> {
+  const rows = await driver.select<{ page_id: string }>(
+    "SELECT page_id FROM favorites WHERE page_id = ? LIMIT 1",
+    [pageId],
+  );
+  return rows.length > 0;
+}
+
+async function listTrashedPagesImpl(driver: SqlDriver): Promise<Page[]> {
+  const rows = await driver.select<unknown>(
+    "SELECT * FROM pages WHERE is_trashed = 1 ORDER BY trashed_at DESC, position ASC",
+  );
+  return rows.map((row) => rowToPage(parsePageRow(row)));
+}
+
 async function recordRecentPageImpl(driver: SqlDriver, pageId: string): Promise<RecentPage> {
   return withTransaction(driver, async () => {
     await requirePageRow(driver, pageId); // rejects nonexistent pages
@@ -414,8 +433,10 @@ export function createPageRepository(driver: SqlDriver): PageRepository {
     addFavorite: (pageId) => withErrorWrapping(() => addFavoriteImpl(driver, pageId)),
     removeFavorite: (pageId) => withErrorWrapping(() => removeFavoriteImpl(driver, pageId)),
     listFavorites: () => withErrorWrapping(() => listFavoritesImpl(driver)),
+    isFavorite: (pageId) => withErrorWrapping(() => isFavoriteImpl(driver, pageId)),
     recordRecentPage: (pageId) => withErrorWrapping(() => recordRecentPageImpl(driver, pageId)),
     listRecentPages: (limit) => withErrorWrapping(() => listRecentPagesImpl(driver, limit)),
     getPageTree: () => withErrorWrapping(() => getPageTreeImpl(driver)),
+    listTrashedPages: () => withErrorWrapping(() => listTrashedPagesImpl(driver)),
   };
 }

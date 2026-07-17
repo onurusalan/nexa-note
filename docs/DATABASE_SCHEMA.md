@@ -220,6 +220,21 @@ directory (requirement: absolute paths never stored; only relative paths).
 - **Phase 1A behavior**: `listFavorites` joins to `pages` and filters
   `is_trashed = 0`, so a trashed page's favorite row is preserved (not
   deleted) but hidden from listings until the page is restored.
+- **Phase 1C: favorite persistence through Trash — confirmed policy**. The
+  Phase 1A behavior above already implements the "preferred policy" from
+  docs/PHASE_1_PLAN.md exactly: trashing a favorited page does not touch
+  its `favorites` row at all (`movePageToTrash` only updates `pages`), so
+  `isFavorite(pageId)` (new in Phase 1C, below) still returns `true` for a
+  trashed-but-favorited page even though it's excluded from
+  `listFavorites()`. No repository change was needed for this policy —
+  Phase 1C added a repository test confirming it explicitly
+  (`favorite persistence through trash` in `pageRepository.test.ts`).
+- **`isFavorite(pageId)` — added in Phase 1C**: `SELECT page_id FROM
+  favorites WHERE page_id = ? LIMIT 1`, returning a boolean. Deliberately
+  does not require the page to exist first (unlike `addFavorite`) — a
+  focused, single-purpose query used by `useIsFavorite` for the page-header
+  favorite toggle, cheaper than loading the whole favorites list to derive
+  one boolean.
 
 ### `recent_pages` — **implemented (migration 0001)**
 
@@ -249,7 +264,34 @@ table is created. Restoring = `is_trashed = 0, trashed_at = NULL`. A view
 `v_trash` may be added later for convenience.
 
 - **Delete behavior**: permanent purge from Trash issues a real `DELETE`
-  from `pages`, cascading to dependent tables as described above.
+  from `pages`, cascading to dependent tables as described above. **Not
+  implemented as of Phase 1C** — Trash in the UI is restore-only, by
+  design; no "empty Trash" or permanent-delete control exists yet.
+
+#### `listTrashedPages()` and the Trash display strategy — added in Phase 1C
+
+`PageRepository.listTrashedPages()` runs:
+
+```sql
+SELECT * FROM pages WHERE is_trashed = 1 ORDER BY trashed_at DESC, position ASC
+```
+
+returning a flat, deterministically-ordered `Page[]` (most recently trashed
+subtree first). This is intentionally narrow — it does **not** build a
+tree — per the instruction to add "a narrowly scoped method" rather than a
+second recursive-CTE tree query alongside `getPageTree()`.
+
+Grouping the flat list into a root/descendant display tree happens in the
+application layer instead: `buildTrashTree` (`src/lib/pageTreeUtils.ts`) is
+a pure function (no I/O, unit-tested independent of SQLite) that classifies
+each trashed page as a **root** when its parent is null, missing, or not
+itself part of the same trashed set (i.e. it wasn't cascade-trashed
+alongside it), and nests everything else under its trashed parent. This
+avoids presenting a confusing flat, duplicate-heavy list when a whole
+subtree was trashed together (the normal case, since Trash cascades — see
+"Trash and Restore Policy" in docs/PHASE_1_PLAN.md), while still handling
+the case where a single leaf page is trashed directly and its still-active
+parent isn't in the trashed set at all.
 
 ### `application_settings`
 

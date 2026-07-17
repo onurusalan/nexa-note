@@ -263,46 +263,167 @@ The route tree itself (`src/app/AppRoutes.tsx`) is factored out from the
 controlled `initialEntries` instead of exercising real browser hash
 navigation.
 
-## Data Refresh Strategy (Phase 1B)
+## Page Management UI (Phase 1C)
+
+Phase 1C completes page management: rename, favorite/unfavorite, move to
+Trash, a Trash view, and restore. Key decisions:
+
+- **Rename interaction policy**: inline editing (`EditablePageTitle`,
+  `src/components/pageHeader/EditablePageTitle.tsx`), not a modal. Enter
+  saves; Escape cancels and reverts to the persisted title; **losing focus
+  (blur) also cancels**, the same as Escape. This was chosen over
+  "blur saves" because it's simpler to reason about and test — exactly one
+  action saves (Enter) — and never produces a surprise write from an
+  incidental click elsewhere. A `suppressBlurCancelRef` guards against the
+  browser firing a spurious `blur` event as a side effect of the input
+  unmounting right after a successful Enter-triggered save.
+- **Favorite persistence through Trash**: trashing a favorited page does
+  **not** delete its `favorites` row — `PageRepository.listFavorites`
+  already excludes trashed pages by filtering `is_trashed = 0` in its join
+  (unchanged since Phase 1A), so the favorite is simply hidden while
+  trashed and reappears automatically once the page is restored, with no
+  extra bookkeeping. See docs/DATABASE_SCHEMA.md "Favorite persistence
+  through Trash" for the repository-level detail.
+- **Trash route architecture**: `/trash` is a sibling route to `/` and
+  `/page/:pageId`, still wrapped by the same `AppShell` (so the sidebar,
+  right panel, and toast region persist across it). `TrashView`
+  (`src/views/TrashView.tsx`) uses `useTrashedPages`, which calls
+  `PageRepository.listTrashedPages()` (a flat, deterministically-ordered
+  list) and groups it into root/descendant trees client-side via the pure
+  function `buildTrashTree` (`src/lib/pageTreeUtils.ts`) — see
+  docs/DATABASE_SCHEMA.md for why grouping happens in the application layer
+  rather than a second SQL tree-building method.
+- **Move-to-Trash confirmation**: a hand-built modal
+  (`src/components/ui/ConfirmationDialog.tsx`), not the native `<dialog>`
+  element — jsdom's `showModal()` support is unreliable, and this needed to
+  be reliably testable. It manages focus manually: focuses itself on open,
+  traps Tab/Shift+Tab within its own controls, closes on Escape or a
+  backdrop click, and returns focus to the control that opened it on
+  cancel. Copy is deliberately careful to say "not permanent deletion" and
+  mention that nested pages move too (cascade), never describing Trash as
+  permanent.
+- **Post-trash navigation**: after a successful trash from the page
+  header, the app navigates to `/`. A trashed/not-found/invalid page
+  visited directly (typed URL, reload, or a stale link) renders the same
+  "unavailable" state in the main view (with "Go to Trash"/"Go home"
+  actions) regardless of *how* the route got there — Phase 1C deliberately
+  uses one code path for both "you just trashed the page you were on" and
+  "you navigated to an already-trashed page" rather than trying to
+  auto-redirect only in the first case, since in this app's actual UI
+  surface, trashing only ever happens from the currently-open page's own
+  header (there is no tree-item trash action in Phase 1C — see
+  docs/PHASE_1_PLAN.md), so the two cases are rarely distinguishable in
+  practice anyway.
+- **Restore navigation policy**: after a successful restore from the Trash
+  view, the app navigates directly to the restored page
+  (`useRestorePage`'s return value is the restored `Page`, used immediately
+  — no extra fetch).
+- **Feedback mechanism**: a small local toast system
+  (`src/state/feedbackStore.ts` + `src/components/ui/FeedbackRegion.tsx`),
+  not a third-party notification library. Mutation hooks
+  (`useRenamePage`, `useFavoriteToggle`, `useTrashPage`, `useRestorePage`)
+  push a message on both success and failure. Success messages auto-dismiss
+  after 4 seconds; errors stay until manually dismissed. Each message is
+  its own `status`/`alert` live region (not one shared region), so rapid
+  successive actions announce distinctly instead of overwriting each other.
+- **Page-management control surface**: kept in the selected-page header
+  (`PageHeaderActions`, `EditablePageTitle`) rather than duplicated on every
+  page-tree item, per the explicit allowance in docs/PHASE_1_PLAN.md — this
+  significantly reduces UI/test surface while remaining fully discoverable
+  (the page you're viewing always has its own management controls visible,
+  not hover-gated).
+
+## Data Refresh Strategy (Phase 1B, extended in Phase 1C)
 
 NexaNote is single-user and fully local, so there is no need for a
-server-state library, cache invalidation keys, or polling. Two small
-Zustand counters (`src/state/dataVersionStore.ts`) coordinate refetching:
+server-state library, cache invalidation keys, or polling. Five small
+Zustand counters (`src/state/dataVersionStore.ts`) coordinate refetching —
+one per data family, not one broad counter, so a mutation only ever
+triggers the refetches it actually affects:
 
-- **`pagesVersion`** bumps after a page is created. `usePageTree` and
-  `useFavorites` include it in their effect dependency array, so creating
-  a page refreshes the sidebar tree and (if applicable) favorites without
-  a manual refresh call anywhere else.
-- **`recentVersion`** bumps after `recordRecentPage` succeeds.
-  `useRecentPages` depends on it instead of `pagesVersion`. These are kept
-  as two separate counters deliberately: `usePage` (which fetches a page
-  and then calls `recordRecentPage`) does **not** depend on either version
-  in its own effect — if it depended on `recentVersion`, bumping that
-  counter after recording a visit would immediately re-trigger the same
-  effect, calling `recordRecentPage` again, bumping the counter again, in
-  an infinite loop. `usePage` only re-runs when the route's `pageId`
-  changes.
+- **`treeVersion`** — the sidebar page tree. Bumped by createPage,
+  renamePage, movePageToTrash, restorePage.
+- **`favoritesVersion`** — the favorites list *and* any single page's
+  favorite status. `useIsFavorite` reuses this same counter (both are
+  driven by the same `favorites` table) rather than adding a sixth one.
+  Bumped by addFavorite, removeFavorite, renamePage, movePageToTrash,
+  restorePage.
+- **`recentVersion`** — the recent-pages list. Bumped by recordRecentPage,
+  renamePage, movePageToTrash, restorePage.
+- **`trashVersion`** — the Trash view. Bumped by movePageToTrash,
+  restorePage.
+- **`currentPageVersion`** — tells `usePage` to re-fetch the *currently
+  displayed* page specifically (not on every rerender — only when this
+  counter changes). Bumped by renamePage, movePageToTrash, restorePage, so
+  a rename updates the open page's own title without navigating, and a
+  trash/restore affecting the open page (from any UI path) is noticed.
+  Deliberately **not** bumped by recordRecentPage — `usePage` calls
+  `recordRecentPage` after a successful fetch, so if this counter were
+  bumped by that same call and `usePage` depended on it, that would
+  immediately re-trigger the fetch → record → bump cycle forever. See
+  `src/hooks/usePage.ts`.
+
+### Mutation → refresh mapping
+
+| Mutation | treeVersion | favoritesVersion | recentVersion | trashVersion | currentPageVersion |
+|---|---|---|---|---|---|
+| createPage | ✓ | | | | |
+| renamePage | ✓ | ✓ | ✓ | | ✓ |
+| addFavorite / removeFavorite | | ✓ | | | |
+| movePageToTrash | ✓ | ✓ | ✓ | ✓ | ✓ |
+| restorePage | ✓ | ✓ | ✓ | ✓ | ✓ |
+| recordRecentPage | | | ✓ | | |
+
 - `usePage` guards against calling `recordRecentPage` more than once per
   successful page load with a `useRef` (not just `isCreating`-style state),
   so React re-renders — including React 18/19 StrictMode's intentional
   double-invocation of effects in development — don't produce duplicate
   "recently opened" writes (the repository's `ON CONFLICT` upsert already
   makes this safe at the SQL level; the ref avoids the redundant call in
-  the first place).
+  the first place). A `currentPageVersion`-triggered refetch of the same
+  `pageId` correctly skips `recordRecentPage` again, for the same reason.
 - **Single fetch per page view**: `PageView` owns the one `usePage` call
-  for the currently routed page and publishes the loaded `Page` into
+  for the currently routed page and publishes the *full* load state
+  (loading/ready/unavailable, not just the successful `Page`) into
   `CurrentPageContext` (`src/app/CurrentPageContext.tsx`); `RightContextPanel`
   reads from that context instead of calling `usePage` a second time. This
   was a deliberate fix during Phase 1B — an earlier draft had both
   components independently call `usePage`, which fetched the page twice
-  and recorded it as "recently opened" twice per visit.
+  and recorded it as "recently opened" twice per visit. Phase 1C extended
+  the shared context from "just the successful `Page`" to the full state
+  spectrum specifically so `RightContextPanel` can render its own
+  not-found/trashed/error states instead of an indefinite loading skeleton
+  when the fetch fails — see "Right Context Panel" below.
+- **Accepted minor inefficiency**: `currentPageVersion` is global, not
+  scoped to a specific page id, so a trash/restore/rename anywhere in the
+  app causes the *currently open* page (if any) to refetch even when it
+  wasn't the page mutated. For a single local user, this is one cheap
+  extra SQLite read, not a correctness problem, and was judged simpler
+  than plumbing a per-page-id invalidation signal for Phase 1C's scope.
 - **Stale data**: because this is a single local writer (the app itself,
   not a multi-client server), there is no cross-client staleness to
   reconcile — every mutation path that changes what a hook reads bumps the
-  matching version counter itself, so "staleness" only exists between the
-  moment of a successful write and the next render, which is effectively
-  instant.
+  matching version counter(s) itself, so "staleness" only exists between
+  the moment of a successful write and the next render, which is
+  effectively instant.
 - No component polls the database on an interval.
+
+### Right Context Panel (fixed in Phase 1C)
+
+Phase 1B's `RightContextPanel` only read the successfully-loaded `Page`
+from `CurrentPageContext`, so if the selected page failed to load (not
+found, trashed, invalid id, or a generic error), the panel had nothing to
+render and stayed on an indefinite loading skeleton — a known, documented
+limitation.
+
+Phase 1C fixed this by widening `CurrentPageContext`'s shared value from
+`Page | null` to a `CurrentPageState` union
+(`"none" | "loading" | "ready" | "unavailable"`) that mirrors `usePage`'s
+own `PageLoadState`. `PageView` translates its `usePage` result into this
+shape on every change; `RightContextPanel` switches on it directly, so it
+now renders the same not-found/trashed/invalid-id/generic-error messaging
+PageView shows in the main content area — without a second `usePage` call
+(still exactly one fetch per page view).
 
 ## Architecture Decision Records to Create Later
 

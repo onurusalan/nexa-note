@@ -1,12 +1,13 @@
 import { useEffect } from "react";
-import { useParams } from "react-router-dom";
-import { FileText } from "lucide-react";
+import { useNavigate, useParams } from "react-router-dom";
 import { usePage } from "../hooks/usePage";
 import { usePageTree } from "../hooks/usePageTree";
-import { findNodeTitle } from "../lib/pageTreeUtils";
+import { findNodeTitle, pageHasChildren } from "../lib/pageTreeUtils";
 import { Skeleton } from "../components/ui/Skeleton";
-import { ErrorState } from "../components/ui/ErrorState";
+import { Button } from "../components/ui/Button";
 import { useCurrentPageContext } from "../app/CurrentPageContext";
+import { EditablePageTitle } from "../components/pageHeader/EditablePageTitle";
+import { PageHeaderActions } from "../components/pageHeader/PageHeaderActions";
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -15,17 +16,30 @@ function formatDate(iso: string): string {
 /**
  * `/page/:pageId` — the route param is the single source of truth for the
  * selected page (not local component state), per docs/ARCHITECTURE.md.
+ *
+ * A trashed/not-found/invalid page renders the *same* "unavailable" state
+ * regardless of how the route got there (direct navigation/reload, or the
+ * page becoming trashed elsewhere while it was open) — see
+ * docs/PHASE_1_PLAN.md "Post-trash navigation" for why a single code path
+ * covers both cases instead of trying to auto-redirect only in one of them.
  */
 export function PageView() {
   const { pageId } = useParams<{ pageId: string }>();
   const state = usePage(pageId);
   const treeState = usePageTree();
-  const { setCurrentPage } = useCurrentPageContext();
+  const { setCurrentPageState } = useCurrentPageContext();
+  const navigate = useNavigate();
 
   useEffect(() => {
-    setCurrentPage(state.status === "success" ? state.data : null);
-    return () => setCurrentPage(null);
-  }, [state, setCurrentPage]);
+    if (state.status === "loading") {
+      setCurrentPageState({ status: "loading" });
+    } else if (state.status === "success") {
+      setCurrentPageState({ status: "ready", page: state.data });
+    } else {
+      setCurrentPageState({ status: "unavailable", reason: state.reason, message: state.message });
+    }
+    return () => setCurrentPageState({ status: "none" });
+  }, [state, setCurrentPageState]);
 
   if (state.status === "loading") {
     return (
@@ -39,28 +53,40 @@ export function PageView() {
 
   if (state.status === "error") {
     return (
-      <div className="flex h-full items-center justify-center">
-        <ErrorState message={state.message} />
+      <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
+        <p role="alert" className="text-sm text-destructive">
+          {state.message}
+        </p>
+        <div className="flex gap-2">
+          {state.reason === "trashed" && (
+            <Button size="sm" variant="secondary" onClick={() => navigate("/trash")}>
+              Go to Trash
+            </Button>
+          )}
+          <Button size="sm" variant="secondary" onClick={() => navigate("/")}>
+            Go home
+          </Button>
+        </div>
       </div>
     );
   }
 
   const page = state.data;
-  const title = page.title.trim() || "Untitled";
   const parentName =
     page.parentId && treeState.status === "success"
       ? findNodeTitle(treeState.data, page.parentId) ?? "Root"
       : "Root";
+  const hasChildren = treeState.status === "success" ? pageHasChildren(treeState.data, page.id) : false;
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-8 py-6">
       <nav aria-label="Breadcrumb" className="mb-3 text-xs text-muted-foreground">
-        {parentName} <span aria-hidden="true">/</span> {title}
+        {parentName} <span aria-hidden="true">/</span> {page.title.trim() || "Untitled"}
       </nav>
 
-      <div className="mb-1 flex items-center gap-2">
-        <FileText aria-hidden="true" size={22} className="shrink-0 text-muted-foreground" />
-        <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <EditablePageTitle page={page} />
+        <PageHeaderActions page={page} hasChildren={hasChildren} />
       </div>
 
       <p className="mb-6 text-xs text-muted-foreground">

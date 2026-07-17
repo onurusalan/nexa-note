@@ -19,7 +19,7 @@ describe("useCreatePage", () => {
 
   beforeEach(async () => {
     testRepo = await createTestRepository();
-    useDataVersionStore.setState({ pagesVersion: 0, recentVersion: 0 });
+    useDataVersionStore.setState({ treeVersion: 0, recentVersion: 0 });
   });
 
   afterEach(async () => {
@@ -38,15 +38,15 @@ describe("useCreatePage", () => {
     expect(created?.parentId).toBeNull();
   });
 
-  it("bumps pagesVersion on success so the tree refreshes", async () => {
+  it("bumps treeVersion on success so the tree refreshes", async () => {
     const { result } = renderHook(() => useCreatePage(), { wrapper: wrapper(testRepo.repository) });
-    const before = useDataVersionStore.getState().pagesVersion;
+    const before = useDataVersionStore.getState().treeVersion;
 
     await act(async () => {
       await result.current.createRootPage();
     });
 
-    expect(useDataVersionStore.getState().pagesVersion).toBe(before + 1);
+    expect(useDataVersionStore.getState().treeVersion).toBe(before + 1);
   });
 
   it("guards against duplicate concurrent submissions", async () => {

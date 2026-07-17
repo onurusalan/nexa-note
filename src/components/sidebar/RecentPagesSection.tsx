@@ -9,7 +9,7 @@ export function RecentPagesSection() {
   const state = useRecentPages();
 
   return (
-    <div>
+    <section aria-label="Recent">
       <SectionHeader>Recent</SectionHeader>
       {state.status === "loading" && <LoadingState label="Loading recent pages…" />}
       {state.status === "error" && <ErrorState message={state.message} />}
@@ -38,6 +38,6 @@ export function RecentPagesSection() {
           ))}
         </ul>
       )}
-    </div>
+    </section>
   );
 }

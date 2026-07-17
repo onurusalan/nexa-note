@@ -17,13 +17,13 @@ export interface UseCreatePageResult {
 /**
  * Wraps `PageRepository.createPage` with a duplicate-submission guard (a
  * ref, not just `isCreating` state, so a second click landing before React
- * re-renders is still blocked) and bumps `pagesVersion` on success so the
- * tree/favorites refetch. On success under a parent, also expands that
- * parent in the (ephemeral) UI tree-expansion state.
+ * re-renders is still blocked) and bumps `treeVersion` on success so the
+ * tree refetches. On success under a parent, also expands that parent in
+ * the (ephemeral) UI tree-expansion state.
  */
 export function useCreatePage(): UseCreatePageResult {
   const repository = usePageRepository();
-  const bumpPagesVersion = useDataVersionStore((s) => s.bumpPagesVersion);
+  const bumpTreeVersion = useDataVersionStore((s) => s.bumpTreeVersion);
   const setPageExpanded = useUiStore((s) => s.setPageExpanded);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export function useCreatePage(): UseCreatePageResult {
         title: DEFAULT_NEW_PAGE_TITLE,
         parentId,
       });
-      bumpPagesVersion();
+      bumpTreeVersion();
       if (parentId) setPageExpanded(parentId, true);
       return page;
     } catch (creationError) {

@@ -20,6 +20,13 @@
 - Covers: CRUD correctness, cascade deletes, transaction rollback on
   simulated failure, uniqueness/constraint violations, and FTS5 sync
   behavior once search exists.
+- **Phase 1C additions**: `isFavorite` (true/false/nonexistent-id cases),
+  `listTrashedPages` (filtering, deterministic ordering, cascade inclusion,
+  restoration metadata), and a dedicated "favorite persistence through
+  trash" suite confirming the policy documented in
+  docs/DATABASE_SCHEMA.md — a trashed favorited page keeps its `favorites`
+  row (excluded from `listFavorites`, visible via `isFavorite`) and
+  reappears in `listFavorites` once restored.
 
 ## Migration Testing
 
@@ -58,6 +65,25 @@
   — the same mechanism (`RepositoryProvider`'s `repository` prop) that lets
   `AppBootstrap`-level tests skip the real Tauri database bootstrap
   entirely by controlling a mocked `getDb()` instead.
+- **`src/testing/renderApp.tsx` (added Phase 1C)**: renders the *full*
+  route tree (`AppRoutes`, i.e. the real shell + sidebar + right panel +
+  toast region) at a given path with a test-injected repository. Most
+  Phase 1C page-management tests (rename, favorite, trash, restore) use
+  this rather than mounting an isolated component, because those flows
+  are inherently cross-cutting — a rename needs to be observed in the
+  main title, the sidebar tree, the favorites list, and the recents list
+  simultaneously, which only the full shell renders together.
+- **Accessible-name collisions across regions**: the sidebar's Favorites
+  and Recent sections are wrapped in `<section aria-label="Favorites">` /
+  `<section aria-label="Recent">` (added in Phase 1C) specifically so
+  tests can scope queries via `within(screen.getByRole("region", {name:
+  "Favorites"}))` — a page that is both favorited and recently visited
+  otherwise produces two links with the same accessible name, and a page
+  that has a toast notification *and* an inline field/item error can
+  produce two elements with `role="alert"` at once (both are legitimate,
+  not a bug — see docs/ARCHITECTURE.md "Feedback mechanism"). Tests scope
+  their queries (`within(...)`, `getAllByRole`) rather than assuming
+  exactly one match whenever this can occur.
 
 ## End-to-End Testing
 

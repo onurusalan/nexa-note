@@ -19,7 +19,7 @@ phases build on earlier phases' schema and architecture.
   blocking the build — see final report for this project's actual status.
 - **Status**: this is what Step 1 (this document set) completes.
 
-## Phase 1 — Application Shell and Page Hierarchy
+## Phase 1 — Application Shell and Page Hierarchy — **complete**
 
 - **Goal**: Real SQLite-backed pages with unlimited nesting, navigation,
   Trash, favorites, and recents — no rich editor yet.
@@ -30,17 +30,26 @@ phases build on earlier phases' schema and architecture.
   formulas, reminders, AI, cloud sync, auth.
 - **Main files/modules**: `src-tauri/capabilities/`, `src/db/migrations/`,
   `src/repositories/pageRepository.ts`, `src/domain/page.ts`,
-  `src/components/Sidebar/`, `src/components/PageTree/`, `src/routes/`.
+  `src/components/layout/`, `src/components/pageTree/`,
+  `src/components/pageHeader/`, `src/components/trash/`, `src/app/`,
+  `src/views/`.
 - **Database changes**: `pages`, `favorites`, `recent_pages`,
-  `application_settings`, `schema_migrations` (from
-  [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)); `page_contents` created but
-  holds only a placeholder/empty document.
+  `schema_migrations` (from [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md));
+  `page_contents` created but holds only a placeholder/empty document.
+  `application_settings` remains deferred (no consumer exists yet).
 - **Tests required**: repository unit tests (CRUD, nesting, cascade,
   trash/restore), migration tests.
-- **Completion criteria**: see [PHASE_1_PLAN.md](PHASE_1_PLAN.md).
+- **Completion criteria**: see [PHASE_1_PLAN.md](PHASE_1_PLAN.md) — all met.
 - **Risks**: getting the migration runner and repository patterns right
   here sets the template for every later phase — worth over-investing in
   correctness now.
+- **Actual delivery** (split across three sub-phases, all complete): 1A —
+  persistence foundation (SQLite, migrations, repository, domain layer).
+  1B — application shell, routing, page tree, root/nested page creation,
+  read-only favorites/recents. 1C — rename, favorite/unfavorite, Trash
+  (route + view + confirmation), restore, and the refresh/feedback
+  infrastructure tying it together. 179 automated tests
+  (72 persistence + 43 shell/navigation + 64 page-management).
 
 ## Phase 2 — Block Editor
 

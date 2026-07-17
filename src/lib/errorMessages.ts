@@ -32,16 +32,64 @@ export function toUserMessage(error: unknown): string {
 }
 
 /**
- * Logs non-sensitive development context for a caught error: the error's
- * domain code (if any) and message, never page content. `scope` identifies
- * which hook/operation logged it (e.g. `"usePageTree"`).
+ * Matches wording Tauri/OS-level errors typically use when an operation is
+ * blocked by capability/ACL configuration (e.g. a plugin command not
+ * listed in `src-tauri/capabilities/*.json`), so such failures are
+ * identifiable in development logs as `database_permission_error` rather
+ * than a generic `database_error`. This is a heuristic over the
+ * underlying error text (dev logs only — never shown to the user), added
+ * after a Phase 1 investigation into a reported "New page" write failure;
+ * see docs/ARCHITECTURE.md "Runtime Diagnostics" for the full story.
+ */
+const PERMISSION_ERROR_PATTERN = /not allowed|permission|forbidden|denied|capability|acl/i;
+
+function extractCauseMessage(error: Error): string | undefined {
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause === undefined) return undefined;
+  if (cause instanceof Error) return cause.message;
+  if (typeof cause === "string") return cause;
+  try {
+    return JSON.stringify(cause);
+  } catch {
+    return String(cause);
+  }
+}
+
+function classifyDevErrorCategory(error: AppError, causeMessage: string | undefined): string {
+  if (error.code === "DATABASE_ERROR") {
+    if (causeMessage && PERMISSION_ERROR_PATTERN.test(causeMessage)) {
+      return "database_permission_error";
+    }
+    return "database_error";
+  }
+  return error.code.toLowerCase();
+}
+
+/**
+ * Logs non-sensitive development context for a caught error: the
+ * operation name (`scope`), a coarse category (e.g.
+ * `database_permission_error` vs. `database_error`), the domain code, and
+ * — dev-console only, never shown to the user via {@link toUserMessage} —
+ * the underlying cause message when one is attached (e.g. the real Tauri
+ * SQL plugin/IPC error text), so a capability misconfiguration is
+ * distinguishable from an ordinary SQL/runtime failure without exposing
+ * either to the UI. Never logs page content.
  */
 export function logDevError(scope: string, error: unknown): void {
   if (error instanceof AppError) {
-    console.error(`[nexanote:${scope}] ${error.code}: ${error.message}`);
+    const causeMessage = extractCauseMessage(error);
+    const category = classifyDevErrorCategory(error, causeMessage);
+    const causeSuffix = causeMessage ? ` cause="${causeMessage}"` : "";
+    console.error(
+      `[nexanote:${scope}] operation=${scope} category=${category} code=${error.code}: ${error.message}${causeSuffix}`,
+    );
   } else if (error instanceof Error) {
-    console.error(`[nexanote:${scope}] unexpected error: ${error.message}`);
+    console.error(
+      `[nexanote:${scope}] operation=${scope} category=unexpected_error: ${error.message}`,
+    );
   } else {
-    console.error(`[nexanote:${scope}] unexpected non-Error thrown`);
+    console.error(
+      `[nexanote:${scope}] operation=${scope} category=unexpected_error: non-Error thrown`,
+    );
   }
 }

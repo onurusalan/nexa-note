@@ -425,6 +425,76 @@ now renders the same not-found/trashed/invalid-id/generic-error messaging
 PageView shows in the main content area — without a second `usePage` call
 (still exactly one fetch per page view).
 
+## Runtime Diagnostics — Phase 1 Hotfix Investigation
+
+A user report described real application behavior after Phase 1C: the app
+starts, the empty workspace and sidebar render, reads work, but clicking
+"New page" shows "Something went wrong accessing the local database." The
+suspected cause was a missing `sql:allow-execute` capability permission
+(reads use `sql:default`'s `allow-select`; writes need the separate
+`allow-execute` permission — see `tauri-plugin-sql`'s
+`permissions/default.toml`, which only grants
+`["allow-close", "allow-load", "allow-select"]` by default).
+
+**Why the existing 179 automated tests didn't catch this class of bug**:
+repository tests (`src/repositories/__tests__/pageRepository.test.ts`) run
+against `NodeSqliteDriver` (`src/db/testing/nodeSqliteDriver.ts`), a
+direct Node `node:sqlite` binding used specifically because the real
+`TauriSqlDriver` requires a running Tauri webview's IPC bridge
+(`window.__TAURI_INTERNALS__`), which doesn't exist under Vitest/Node —
+see docs/TESTING_STRATEGY.md and docs/ARCHITECTURE.md "`SqlDriver`
+abstraction". That's precisely what makes fast, isolated repository tests
+possible, but it also means **no automated test in this project exercises
+Tauri's capability/ACL enforcement** — a capability misconfiguration is
+invisible to `npm run test` by construction, only reproducible through the
+real Tauri runtime.
+
+**Investigation finding**: inspecting
+`src-tauri/capabilities/default.json` showed `sql:default` and
+`sql:allow-execute` were **already both present** — confirmed via `git
+log` to have been added in the very first commit that registered the SQL
+plugin (`b5f6392`, Phase 1A), so every build since has included them. To
+verify this empirically rather than trust static inspection alone, a
+temporary, dev-only diagnostic was added (per the hotfix's own
+instructions — investigation-only, removed before committing) that ran
+three escalating real-runtime write probes through the actual
+`tauri dev` process: (1) a raw multi-statement write sequence, (2) the
+exact `BEGIN`/multi-`execute()`/`COMMIT` transaction pattern
+`withTransaction` uses, with a `NULL` bind value, and (3) the literal
+`createPageRepository(driver).createPage(...)` call a "New page" click
+makes. All three passed, including against a completely fresh (moved-aside
+and recreated) app data directory simulating a genuine first run. This
+confirms the capability configuration in the current codebase is correct
+and functional — **no capability file change was needed or made**.
+
+**Most likely explanation for the original report**: a stale build
+artifact (an old `.app`/`.dmg` or `target/release` binary compiled before
+`sql:allow-execute` was added, or from a different working copy) being
+exercised rather than the current source. `npm run tauri build` was
+re-run clean as part of this hotfix regardless, so any such stale artifact
+is superseded.
+
+**Regression prevention added**: `src/app/__tests__/tauriCapabilities.test.ts`
+statically validates `src-tauri/capabilities/default.json` — targets the
+`main` window, grants `sql:default`, `sql:allow-execute`, and
+`core:default`, has no unexpected broad `fs:`/`shell:`/`http:`/`process:`/
+`os:` permissions, and has no duplicate entries. This is explicitly a
+regression guard against someone *editing* the capability file and
+accidentally dropping a required permission — it is **not** a substitute
+for real runtime verification, which only the actual Tauri process can
+provide (documented above).
+
+**Diagnostics improvement**: `logDevError` (`src/lib/errorMessages.ts`)
+now logs an `operation=` and `category=` alongside the domain error code,
+and — dev console only, never surfaced to the user via `toUserMessage` —
+the underlying `cause` message when one is attached. A cause message
+matching permission/capability-flavored wording (`not allowed`,
+`permission`, `forbidden`, `denied`, `capability`, `acl`) is classified as
+`category=database_permission_error` instead of the generic
+`database_error`, so a future real capability regression is immediately
+identifiable in development logs by category, without exposing SQL text,
+paths, or stack traces in the visible UI.
+
 ## Architecture Decision Records to Create Later
 
 ADRs are not written yet (out of scope for Step 1) but should be created

@@ -1,10 +1,28 @@
 # NexaNote — Phase 1 Implementation Plan
 
 **Status: Phase 1 complete** (Phase 1A persistence foundation + Phase 1B
-application shell/navigation + Phase 1C page management). See the
-implementation notes below for each sub-phase, and "Explicitly Deferred to
-Phase 2" near the end of this document for what remains out of scope. The
-block editor has not been started.
+application shell/navigation + Phase 1C page management + a Phase 1
+runtime-write hotfix investigation). See the implementation notes below
+for each sub-phase, and "Explicitly Deferred to Phase 2" near the end of
+this document for what remains out of scope. The block editor has not
+been started.
+
+## Phase 1 Hotfix Note (runtime database write investigation)
+
+A report described "New page" failing with "Something went wrong
+accessing the local database" in the real running app. Investigation
+(three levels of real-Tauri-runtime write probes, including against a
+fresh app data directory) found `src-tauri/capabilities/default.json`
+already correctly grants `sql:allow-execute` (present since commit
+`b5f6392`, Phase 1A) and that real writes succeed through the current
+codebase — **no capability file change was necessary**. The most likely
+explanation is a stale build artifact having been exercised; `npm run
+tauri build` was re-run clean regardless. A static regression test
+(`src/app/__tests__/tauriCapabilities.test.ts`) and improved dev-only
+error categorization (`logDevError` in `src/lib/errorMessages.ts`) were
+added so a *real* future capability regression is both harder to
+introduce silently and easier to diagnose. Full details in
+docs/ARCHITECTURE.md "Runtime Diagnostics — Phase 1 Hotfix Investigation".
 
 ## Phase 1A Implementation Note (persistence foundation — complete)
 

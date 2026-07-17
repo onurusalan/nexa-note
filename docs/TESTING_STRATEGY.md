@@ -173,3 +173,24 @@ For every phase in [FEATURE_ROADMAP.md](FEATURE_ROADMAP.md):
 7. `npm run tauri build` still produces a working bundle (build health,
    not necessarily run every single phase, but before any release-labeled
    milestone).
+
+## Known Gap: Tauri Capability/ACL Enforcement Is Not Covered by `npm run test`
+
+Repository tests deliberately run against `NodeSqliteDriver`
+(`src/db/testing/nodeSqliteDriver.ts`), a direct Node SQLite binding, not
+the real `TauriSqlDriver` — the latter requires a running Tauri webview's
+IPC bridge, which doesn't exist under Vitest/Node. This is what makes
+repository tests fast and isolated, but it also means **no automated test
+in this suite exercises Tauri's capability/ACL enforcement**
+(`src-tauri/capabilities/*.json`). A capability misconfiguration (e.g. a
+missing `sql:allow-execute` permission) is invisible to `npm run test` by
+construction.
+
+`src/app/__tests__/tauriCapabilities.test.ts` (added during a Phase 1
+hotfix investigation — see docs/ARCHITECTURE.md "Runtime Diagnostics")
+statically validates the capability JSON's *shape* (required permissions
+present, correct window target, no unexpected broad grants). It is a
+regression guard against someone editing that file incorrectly, **not** a
+substitute for real runtime verification — only actually running
+`npm run tauri dev`/`build` and exercising a write through the real app
+can confirm capability enforcement is actually working end to end.

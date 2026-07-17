@@ -144,7 +144,7 @@ must also be an editable page."
   depth is unbounded by design (no `CHECK` on depth — verified in tests to
   12+ levels).
 
-### `page_contents` — **implemented (migration 0001), placeholder content only**
+### `page_contents` — **implemented (migration 0001); real BlockNote content as of Phase 2A**
 
 **Purpose**: Holds the *current* versioned rich-text JSON body for a page,
 separate from the searchable plain text (requirement: rich-text content
@@ -152,20 +152,34 @@ stored as versioned JSON; searchable text stored separately).
 
 - **Primary key**: `page_id TEXT PRIMARY KEY`.
 - **Important columns**:
-  - `content_json TEXT NOT NULL` — in Phase 1A, an empty placeholder
-    (`"[]"`) written by `createPage`; the real serialized BlockNote document
-    shape arrives in Phase 2.
-  - `plain_text TEXT NOT NULL DEFAULT ''` — reserved for the searchable
-    plain-text projection used by Phase 4's FTS5 index; unused/empty in
-    Phase 1A.
+  - `content_json TEXT NOT NULL` — a JSON array of BlockNote `Block`
+    objects, written by `PageRepository.savePageContent`
+    (`src/repositories/pageRepository.ts`). `"[]"` (the Phase 1A
+    placeholder `createPage` still writes for a brand-new page) is treated
+    as "no content yet" — see docs/EDITOR_ARCHITECTURE.md "Existing
+    Empty-Content Compatibility".
+  - `plain_text TEXT NOT NULL DEFAULT ''` — the searchable plain-text
+    projection for a future FTS5 index (not implemented yet). Populated on
+    every `savePageContent` call, derived from `content_json`'s blocks —
+    see docs/EDITOR_ARCHITECTURE.md "Plain-Text Extraction". Empty for any
+    page whose content has never been saved through the Phase 2A editor.
   - `schema_version INTEGER NOT NULL DEFAULT 1` — version of the content
-    JSON shape, for forward migrations of the editor's document format.
+    JSON shape (`PAGE_CONTENT_SCHEMA_VERSION`), independent of the
+    database migration version below — see docs/EDITOR_ARCHITECTURE.md
+    "Schema Version vs. Migration Version".
   - `updated_at TEXT NOT NULL`
 - **Foreign keys**: `page_id REFERENCES pages(id) ON DELETE CASCADE`.
 - **Indexes**: none beyond the PK (1:1 with `pages`).
 - **Delete behavior**: cascades with parent page purge.
 - **Migration considerations**: `schema_version` lets a future migration
   transform stored JSON without touching unrelated tables.
+- **Trigger (migration 0002)**: `trg_page_contents_touches_page` — an
+  `AFTER UPDATE OF content_json, plain_text` trigger that sets
+  `pages.updated_at` to match, so `savePageContent` stays a single
+  `UPDATE` statement instead of needing a second app-level statement. See
+  "`schema_migrations`" below and docs/EDITOR_ARCHITECTURE.md "Save
+  Concurrency and Atomicity" for why this specific trigger exists despite
+  the general "prefer repository-layer sync over triggers" guidance.
 
 ### `page_versions`
 
@@ -180,8 +194,9 @@ versioning.
 - **Delete behavior**: cascades with parent page purge. A retention policy
   (e.g. cap versions per page, or time-box them) is a future decision (ADR).
 - **Migration considerations**: written on debounced autosave commits, not
-  every keystroke — exact snapshot cadence is a Phase 2 design detail (editor
-  not built in Phase 1).
+  every keystroke — exact snapshot cadence is a Phase 2B design detail.
+  **Not implemented in Phase 2A**: `savePageContent` (Phase 2A) writes
+  only to `page_contents`; no `page_versions` row is created yet.
 
 ### `attachments`
 
@@ -321,6 +336,10 @@ runner is idempotent and safe to run on every app start.
   `src/db/migrationRunner.ts` itself (`CREATE TABLE IF NOT EXISTS`, run
   before checking which migrations are pending), **not** by migration
   `0001` — see "Phase 1A Implementation Notes" above for why.
+- **Applied migrations as of Phase 2A**: `1_init`,
+  `2_page_content_touch_trigger` (see `page_contents`'s trigger note
+  above). Both apply cleanly to a pre-existing database with real pages —
+  migration 0002 only adds a trigger, no data is touched or migrated.
 
 ### `search_index` (SQLite FTS5)
 

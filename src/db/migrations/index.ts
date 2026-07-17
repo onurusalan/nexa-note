@@ -1,5 +1,6 @@
 import type { Migration } from "./types";
 import { migration0001Init } from "./0001_init";
+import { migration0002PageContentTouchTrigger } from "./0002_page_content_touch_trigger";
 
 /**
  * All migrations, in the order they must be considered by the runner.
@@ -12,4 +13,7 @@ import { migration0001Init } from "./0001_init";
  * migration's `up` statements after it has shipped — add a new migration
  * instead.
  */
-export const migrations: readonly Migration[] = [migration0001Init];
+export const migrations: readonly Migration[] = [
+  migration0001Init,
+  migration0002PageContentTouchTrigger,
+];

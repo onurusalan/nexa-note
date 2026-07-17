@@ -114,7 +114,18 @@ Vitest.
 - Full-text search is implemented with a SQLite FTS5 virtual table kept in
   sync with page content via the repository layer (not ad hoc triggers, to
   keep behavior visible and testable — triggers may be reconsidered later as
-  an ADR).
+  an ADR). **Not yet implemented** — Phase 2A only populates
+  `page_contents.plain_text` on save; no FTS5 table or search UI exists yet.
+- **Exception, Phase 2A**: migration `0002_page_content_touch_trigger` adds
+  one narrow SQLite trigger (`page_contents` → cascades `pages.updated_at`)
+  for a different reason than FTS5 sync would be: keeping `savePageContent`
+  a single `execute()` call given `@tauri-apps/plugin-sql`'s connection-pool
+  behavior (see "Runtime Diagnostics" below and
+  docs/EDITOR_ARCHITECTURE.md "Save Concurrency and Atomicity"). This one
+  trigger is a deliberate, documented, narrowly-scoped exception — it does
+  not reopen the door to triggers generally; FTS5 sync, when implemented,
+  should still default to the repository-layer approach above unless a
+  similarly specific reason applies.
 
 ### `SqlDriver` abstraction (implemented in Phase 1A)
 
@@ -332,6 +343,22 @@ Trash, a Trash view, and restore. Key decisions:
   significantly reduces UI/test surface while remaining fully discoverable
   (the page you're viewing always has its own management controls visible,
   not hover-gated).
+
+## Block Editor (Phase 2A)
+
+`PageView`'s Phase 1 "block editor arrives later" placeholder is gone —
+`/page/:pageId` now renders a real BlockNote-based editor once the page's
+content has loaded. This intentionally does **not** use the
+`dataVersionStore` counters below: a content save doesn't bump
+`treeVersion`/`favoritesVersion`/`recentVersion`/`trashVersion` (a page's
+body content doesn't affect any of those), and `currentPageVersion` is
+deliberately not bumped either, for the same "would immediately
+re-trigger a fetch loop" reason `recordRecentPage` avoids it — the editor
+already holds the current in-memory document; there is nothing for a
+version-bumped refetch to usefully do besides risk clobbering unsaved
+local state. Full detail — schema versioning, stored format, autosave,
+concurrency, lifecycle, error handling, supported blocks — is in
+docs/EDITOR_ARCHITECTURE.md, not duplicated here.
 
 ## Data Refresh Strategy (Phase 1B, extended in Phase 1C)
 

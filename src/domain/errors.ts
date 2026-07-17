@@ -6,7 +6,10 @@ export type AppErrorCode =
   | "CYCLE_DETECTED"
   | "PAGE_TRASHED"
   | "VALIDATION_FAILED"
-  | "DATABASE_ERROR";
+  | "DATABASE_ERROR"
+  | "CONTENT_NOT_FOUND"
+  | "INVALID_CONTENT"
+  | "UNSUPPORTED_SCHEMA_VERSION";
 
 /**
  * Base class for all domain/repository errors. UI code (once built) is
@@ -86,5 +89,32 @@ export class DatabaseError extends AppError {
   constructor(message: string, options?: { cause?: unknown }) {
     super("DATABASE_ERROR", message, options);
     this.name = "DatabaseError";
+  }
+}
+
+/** A page's `page_contents` row is missing. Defensive — Phase 1A always creates one at page-creation time. */
+export class ContentNotFoundError extends AppError {
+  constructor(pageId: string) {
+    super("CONTENT_NOT_FOUND", `Page content not found: ${pageId}`);
+    this.name = "ContentNotFoundError";
+  }
+}
+
+/** Stored `content_json` is not valid JSON, or doesn't structurally look like a BlockNote block array. */
+export class InvalidContentError extends AppError {
+  constructor(pageId: string, reason: string, options?: { cause?: unknown }) {
+    super("INVALID_CONTENT", `Invalid stored content for page ${pageId}: ${reason}`, options);
+    this.name = "InvalidContentError";
+  }
+}
+
+/** Stored `schema_version` is newer than this app build understands. */
+export class UnsupportedSchemaVersionError extends AppError {
+  constructor(pageId: string, storedVersion: number, supportedVersion: number) {
+    super(
+      "UNSUPPORTED_SCHEMA_VERSION",
+      `Page ${pageId} content schema version ${storedVersion} is newer than the supported version ${supportedVersion}`,
+    );
+    this.name = "UnsupportedSchemaVersionError";
   }
 }

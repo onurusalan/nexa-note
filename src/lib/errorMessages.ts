@@ -24,6 +24,12 @@ export function toUserMessage(error: unknown): string {
         return "Some of the information provided isn't valid.";
       case "DATABASE_ERROR":
         return "Something went wrong accessing the local database.";
+      case "CONTENT_NOT_FOUND":
+        return "This page's content could not be found.";
+      case "INVALID_CONTENT":
+        return "This page's content couldn't be read. It hasn't been changed — you can try again or navigate elsewhere.";
+      case "UNSUPPORTED_SCHEMA_VERSION":
+        return "This page was created with a newer version of NexaNote and can't be opened here.";
       default:
         return "Something went wrong.";
     }

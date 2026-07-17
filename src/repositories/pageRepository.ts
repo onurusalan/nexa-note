@@ -1,8 +1,9 @@
 import type { SqlDriver } from "../db/sqlDriver";
 import { withTransaction } from "../db/transaction";
-import { generateId, nowIso } from "../domain/common";
+import { generateId, nowIso, uuidSchema } from "../domain/common";
 import {
   AppError,
+  ContentNotFoundError,
   CycleDetectedError,
   DatabaseError,
   InvalidParentError,
@@ -30,6 +31,14 @@ import {
   rowToFavorite,
   rowToPage,
 } from "../domain/page";
+import {
+  pageContentRowSchema,
+  type PageContent,
+  type PageContentRow,
+  type SavePageContentInput,
+  type SavePageContentResult,
+} from "../domain/pageContent";
+import { extractPlainText, parseStoredContent, serializeBlocks } from "../lib/pageContentCodec";
 
 /**
  * Recursive CTE selecting a page and all of its descendants' ids (including
@@ -63,6 +72,25 @@ export interface PageRepository {
   getPageTree(): Promise<PageTreeNode[]>;
   /** Flat list of trashed pages (deterministic order: most recently trashed first). See docs/DATABASE_SCHEMA.md "Trash display strategy" for how callers turn this into a root/descendant tree. */
   listTrashedPages(): Promise<Page[]>;
+  /**
+   * Loads and validates a page's body content. Throws {@link PageNotFoundError}
+   * if the page doesn't exist, {@link ContentNotFoundError} if (defensively)
+   * its `page_contents` row is missing, {@link InvalidContentError} if the
+   * stored JSON is malformed, or {@link UnsupportedSchemaVersionError} if it
+   * was written by a newer app version. Does not reject trashed pages —
+   * viewing/recovering trashed content is allowed; only {@link savePageContent}
+   * rejects trashed pages. See docs/EDITOR_ARCHITECTURE.md "Content Loading Flow".
+   */
+  getPageContent(pageId: string): Promise<PageContent>;
+  /**
+   * Persists new body content for a page in a single `UPDATE` statement
+   * (see migration 0002's trigger for how `pages.updated_at` stays in sync
+   * without a second statement). `plainText` is derived server-side from
+   * `input.blocks`, never taken from the caller. Throws
+   * {@link PageNotFoundError} for an unknown page and {@link PageTrashedError}
+   * for a trashed one.
+   */
+  savePageContent(input: SavePageContentInput): Promise<SavePageContentResult>;
 }
 
 function validateTitle(rawTitle: string): string {
@@ -406,6 +434,76 @@ async function getPageTreeImpl(driver: SqlDriver): Promise<PageTreeNode[]> {
   return build(null);
 }
 
+function parsePageContentRow(row: unknown): PageContentRow {
+  const result = pageContentRowSchema.safeParse(row);
+  if (!result.success) {
+    throw new DatabaseError("Malformed page_contents row returned by the database", {
+      cause: result.error,
+    });
+  }
+  return result.data;
+}
+
+async function fetchPageContentRow(
+  driver: SqlDriver,
+  pageId: string,
+): Promise<PageContentRow | undefined> {
+  const rows = await driver.select<unknown>("SELECT * FROM page_contents WHERE page_id = ?", [
+    pageId,
+  ]);
+  const row = rows[0];
+  return row === undefined ? undefined : parsePageContentRow(row);
+}
+
+async function getPageContentImpl(driver: SqlDriver, pageId: string): Promise<PageContent> {
+  await requirePageRow(driver, pageId); // rejects unknown/invalid page ids
+
+  const row = await fetchPageContentRow(driver, pageId);
+  if (!row) throw new ContentNotFoundError(pageId); // defensive: createPage always writes one
+
+  const blocks = parseStoredContent(pageId, row.content_json, row.schema_version);
+  return {
+    pageId,
+    schemaVersion: row.schema_version,
+    blocks,
+    plainText: row.plain_text,
+    updatedAt: row.updated_at,
+  };
+}
+
+async function savePageContentImpl(
+  driver: SqlDriver,
+  input: SavePageContentInput,
+): Promise<SavePageContentResult> {
+  const pageIdResult = uuidSchema.safeParse(input.pageId);
+  if (!pageIdResult.success) {
+    throw new ValidationError("Invalid page id");
+  }
+
+  return withTransaction(driver, async () => {
+    const page = await requirePageRow(driver, input.pageId);
+    if (page.is_trashed === 1) {
+      throw new PageTrashedError(input.pageId, "cannot edit content of a trashed page");
+    }
+
+    const contentJson = serializeBlocks(input.blocks);
+    const plainText = extractPlainText(input.blocks);
+    const now = nowIso();
+
+    // Single UPDATE: migration 0002's trigger cascades pages.updated_at,
+    // so this never needs a second app-level statement (see that
+    // migration's doc comment for why that matters here specifically).
+    const result = await driver.execute(
+      `UPDATE page_contents SET schema_version = ?, content_json = ?, plain_text = ?, updated_at = ?
+       WHERE page_id = ?`,
+      [PAGE_CONTENT_SCHEMA_VERSION, contentJson, plainText, now, input.pageId],
+    );
+    if (result.rowsAffected === 0) throw new ContentNotFoundError(input.pageId); // defensive
+
+    return { pageId: input.pageId, updatedAt: now };
+  });
+}
+
 async function withErrorWrapping<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -438,5 +536,7 @@ export function createPageRepository(driver: SqlDriver): PageRepository {
     listRecentPages: (limit) => withErrorWrapping(() => listRecentPagesImpl(driver, limit)),
     getPageTree: () => withErrorWrapping(() => getPageTreeImpl(driver)),
     listTrashedPages: () => withErrorWrapping(() => listTrashedPagesImpl(driver)),
+    getPageContent: (pageId) => withErrorWrapping(() => getPageContentImpl(driver, pageId)),
+    savePageContent: (input) => withErrorWrapping(() => savePageContentImpl(driver, input)),
   };
 }

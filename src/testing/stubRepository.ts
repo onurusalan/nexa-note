@@ -32,5 +32,7 @@ export function createStubRepository(overrides: Partial<PageRepository> = {}): P
     listRecentPages: overrides.listRecentPages ?? notImplemented("listRecentPages"),
     getPageTree: overrides.getPageTree ?? notImplemented("getPageTree"),
     listTrashedPages: overrides.listTrashedPages ?? notImplemented("listTrashedPages"),
+    getPageContent: overrides.getPageContent ?? notImplemented("getPageContent"),
+    savePageContent: overrides.savePageContent ?? notImplemented("savePageContent"),
   };
 }

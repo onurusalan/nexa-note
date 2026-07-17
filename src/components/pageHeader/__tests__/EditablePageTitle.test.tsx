@@ -178,6 +178,61 @@ describe("EditablePageTitle (integration, full app)", () => {
     expect(persisted.title).toBe("Old Title");
   });
 
+  it("full reported sequence: delete title, Enter, blur, then delete+Escape — header is never left blank", async () => {
+    const page = await testRepo.repository.createPage({ title: "Old Title" });
+    renderAppAt(testRepo.repository, `/page/${page.id}`);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Old Title" })).toBeInTheDocument());
+
+    const user = userEvent.setup();
+
+    // 1. Open rename mode.
+    await user.click(screen.getByRole("button", { name: /rename page/i }));
+    let input = screen.getByLabelText("Page title");
+
+    // 2. Delete the complete title.
+    await user.clear(input);
+    expect(input).toHaveValue("");
+
+    // 3. Press Enter.
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(document.getElementById("page-title-error")).toBeInTheDocument());
+    // Rename field stays open; header (h1) is not rendered while editing,
+    // so there is nothing "blank" — the input itself still exists and is
+    // (still, deliberately) empty, which is expected mid-edit.
+    expect(screen.getByLabelText("Page title")).toBeInTheDocument();
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+
+    // 4. Blur the field.
+    input = screen.getByLabelText("Page title");
+    await user.click(document.body);
+    // Blur cancels (documented policy) -> back to the normal header,
+    // showing the ORIGINAL persisted title, never blank.
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Old Title" })).toBeInTheDocument(),
+    );
+    expect(screen.getByRole("heading").textContent).not.toBe("");
+
+    let persisted = await testRepo.repository.getPageById(page.id);
+    expect(persisted.title).toBe("Old Title");
+
+    // 5. Re-open, delete again, then press Escape.
+    await user.click(screen.getByRole("button", { name: /rename page/i }));
+    input = screen.getByLabelText("Page title");
+    await user.clear(input);
+    expect(input).toHaveValue("");
+    await user.keyboard("{Escape}");
+
+    // Escape restores the current persisted title and exits edit mode —
+    // the normal header must show it, never a blank string.
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Old Title" })).toBeInTheDocument(),
+    );
+    expect(screen.getByRole("heading").textContent).not.toBe("");
+
+    persisted = await testRepo.repository.getPageById(page.id);
+    expect(persisted.title).toBe("Old Title");
+  });
+
   it("rejects an overlong title", async () => {
     const page = await testRepo.repository.createPage({ title: "Old Title" });
     renderAppAt(testRepo.repository, `/page/${page.id}`);

@@ -44,7 +44,9 @@ describe("migrationRunner", () => {
     const applied = await driver.select<{ version: number; name: string }>(
       "SELECT version, name FROM schema_migrations ORDER BY version",
     );
-    expect(applied).toEqual([{ version: 1, name: "init" }]);
+    expect(applied).toEqual(
+      migrations.map((m) => ({ version: m.version, name: m.name })),
+    );
   });
 
   it("is idempotent: running twice does not error or double-apply", async () => {
@@ -55,7 +57,7 @@ describe("migrationRunner", () => {
     const applied = await driver.select<{ version: number }>(
       "SELECT version FROM schema_migrations",
     );
-    expect(applied).toHaveLength(1);
+    expect(applied).toHaveLength(migrations.length);
   });
 
   it("enables foreign key enforcement", async () => {

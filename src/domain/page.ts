@@ -49,22 +49,17 @@ export interface PageTreeNode extends PageSummary {
   children: PageTreeNode[];
 }
 
-/** Provisional empty-document shape for `page_contents.content_json` before
- * the real editor (BlockNote, Phase 2) defines its own document schema.
- * `schemaVersion` exists specifically so a future migration can transform
- * stored content when the real shape is introduced, without touching any
- * other table.
+/**
+ * Editor document schema version for `page_contents.content_json`, and the
+ * empty-document representation `createPage` writes at page-creation time
+ * (an empty JSON array of BlockNote blocks). Defined here, alongside `Page`,
+ * because `pageRepository.createPage` needs them for the page-creation
+ * INSERT independently of the rest of the editor content domain model.
+ * See `src/domain/pageContent.ts` for the full content model (`PageContent`,
+ * `EditorBlock`, validation) built on top of this same constant.
  */
 export const PAGE_CONTENT_SCHEMA_VERSION = 1;
 export const EMPTY_PAGE_CONTENT_JSON = JSON.stringify([]);
-
-export interface PageContent {
-  pageId: string;
-  schemaVersion: number;
-  contentJson: string;
-  plainText: string;
-  updatedAt: string;
-}
 
 export interface Favorite {
   pageId: string;

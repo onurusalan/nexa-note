@@ -85,6 +85,37 @@
   their queries (`within(...)`, `getAllByRole`) rather than assuming
   exactly one match whenever this can occur.
 
+## BlockNote Under jsdom (Phase 2A)
+
+jsdom has no real layout engine, so a mounted BlockNote/ProseMirror editor
+throws on `document.elementsFromPoint is not a function` (used by
+BlockNote's side-menu hover tracking, which listens for `mousemove` on
+`document` for the lifetime of any mounted editor — including one left
+over from a prior test's render, since it keeps listening even after
+React unmounts it from the DOM until its own cleanup runs). `src/testing/
+setupTests.ts` adds one narrow, documented polyfill —
+`document.elementsFromPoint = () => []` — only if the environment doesn't
+already have one. This does not fake real layout or rendering behavior;
+it only prevents a missing-hit-test-API crash. It is the **only**
+jsdom-vs-browser gap Phase 2A needed to work around; BlockNote otherwise
+renders its real DOM structure under jsdom.
+
+jsdom also cannot simulate real keystrokes into a `contenteditable`
+element the way a browser does (there is no real editing-command
+implementation behind it). Rather than fake typing with unreliable
+`userEvent.type()` calls into ProseMirror's contenteditable,
+`src/components/editor/BlockNoteEditor.tsx` exposes an
+`onEditorReady?: (editor) => void` test-only prop; UI integration tests
+(`src/components/editor/__tests__/BlockNoteEditor.test.tsx`) drive the
+editor through its own public transaction API
+(`insertBlocks`/`replaceBlocks`/etc.) instead — the exact same code path
+a real keystroke ultimately produces (a ProseMirror transaction →
+`onChange`), so this still exercises the real autosave/save/persistence
+pipeline end-to-end, not a mock. Real keystroke-level interaction is
+covered only by manual `tauri dev` verification, not by the automated
+suite — see the final Phase 2A report's "Manual Runtime Verification"
+section for exactly what was and wasn't checked that way.
+
 ## End-to-End Testing
 
 - **Tool**: Playwright, driving the built Tauri app (via Tauri's WebDriver

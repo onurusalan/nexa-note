@@ -51,25 +51,51 @@ phases build on earlier phases' schema and architecture.
   infrastructure tying it together. 179 automated tests
   (72 persistence + 43 shell/navigation + 64 page-management).
 
-## Phase 2 — Block Editor
+## Phase 2A — Basic Block Editor — **complete**
 
-- **Goal**: Replace the placeholder page body with a real BlockNote editor,
-  writing versioned JSON to `page_contents`/`page_versions`.
-- **Included**: BlockNote integration, debounced autosave, version
-  snapshots, basic formatting blocks (text, headings, lists, checkboxes).
-- **Excluded**: attachments/embeds inside blocks (Phase 3), databases as
-  blocks (Phase 5+), BlockNote XL packages (licensing — see
-  [DEPENDENCIES.md](DEPENDENCIES.md)).
-- **Main files/modules**: `src/components/Editor/`,
-  `src/repositories/pageContentRepository.ts`.
-- **Database changes**: `page_contents.content_json` actively used;
-  `page_versions` populated on debounced save.
-- **Tests required**: repository tests for content save/versioning;
-  component tests for autosave debounce behavior.
-- **Completion criteria**: typing in a page persists across app restart;
-  version history rows are created.
+- **Goal**: Replace the Phase 1 "block editor arrives later" placeholder
+  with a real, locally-persisted BlockNote editor for basic block types.
+- **Included**: BlockNote integration (schema-restricted to text-oriented
+  blocks only), loading existing content, debounced autosave (600ms),
+  save-status UI, plain-text extraction (storage only, no search UI yet),
+  content validation/corrupt-content safety, `getPageContent`/
+  `savePageContent` repository methods.
+- **Explicitly excluded from Phase 2A** (deferred to later phases):
+  attachments/PDF/image/video/audio/file blocks, databases-as-blocks,
+  calendar, offline AI, `page_versions` version-history snapshots, global
+  search UI/FTS5 indexing (only `plain_text` storage prep), page
+  duplication/templates/custom icons/cover images, collaborative editing,
+  comments, sharing, drag-and-drop page reordering, BlockNote XL/AI/
+  commercial packages.
+- **Main files/modules**: `src/components/editor/BlockNoteEditor.tsx`,
+  `src/components/editor/SaveStatusIndicator.tsx`,
+  `src/hooks/usePageContent.ts`, `src/hooks/usePageContentAutosave.ts`,
+  `src/lib/autosaveController.ts`, `src/lib/pageContentCodec.ts`,
+  `src/lib/blockNoteSchema.ts`, `src/domain/pageContent.ts`,
+  `PageRepository.getPageContent`/`savePageContent`
+  (`src/repositories/pageRepository.ts`).
+- **Database changes**: `page_contents.content_json`/`plain_text` actively
+  used; migration `0002_page_content_touch_trigger` added (trigger only,
+  no new columns).
+- **Tests**: repository content-operation tests, serialization/plain-text
+  extraction tests, autosave controller tests, editor UI integration
+  tests — see docs/TESTING_STRATEGY.md.
+- **Completion criteria met**: typing in a page persists across app
+  restart (verified via a real `tauri build` launch + SQLite inspection);
+  content loads correctly for existing Phase 1 pages with no migration/
+  reset needed.
+- **Full detail**: docs/EDITOR_ARCHITECTURE.md.
+
+## Phase 2B — Editor Extensions (Not Started)
+
+- **Goal**: Everything explicitly deferred from Phase 2A above:
+  `page_versions` history snapshots, attachments/embeds inside blocks
+  (may instead land as part of Phase 3), a table block, and any other
+  block type beyond Phase 2A's basic set.
+- **Excluded from 2B too**: databases-as-blocks (Phase 5+), BlockNote XL
+  packages (licensing — see [DEPENDENCIES.md](DEPENDENCIES.md)).
 - **Risks**: BlockNote schema evolution requiring `schema_version` bumps
-  and migration logic for stored documents.
+  and migration/conversion logic for already-stored Phase 2A documents.
 
 ## Phase 3 — Attachments and PDF Support
 

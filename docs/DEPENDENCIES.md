@@ -28,6 +28,9 @@ between versions. Nothing here is legal advice.
 | `lucide-react` (installed `^1.25.0`) | Icons | ISC | Yes | Installed in Phase 1B. SVG icon set rendered inline; no remote icon fetching. |
 | `tailwindcss` + `@tailwindcss/vite` (installed `^4.3.3`) | Utility CSS | MIT | Yes | Installed in Phase 1B (Tailwind v4, CSS-first config via `@theme` in `src/App.css` — no separate `tailwind.config.js` needed). |
 | `@testing-library/react` (`^16.3.2`), `@testing-library/jest-dom` (`^6.9.1`), `@testing-library/user-event` (`^14.6.1`), `jsdom` (`^27.0.1`) | Component/integration testing | MIT | Yes | Installed in Phase 1B as dev dependencies. |
+| `@blocknote/core` (installed `0.51.4`) | Block editor engine (schema, transactions, document model) | **MPL-2.0** (verified against the package's own `LICENSE` file at install time) | Yes | Installed in Phase 2A. Only core is used — no XL/AI/commercial packages. See "BlockNote Licensing" below. |
+| `@blocknote/react` (installed `0.51.4`) | React bindings (`useCreateBlockNote`, default menu/toolbar components) | **MPL-2.0** | Yes | Installed in Phase 2A. |
+| `@blocknote/shadcn` (installed `0.51.4`) | shadcn-styled `BlockNoteView` (chosen over `@blocknote/mantine` for visual consistency with the app's existing Tailwind/shadcn-style UI primitives, and over `@blocknote/ariakit` which is a newer/less-established option) | **MPL-2.0** | Yes | Installed in Phase 2A. Ships its own scoped CSS (`@blocknote/shadcn/style.css`); does not require adopting shadcn's full theming system — see docs/EDITOR_ARCHITECTURE.md "Visual Design". |
 
 **Note on `node:sqlite`**: the test-only SQLite driver
 (`src/db/testing/nodeSqliteDriver.ts`) uses Node's **built-in**
@@ -35,11 +38,32 @@ between versions. Nothing here is legal advice.
 entry, but it is worth noting it is still an experimental Node API as of
 this writing (Node 22+). It is never imported from production code.
 
+## BlockNote Licensing (Verified at Phase 2A Install Time)
+
+`@blocknote/core`, `@blocknote/react`, and `@blocknote/shadcn` (all
+`0.51.4`) were installed for Phase 2A after inspecting each package's own
+`LICENSE` file (not just general knowledge) — all three are **MPL-2.0**,
+a weak-copyleft, *file-level* license: it permits closed-source/commercial
+use of the combined application, but modifications to MPL-licensed files
+themselves must be shared under MPL-2.0 if distributed. For NexaNote (a
+personal app, not distributed/sold as a product built on modified
+BlockNote source), this is acceptable as-is — no BlockNote source files
+were modified; all customization (restricted block schema, save
+integration) was done at the public API/extension level. If NexaNote is
+ever distributed to others, re-review this before modifying any
+`@blocknote/*` source file directly.
+
+**Explicitly not installed**: any `@blocknote/xl-*` package (XL PDF
+export, XL email export, XL multi-column, XL AI, XL docx/odt import/
+export) — these are marketed as premium/commercial-tier BlockNote
+extensions and are out of scope per Phase 2A's prohibited-features list,
+regardless of license terms. Also not installed: any AI-related BlockNote
+package, and no export-to-PDF/DOCX package of any kind.
+
 ## Planned (Not Yet Installed) — Documented for Later Phases
 
 | Package | Intended Use | License | Acceptable? | Restrictions / Notes |
 |---|---|---|---|---|
-| `@blocknotejs/core`, `@blocknotejs/react`, `@blocknotejs/mantine` (core BlockNote packages) | Rich block editor | **MPL-2.0** (BlockNote core) | Yes, with care | MPL-2.0 is a weak-copyleft, file-level license: it permits closed-source/commercial use of the *combined* application, but modifications to MPL-licensed *files themselves* must be shared under MPL-2.0 if distributed. For NexaNote (a personal app not being distributed/sold as a product built on modified BlockNote source), this is acceptable — but if NexaNote is ever distributed to others, do not modify BlockNote's own source files without complying with MPL-2.0, or keep customization at the plugin/extension-API level instead. **Do not use `@blocknotejs/xl-*` packages** (e.g. XL PDF, XL email, XL multi-column, XL AI) — BlockNote's XL extensions are marketed as premium/business features and have historically required a commercial license for certain use cases; this is explicitly out of scope per project instructions. Re-verify current BlockNote licensing terms at blocknotejs.org before relying on this. |
 | `pdfjs-dist` (PDF.js) | PDF rendering | Apache-2.0 | Yes | Mozilla project. |
 | `@tanstack/react-table` | Table view | MIT | Yes | |
 | `@dnd-kit/core` (+ related dnd-kit packages) | Drag and drop | MIT | Yes | |
@@ -99,9 +123,10 @@ plan preferred.
   rather than generating the full shadcn component set, per the "only the
   components actually needed" guidance; the shadcn CLI remains available
   for later phases if a more complex generated component is needed.
-- **Needed later**: BlockNote (Phase 2), PDF.js (Phase 3), TanStack Table +
-  dnd-kit (Phase 5/6), FullCalendar (Phase 6), Playwright (introduced once
-  there's a stable flow to automate, likely end of Phase 1 or during Phase 2).
+- **Needed later**: PDF.js (Phase 3), TanStack Table + dnd-kit (Phase 5/6),
+  FullCalendar (Phase 6), Playwright (introduced once there's a stable flow
+  to automate). BlockNote was installed in Phase 2A (core only — see
+  "BlockNote Licensing" above).
 
 ## Potential Alternatives (For the Record)
 
@@ -117,10 +142,10 @@ plan preferred.
 
 ## Known Risks
 
-- **BlockNote licensing drift**: BlockNote's licensing model (MPL-2.0 core,
-  commercial XL add-ons) should be re-checked at the time of Phase 2
-  implementation, since license terms and package boundaries can change
-  between versions.
+- **BlockNote licensing drift**: re-checked and confirmed at Phase 2A
+  install time (`0.51.4`, MPL-2.0 core — see "BlockNote Licensing" above).
+  Re-verify again before any future BlockNote version bump, since license
+  terms and package boundaries can change between versions.
 - **FullCalendar premium plugin misuse**: easy to accidentally `npm install`
   a `@fullcalendar/resource-*` premium package by copying an example from
   FullCalendar's docs — Phase 6 implementation must double-check each

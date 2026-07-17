@@ -58,16 +58,16 @@ describe("PageView", () => {
     expect(screen.getByRole("navigation", { name: /breadcrumb/i })).toHaveTextContent("Root");
   });
 
-  it("displays the editor-deferred placeholder, not a functional editor", async () => {
+  it("renders a real editable BlockNote editor, not the Phase 1 placeholder", async () => {
     const page = await testRepo.repository.createPage({ title: "Blank Page" });
     renderPageView(testRepo.repository, page.id);
 
-    await waitFor(() => expect(screen.getByText(/phase 2/i)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(document.querySelector("[contenteditable]")).toBeInTheDocument(),
+    );
 
-    // No editable surface of any kind should be present.
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(document.querySelector("[contenteditable]")).toBeNull();
-    expect(document.querySelector("textarea")).toBeNull();
+    // The old Phase 1 "arrives later" placeholder copy must be gone.
+    expect(screen.queryByText(/block editor will be added in phase 2/i)).not.toBeInTheDocument();
   });
 
   it("shows a loading state before the page resolves", () => {

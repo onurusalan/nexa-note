@@ -2,12 +2,15 @@ import { useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { usePage } from "../hooks/usePage";
 import { usePageTree } from "../hooks/usePageTree";
+import { usePageContent } from "../hooks/usePageContent";
 import { findNodeTitle, pageHasChildren } from "../lib/pageTreeUtils";
 import { Skeleton } from "../components/ui/Skeleton";
 import { Button } from "../components/ui/Button";
 import { useCurrentPageContext } from "../app/CurrentPageContext";
 import { EditablePageTitle } from "../components/pageHeader/EditablePageTitle";
 import { PageHeaderActions } from "../components/pageHeader/PageHeaderActions";
+import { BlockNoteEditor } from "../components/editor/BlockNoteEditor";
+import type { Page } from "../domain/page";
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -93,14 +96,46 @@ export function PageView() {
         Created {formatDate(page.createdAt)} · Updated {formatDate(page.updatedAt)}
       </p>
 
-      <div
-        aria-label="Page content placeholder"
-        className="flex flex-1 items-start justify-center rounded-md border border-dashed border-border px-6 py-12"
-      >
-        <p className="max-w-sm text-center text-sm text-muted-foreground">
-          The block editor will be added in Phase 2. This page's content isn't editable yet.
-        </p>
-      </div>
+      <PageBody key={page.id} page={page} />
     </div>
   );
+}
+
+/**
+ * Loads and renders a page's body content. Split out from `PageView` so the
+ * content hook (and, once content loads, the editor + its autosave
+ * controller) only ever mounts for a page `usePage` has already confirmed
+ * exists and isn't trashed — see docs/EDITOR_ARCHITECTURE.md "Content
+ * Loading Flow" for why loading content and creating the editor must not
+ * race a page-existence check.
+ *
+ * Keyed by `page.id` at the call site (see `PageView` below) so navigating
+ * to a different page always remounts this component — a fresh
+ * `usePageContent` fetch, and once it resolves, a fresh `BlockNoteEditor`
+ * instance — rather than trying to swap content into a live editor.
+ */
+function PageBody({ page }: { page: Page }) {
+  const state = usePageContent(page.id);
+
+  if (state.status === "loading") {
+    return (
+      <div className="flex flex-1 flex-col gap-3 pt-4" aria-label="Page content loading">
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-4 w-5/6" />
+      </div>
+    );
+  }
+
+  if (state.status === "error") {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+        <p role="alert" className="max-w-sm text-sm text-destructive">
+          {state.message}
+        </p>
+      </div>
+    );
+  }
+
+  return <BlockNoteEditor pageId={page.id} initialBlocks={state.data.blocks} />;
 }

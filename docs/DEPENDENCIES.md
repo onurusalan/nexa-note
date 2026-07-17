@@ -23,6 +23,11 @@ between versions. Nothing here is legal advice.
 | `vitest` (installed `^3.2.7`) | Unit/repository testing | MIT | Yes | Installed in Phase 1A. |
 | `@types/node` (installed `^26.1.1`) | Type definitions for `node:sqlite`/`node:fs`/`node:os`/`node:path` used by the **test-only** SQLite driver | MIT | Yes | Dev dependency; never shipped in the production bundle (Vite only bundles what's reachable from `src/main.tsx`, which does not import the test driver). |
 | `eslint`, `typescript-eslint`, `@eslint/js` | Linting | MIT | Yes | Installed in Phase 1A to satisfy the `npm run lint` requirement; minimal flat-config setup, no React-specific plugins added yet. |
+| `react-router-dom` (installed `^7.18.1`) | Client-side routing (`/`, `/page/:pageId`) | MIT | Yes | Installed in Phase 1B. |
+| `zustand` (installed `^5.0.14`) | Ephemeral UI state (sidebar/panel collapse, expanded tree ids) + local data-refresh version counters | MIT | Yes | Installed in Phase 1B — not used as a source of truth for page data, per architecture rules. |
+| `lucide-react` (installed `^1.25.0`) | Icons | ISC | Yes | Installed in Phase 1B. SVG icon set rendered inline; no remote icon fetching. |
+| `tailwindcss` + `@tailwindcss/vite` (installed `^4.3.3`) | Utility CSS | MIT | Yes | Installed in Phase 1B (Tailwind v4, CSS-first config via `@theme` in `src/App.css` — no separate `tailwind.config.js` needed). |
+| `@testing-library/react` (`^16.3.2`), `@testing-library/jest-dom` (`^6.9.1`), `@testing-library/user-event` (`^14.6.1`), `jsdom` (`^27.0.1`) | Component/integration testing | MIT | Yes | Installed in Phase 1B as dev dependencies. |
 
 **Note on `node:sqlite`**: the test-only SQLite driver
 (`src/db/testing/nodeSqliteDriver.ts`) uses Node's **built-in**
@@ -34,8 +39,6 @@ this writing (Node 22+). It is never imported from production code.
 
 | Package | Intended Use | License | Acceptable? | Restrictions / Notes |
 |---|---|---|---|---|
-| `zustand` | Ephemeral UI state | MIT | Yes | Not needed until UI work begins (Phase 1B+); deferred per "install only what's needed now". |
-| `tailwindcss`, shadcn/ui | Styling / UI components | MIT | Yes | Deferred to Phase 1B — Phase 1A has no UI beyond a minimal startup status line. |
 | `@blocknotejs/core`, `@blocknotejs/react`, `@blocknotejs/mantine` (core BlockNote packages) | Rich block editor | **MPL-2.0** (BlockNote core) | Yes, with care | MPL-2.0 is a weak-copyleft, file-level license: it permits closed-source/commercial use of the *combined* application, but modifications to MPL-licensed *files themselves* must be shared under MPL-2.0 if distributed. For NexaNote (a personal app not being distributed/sold as a product built on modified BlockNote source), this is acceptable — but if NexaNote is ever distributed to others, do not modify BlockNote's own source files without complying with MPL-2.0, or keep customization at the plugin/extension-API level instead. **Do not use `@blocknotejs/xl-*` packages** (e.g. XL PDF, XL email, XL multi-column, XL AI) — BlockNote's XL extensions are marketed as premium/business features and have historically required a commercial license for certain use cases; this is explicitly out of scope per project instructions. Re-verify current BlockNote licensing terms at blocknotejs.org before relying on this. |
 | `pdfjs-dist` (PDF.js) | PDF rendering | Apache-2.0 | Yes | Mozilla project. |
 | `@tanstack/react-table` | Table view | MIT | Yes | |
@@ -87,9 +90,15 @@ plan preferred.
 - **Installed in Phase 1A**: `@tauri-apps/plugin-sql` + Rust
   `tauri-plugin-sql`, `zod`, `vitest`, `@types/node` (test-only typings),
   `eslint`/`typescript-eslint`/`@eslint/js`.
-- **Deferred to Phase 1B (UI work)**: `zustand`, `tailwindcss`, shadcn/ui
-  component generation — not installed in Phase 1A since there is no UI
-  state or styled UI to support yet.
+- **Installed in Phase 1B**: `react-router-dom`, `zustand`,
+  `lucide-react`, `tailwindcss` + `@tailwindcss/vite`,
+  `@testing-library/react`/`jest-dom`/`user-event`, `jsdom`. The shadcn/ui
+  CLI itself was **not** run — Phase 1B's UI primitives
+  (`src/components/ui/Button.tsx`, `IconButton.tsx`, etc.) were hand-built
+  in a shadcn-compatible style (Tailwind classes, no runtime dependency)
+  rather than generating the full shadcn component set, per the "only the
+  components actually needed" guidance; the shadcn CLI remains available
+  for later phases if a more complex generated component is needed.
 - **Needed later**: BlockNote (Phase 2), PDF.js (Phase 3), TanStack Table +
   dnd-kit (Phase 5/6), FullCalendar (Phase 6), Playwright (introduced once
   there's a stable flow to automate, likely end of Phase 1 or during Phase 2).

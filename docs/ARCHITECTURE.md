@@ -218,6 +218,92 @@ CTEs, transactions), not a mock — see docs/TESTING_STRATEGY.md.
 
 Full detail in [FILE_STORAGE.md](FILE_STORAGE.md).
 
+## UI Application Layer (Phase 1B)
+
+Between React components and the `PageRepository`, Phase 1B adds a thin
+application layer so components never touch SQL or the Tauri SQL plugin
+directly:
+
+- **`RepositoryProvider`** (`src/app/RepositoryContext.tsx`) owns the
+  database bootstrap lifecycle (`initializing → ready | failed`), calling
+  `getDb()` exactly once and constructing the `PageRepository` from the
+  resulting driver. It accepts an optional `repository` prop that, when
+  present, skips the real bootstrap entirely — the mechanism that lets
+  tests inject a repository backed by a temp SQLite file (or a stub) without
+  ever touching `getDb()` / the Tauri plugin / the user's real database.
+- **`AppBootstrap`** (`src/app/AppBootstrap.tsx`) is the single gate that
+  renders the rest of the app only once the repository is `"ready"`,
+  showing a restrained initializing screen or a safe startup error
+  otherwise. No route, hook, or component queries pages before this gate
+  passes.
+- **`usePageRepository()`** is the only way components/hooks obtain the
+  repository; it throws if called outside a ready `RepositoryProvider`,
+  which would only happen from a programming error (a component rendered
+  outside `AppBootstrap`'s ready branch).
+- Data-loading hooks (`src/hooks/usePageTree.ts`, `useFavorites.ts`,
+  `useRecentPages.ts`, `usePage.ts`, `useCreatePage.ts`) sit between
+  components and the repository: they call repository methods, track
+  loading/success/error state, and hand components typed domain entities
+  (`Page`, `PageTreeNode`) — never raw SQLite rows.
+
+## Routing (Phase 1B)
+
+Two routes: `/` (home) and `/page/:pageId`. Uses React Router's
+`HashRouter` (`src/app/AppRouter.tsx`), not `BrowserRouter`: Tauri serves
+the built app from a custom asset protocol in production with no
+server-side history-API fallback for arbitrary paths, so a path-based
+router risks breaking on a hard reload of a non-root route. Hash routing
+(`#/page/<uuid>`) needs no server configuration and works identically in
+`tauri dev` and a packaged build. The route param (`pageId`) is the single
+source of truth for the selected page — no component keeps a parallel
+"selected page" piece of local state.
+
+The route tree itself (`src/app/AppRoutes.tsx`) is factored out from the
+`HashRouter` wrapper so tests can mount it inside a `MemoryRouter` with
+controlled `initialEntries` instead of exercising real browser hash
+navigation.
+
+## Data Refresh Strategy (Phase 1B)
+
+NexaNote is single-user and fully local, so there is no need for a
+server-state library, cache invalidation keys, or polling. Two small
+Zustand counters (`src/state/dataVersionStore.ts`) coordinate refetching:
+
+- **`pagesVersion`** bumps after a page is created. `usePageTree` and
+  `useFavorites` include it in their effect dependency array, so creating
+  a page refreshes the sidebar tree and (if applicable) favorites without
+  a manual refresh call anywhere else.
+- **`recentVersion`** bumps after `recordRecentPage` succeeds.
+  `useRecentPages` depends on it instead of `pagesVersion`. These are kept
+  as two separate counters deliberately: `usePage` (which fetches a page
+  and then calls `recordRecentPage`) does **not** depend on either version
+  in its own effect — if it depended on `recentVersion`, bumping that
+  counter after recording a visit would immediately re-trigger the same
+  effect, calling `recordRecentPage` again, bumping the counter again, in
+  an infinite loop. `usePage` only re-runs when the route's `pageId`
+  changes.
+- `usePage` guards against calling `recordRecentPage` more than once per
+  successful page load with a `useRef` (not just `isCreating`-style state),
+  so React re-renders — including React 18/19 StrictMode's intentional
+  double-invocation of effects in development — don't produce duplicate
+  "recently opened" writes (the repository's `ON CONFLICT` upsert already
+  makes this safe at the SQL level; the ref avoids the redundant call in
+  the first place).
+- **Single fetch per page view**: `PageView` owns the one `usePage` call
+  for the currently routed page and publishes the loaded `Page` into
+  `CurrentPageContext` (`src/app/CurrentPageContext.tsx`); `RightContextPanel`
+  reads from that context instead of calling `usePage` a second time. This
+  was a deliberate fix during Phase 1B — an earlier draft had both
+  components independently call `usePage`, which fetched the page twice
+  and recorded it as "recently opened" twice per visit.
+- **Stale data**: because this is a single local writer (the app itself,
+  not a multi-client server), there is no cross-client staleness to
+  reconcile — every mutation path that changes what a hook reads bumps the
+  matching version counter itself, so "staleness" only exists between the
+  moment of a successful write and the next render, which is effectively
+  instant.
+- No component polls the database on an interval.
+
 ## Architecture Decision Records to Create Later
 
 ADRs are not written yet (out of scope for Step 1) but should be created

@@ -31,13 +31,33 @@
 
 ## Component Testing
 
-- React component tests (Vitest + React Testing Library, added when the UI
-  layer has enough surface to warrant it) focus on components with real
-  interaction logic (page tree expand/collapse, rename inline-edit, empty
-  states) rather than trivial presentational components.
-- Components under test receive repository data through props/mocked hooks
-  — component tests do not open a real SQLite connection (that's the
-  repository layer's job).
+- **Tooling (added Phase 1B)**: Vitest with a `jsdom` environment,
+  `@testing-library/react`, `@testing-library/jest-dom`, and
+  `@testing-library/user-event`. `src/testing/setupTests.ts` registers
+  `afterEach(cleanup)` explicitly (Vitest doesn't inject Jest-style globals
+  by default, so React Testing Library's automatic cleanup registration
+  doesn't fire on its own — without this, one test's rendered DOM leaks
+  into the next test in the same file).
+- React component tests focus on components with real interaction logic
+  (page tree expand/collapse, sidebar collapse, page creation, favorites/
+  recents navigation) rather than trivial presentational components.
+- **Two repository test-double strategies**, chosen per test:
+  - `src/testing/createTestRepository.ts` — a real `PageRepository` backed
+    by the same temp-file `NodeSqliteDriver` used by the Phase 1A
+    repository tests. Used for anything exercising real create/read/list/
+    trash/favorite/recent behavior end-to-end through the UI (most
+    component and all routing/integration tests).
+    Never opens the user's real database.
+  - `src/testing/stubRepository.ts` — a `PageRepository` where every method
+    throws unless overridden. Used only for narrow, isolated tests that
+    need to force a specific loading/error state (e.g. "the tree never
+    resolves" or "creating a page always fails") without depending on
+    real SQL timing.
+- `src/testing/renderWithProviders.tsx` wraps a component in a
+  `MemoryRouter` + a `RepositoryProvider` given a test-injected repository
+  — the same mechanism (`RepositoryProvider`'s `repository` prop) that lets
+  `AppBootstrap`-level tests skip the real Tauri database bootstrap
+  entirely by controlling a mocked `getDb()` instead.
 
 ## End-to-End Testing
 
@@ -94,6 +114,13 @@
   `node:sqlite` changes in a breaking way in a future Node release, only
   `NodeSqliteDriver` needs to change; no production or repository code
   depends on it.
+- **Phase 1B update**: the global Vitest environment switched from `node`
+  to `jsdom` (`vitest.config.ts`) so React component tests can render into
+  a simulated DOM. `node:sqlite`/`node:fs`/`node:os`/`node:path` remain
+  fully usable under the `jsdom` environment (it only shims `window`/
+  `document`; Node's own module resolution is unaffected), so the existing
+  72 Phase 1A repository/migration tests continue to pass unmodified under
+  the new environment.
 
 ## Mocking Rules
 

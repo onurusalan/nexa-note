@@ -1,0 +1,20 @@
+import { Route, Routes } from "react-router-dom";
+import { AppShell } from "../components/layout/AppShell";
+import { HomeView } from "../views/HomeView";
+import { PageView } from "../views/PageView";
+
+/**
+ * Route tree, separated from the router wrapper (`AppRouter.tsx`) so tests
+ * can mount it inside a `MemoryRouter` with controlled `initialEntries`
+ * instead of a real `HashRouter` reading/writing `window.location.hash`.
+ */
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/" element={<HomeView />} />
+        <Route path="/page/:pageId" element={<PageView />} />
+      </Route>
+    </Routes>
+  );
+}

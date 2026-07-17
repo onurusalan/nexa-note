@@ -265,6 +265,62 @@ buildable state.
 
 ---
 
+## Phase 1B Implementation Note (application shell and page navigation — complete)
+
+Phase 1B implemented Tasks 6–11 (application shell, sidebar collapse,
+routing, database-backed page tree, root/nested page creation, favorites
+and recents as read-only sections) and part of Tasks 12 (loading/empty/
+error states for everything built so far). **Task 9's rename UI, Task 10's
+delete/restore UI, and the remaining polish in Task 12/13 are still not
+implemented** — see "Explicitly Deferred" below.
+
+Actual structure:
+
+- `src/app/RepositoryContext.tsx`, `AppBootstrap.tsx`, `StartupScreen.tsx`,
+  `AppRouter.tsx`, `AppRoutes.tsx`, `CurrentPageContext.tsx` — bootstrap,
+  routing, and the single-fetch-per-page-view coordination described in
+  docs/ARCHITECTURE.md.
+- `src/state/uiStore.ts` (Zustand: sidebar/right-panel collapsed,
+  expanded page ids), `src/state/dataVersionStore.ts` (Zustand:
+  `pagesVersion`/`recentVersion` refresh counters — see docs/ARCHITECTURE.md
+  "Data Refresh Strategy").
+- `src/hooks/usePageTree.ts`, `useFavorites.ts`, `useRecentPages.ts`,
+  `usePage.ts`, `useCreatePage.ts` — the data-loading/mutation hooks
+  components use instead of touching the repository directly.
+- `src/components/layout/{AppShell,Sidebar,SidebarHeader,RightContextPanel}.tsx`,
+  `src/components/pageTree/{PageTree,PageTreeItem}.tsx`,
+  `src/components/sidebar/{FavoritesSection,RecentPagesSection}.tsx`,
+  `src/views/{HomeView,PageView}.tsx`.
+- `src/components/ui/*` — hand-built primitives (Button, IconButton,
+  Tooltip, SectionHeader, ScrollArea, Skeleton, EmptyState, ErrorState,
+  LoadingState), not the full shadcn/ui generated set.
+- `src/lib/errorMessages.ts` (safe user-facing error mapping + non-sensitive
+  dev logging), `src/lib/uuid.ts`, `src/lib/pageTreeUtils.ts`.
+- `src/testing/{createTestRepository,stubRepository,renderWithProviders,setupTests}.ts`
+  — Phase 1B's test infrastructure.
+
+**Sibling ordering, Trash policy**: unchanged from Phase 1A (append-at-end
+`position`, cascade trash/restore) — Phase 1B added no new mutation
+behavior in the repository layer, only UI on top of what already existed.
+
+**No rename or delete/restore UI**: `renamePage`, `movePageToTrash`, and
+`restorePage` already exist in `PageRepository` (Phase 1A) but Phase 1B
+deliberately exposes none of their controls in the UI, per the explicit
+Phase 1B scope restriction — page titles are read-only, and there is no
+Trash screen.
+
+## Explicitly Deferred to Phase 1C
+
+- Page renaming UI (title is read-only in Phase 1B).
+- Delete-to-Trash and restore UI (no Trash screen; repository methods exist
+  but are unused by the UI).
+- Favorite add/remove controls (favorites are read-only/navigation-only).
+- Drag-and-drop page reordering or moving existing pages between parents.
+- Settings UI.
+- The block editor, attachments, PDF, databases, calendar, search, and
+  every other feature already excluded from all of Phase 1 per
+  docs/FEATURE_ROADMAP.md.
+
 ## Phase 1 Acceptance Criteria
 
 - [ ] `npm run build` and `npm run tauri build` succeed.

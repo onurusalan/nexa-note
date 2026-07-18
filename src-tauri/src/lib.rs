@@ -1,6 +1,7 @@
 mod attachments;
 mod backup;
 mod db;
+mod speech;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -41,6 +42,12 @@ pub fn run() {
             backup::verify_backup,
             backup::reveal_backup_in_finder,
             backup::delete_backup,
+            speech::check_speech_support,
+            speech::request_speech_authorization,
+            speech::transcribe_audio_attachment,
+            speech::get_transcript_for_attachment,
+            speech::update_transcript_text,
+            speech::delete_transcript,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

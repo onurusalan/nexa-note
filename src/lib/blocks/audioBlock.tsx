@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createReactBlockSpec } from "@blocknote/react";
 import {
+  Captions,
   ExternalLink,
   FolderOpen,
   Loader2,
@@ -15,7 +16,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import { useAttachmentRepository } from "../../app/RepositoryContext";
+import { useAttachmentRepository, useTranscriptRepository } from "../../app/RepositoryContext";
 import { resolveAttachmentDisplayUrl } from "../attachmentResolver";
 import { importAttachmentFile } from "../attachments/attachmentService";
 import { parseAttachmentUri } from "../attachmentUri";
@@ -23,6 +24,13 @@ import { logDevError, toUserMessage } from "../errorMessages";
 import { useCurrentPageId } from "./pageIdContext";
 import { notifyAudioStarted, notifyAudioStopped } from "../audio/audioPlaybackCoordinator";
 import { useAudioRecorder } from "../../hooks/useAudioRecorder";
+import { useTranscription } from "../../hooks/useTranscription";
+import { TranscriptReviewPanel } from "../../components/editor/TranscriptReviewPanel";
+import {
+  readStoredTranscriptionLanguage,
+  writeStoredTranscriptionLanguage,
+} from "../transcriptionPreferences";
+import { TRANSCRIPTION_LANGUAGE_OPTIONS } from "../../domain/transcript";
 
 /**
  * A custom local audio block (voice-first session) — same `content:
@@ -79,6 +87,7 @@ function formatTime(totalSeconds: number): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function AudioBlockView({ block, editor }: { block: any; editor: any }) {
   const attachmentRepository = useAttachmentRepository();
+  const transcriptRepository = useTranscriptRepository();
   const pageId = useCurrentPageId();
   const [state, setState] = useState<LoadState>("idle");
   const [busy, setBusy] = useState(false);
@@ -91,12 +100,19 @@ function AudioBlockView({ block, editor }: { block: any; editor: any }) {
   const [speed, setSpeed] = useState(1);
   const [muted, setMuted] = useState(false);
   const [recorderOpen, setRecorderOpen] = useState(false);
+  const [transcriptionOpen, setTranscriptionOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const requestIdRef = useRef(0);
 
   const url: string = block.props.url ?? "";
   const attachmentId = parseAttachmentUri(url);
+
+  const transcription = useTranscription(
+    state === "loaded" ? attachmentId : null,
+    readStoredTranscriptionLanguage(),
+    transcriptRepository,
+  );
 
   useEffect(() => {
     const requestId = ++requestIdRef.current;
@@ -226,6 +242,43 @@ function AudioBlockView({ block, editor }: { block: any; editor: any }) {
     if (!el) return;
     el.muted = !el.muted;
     setMuted(el.muted);
+  }
+
+  function handleLanguageChange(code: string) {
+    transcription.setLanguageCode(code);
+    writeStoredTranscriptionLanguage(code);
+  }
+
+  /** Never auto-inserted — see TranscriptReviewPanel's doc comment. Both insert paths go through BlockNote's own `insertBlocks`, never raw DOM manipulation. */
+  function handleInsertBelow(text: string) {
+    editor.insertBlocks(
+      [{ type: "paragraph", content: text }],
+      block.id,
+      "after",
+    );
+  }
+
+  function handleInsertAtCursor(text: string) {
+    const cursor = editor.getTextCursorPosition();
+    editor.insertBlocks([{ type: "paragraph", content: text }], cursor.block, "after");
+  }
+
+  async function handleSaveEdit(text: string) {
+    setBusy(true);
+    try {
+      await transcription.saveEdit(text);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDiscardTranscript() {
+    setBusy(true);
+    try {
+      await transcription.discard();
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -445,6 +498,16 @@ function AudioBlockView({ block, editor }: { block: any; editor: any }) {
               </button>
               <button
                 type="button"
+                aria-label="Toggle transcription panel"
+                title="Transcribe audio"
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={() => setTranscriptionOpen((open) => !open)}
+                disabled={transcription.state === "checking_support"}
+              >
+                <Captions size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
                 aria-label="Replace audio"
                 title="Replace audio"
                 className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -464,6 +527,18 @@ function AudioBlockView({ block, editor }: { block: any; editor: any }) {
               </button>
             </div>
           </div>
+
+          {transcriptionOpen && (
+            <TranscriptionPanel
+              transcription={transcription}
+              busy={busy}
+              onLanguageChange={handleLanguageChange}
+              onSaveEdit={handleSaveEdit}
+              onInsertBelow={handleInsertBelow}
+              onInsertAtCursor={handleInsertAtCursor}
+              onDiscard={() => void handleDiscardTranscript()}
+            />
+          )}
         </div>
       )}
 
@@ -472,6 +547,153 @@ function AudioBlockView({ block, editor }: { block: any; editor: any }) {
           {error}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Renders the current step of the transcription state machine
+ * (`useTranscription`) — a language picker plus whatever action is valid
+ * from that state. Kept as a small dispatcher over `TranscriptReviewPanel`
+ * (the only part with a text-editing surface) rather than folding
+ * everything into one component, since most states here have no text to
+ * show at all.
+ */
+function TranscriptionPanel({
+  transcription,
+  busy,
+  onLanguageChange,
+  onSaveEdit,
+  onInsertBelow,
+  onInsertAtCursor,
+  onDiscard,
+}: {
+  transcription: ReturnType<typeof useTranscription>;
+  busy: boolean;
+  onLanguageChange: (code: string) => void;
+  onSaveEdit: (text: string) => Promise<void>;
+  onInsertBelow: (text: string) => void;
+  onInsertAtCursor: (text: string) => void;
+  onDiscard: () => void;
+}) {
+  const languageSelect = (
+    <select
+      className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground"
+      aria-label="Transcription language"
+      value={transcription.languageCode}
+      onChange={(event) => onLanguageChange(event.target.value)}
+      disabled={transcription.state === "processing"}
+    >
+      {TRANSCRIPTION_LANGUAGE_OPTIONS.map((option) => (
+        <option key={option.code} value={option.code}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+
+  if (transcription.state === "checking_support") {
+    return (
+      <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground" role="status" aria-live="polite">
+        <Loader2 className="nn-spin" size={14} aria-hidden="true" />
+        Checking on-device speech support…
+      </div>
+    );
+  }
+
+  if (transcription.state === "unsupported") {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+        <span>On-device speech recognition isn't available for this language on this Mac.</span>
+        {languageSelect}
+      </div>
+    );
+  }
+
+  if (transcription.state === "permission_denied") {
+    return (
+      <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+        Speech recognition permission was not granted. Allow it for NexaNote in System Settings →
+        Privacy &amp; Security → Speech Recognition, then try again.
+      </div>
+    );
+  }
+
+  if (transcription.state === "failed") {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+        <span>{transcription.errorMessage ?? "Transcription failed."}</span>
+        <button
+          type="button"
+          className="rounded px-2 py-1 hover:bg-destructive/10"
+          onClick={() => void transcription.transcribe()}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  if (transcription.state === "conflict") {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs">
+        <span>This transcript has edits that would be lost by retranscribing.</span>
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-muted-foreground hover:bg-muted"
+            onClick={transcription.keepExisting}
+          >
+            Keep edited version
+          </button>
+          <button
+            type="button"
+            className="rounded bg-accent px-2 py-1 font-medium text-accent-foreground hover:bg-accent/90"
+            onClick={() => void transcription.confirmReplace()}
+          >
+            Replace
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (transcription.state === "processing") {
+    return (
+      <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground" role="status" aria-live="polite">
+        <Loader2 className="nn-spin" size={14} aria-hidden="true" />
+        Transcribing on-device… this can take a while for longer recordings.
+      </div>
+    );
+  }
+
+  if (transcription.state === "completed" && transcription.transcript) {
+    return (
+      <TranscriptReviewPanel
+        transcript={transcription.transcript}
+        busy={busy}
+        onSaveEdit={onSaveEdit}
+        onInsertBelow={onInsertBelow}
+        onInsertAtCursor={onInsertAtCursor}
+        onRetranscribe={() => void transcription.transcribe()}
+        onDiscard={onDiscard}
+      />
+    );
+  }
+
+  // "ready" and "permission_needed" both show the same call-to-action —
+  // `transcribe()` internally requests authorization first when needed.
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-3">
+      {languageSelect}
+      <button
+        type="button"
+        className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground hover:bg-accent/90"
+        onClick={() => void transcription.transcribe()}
+      >
+        <Captions size={13} aria-hidden="true" />
+        Transcribe audio
+      </button>
     </div>
   );
 }

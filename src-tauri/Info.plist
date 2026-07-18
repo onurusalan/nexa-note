@@ -6,18 +6,26 @@
     Merged into the bundled app's Info.plist by Tauri's macOS bundler
     (it looks for a file named exactly "Info.plist" next to
     tauri.conf.json) — see tauri-utils' MacConfig::info_plist doc
-    comment. Only the microphone description is added: NexaNote records
-    audio locally via the browser MediaRecorder API (see
-    docs/AUDIO_NOTES_ARCHITECTURE.md), which on macOS requires
-    NSMicrophoneUsageDescription before WKWebView's getUserMedia can
-    prompt for microphone access. No NSSpeechRecognitionUsageDescription
-    is added: on-device speech transcription/dictation was investigated
-    this session and requires a dedicated native Speech-framework bridge
-    that isn't implemented yet — adding a permission description for a
-    feature that doesn't exist would be misleading, and the OS never
-    prompts for a permission whose usage-description key is absent.
+    comment; verified in a real built .app via `plutil -p` both times
+    this file changed (see docs/AUDIO_NOTES_ARCHITECTURE.md and
+    docs/NATIVE_SPEECH_BRIDGE.md for each verification's session notes).
+
+    NSMicrophoneUsageDescription: NexaNote records audio locally via the
+    browser MediaRecorder API, which on macOS requires this key before
+    WKWebView's getUserMedia can prompt for microphone access.
+
+    NSSpeechRecognitionUsageDescription: required for the native Speech
+    bridge (src-tauri/native/SpeechBridge.swift) — confirmed this session
+    by the *absence* of this key: a bare CLI probe binary calling
+    `SFSpeechRecognizer.requestAuthorization` without it crashed with a
+    real macOS TCC (Transparency, Consent, and Control) error naming
+    this exact key as missing (see docs/NATIVE_SPEECH_BRIDGE.md
+    "Toolchain and Runtime Verification" for the full crash report). Not
+    present until this session, since transcription didn't exist before.
   -->
   <key>NSMicrophoneUsageDescription</key>
   <string>NexaNote uses your microphone only when you choose to record a voice note. Recordings stay on this Mac and are never uploaded.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>NexaNote uses on-device speech recognition only when you choose to transcribe an audio note. Audio and transcripts stay on this Mac and are never uploaded or sent to Apple's servers.</string>
 </dict>
 </plist>

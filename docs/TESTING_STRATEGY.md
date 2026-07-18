@@ -1,5 +1,33 @@
 # NexaNote — Testing Strategy
 
+## Offline Speech / Native Bridge Testing — **added for offline audio transcription**
+
+The real native `Speech` framework (via `native/SpeechBridge.swift`) is
+never touched by any automated test. Three layers, each with its own
+fake:
+
+- **Rust**: `src-tauri/src/speech.rs`'s `FakeSpeechEngine` (implements
+  the `SpeechEngine` trait) substitutes for `NativeSpeechEngine` in all
+  13 of that module's tests, plus DB-only pure-logic functions
+  (`preflight_and_check_conflict`, `check_authorization`,
+  `upsert_transcript`) tested against a plain in-memory
+  `rusqlite::Connection` with no `AppHandle` at all.
+- **Vitest**: `src/repositories/__tests__/transcriptRepository.test.ts`
+  mocks `@tauri-apps/api/core`'s `invoke` (same pattern as every other
+  repository test); `src/components/editor/__tests__/AudioBlock.test.tsx`
+  injects a configurable `createStubTranscriptRepository` override.
+- **Playwright**: `e2e/fixtures/inMemoryTranscriptRepository.ts` is a
+  fully deterministic in-memory fake injected via `RepositoryProvider`'s
+  `transcriptRepository` prop in `e2e/fixtures/harnessMain.tsx`
+  (`?transcriptionUnsupported=1` selects the unsupported-language
+  scenario) — see `e2e/audioTranscription.spec.ts`.
+
+See [NATIVE_SPEECH_BRIDGE.md](NATIVE_SPEECH_BRIDGE.md#what-was-and-wasnt-verified)
+for exactly what real-toolchain verification *was* performed (compile,
+link, one real non-privacy-sensitive framework call) versus what
+requires interactive GUI/computer-use tooling this environment doesn't
+have (granting the permission dialog, real recognition of real audio).
+
 ## Unit Testing
 
 - **Tool**: Vitest.

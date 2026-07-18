@@ -92,6 +92,18 @@ export function toUserMessage(error: unknown): string {
         return "The backup could not be restored. Your existing data was not changed.";
       case "STORAGE_UNAVAILABLE":
         return "Local storage is unavailable right now.";
+      case "ATTACHMENT_NOT_AUDIO":
+        return "This attachment is not an audio note.";
+      case "TRANSCRIPT_USER_EDITED_CONFLICT":
+        return "This transcript has edits that would be lost. Replace it, or keep your edited version.";
+      case "OFFLINE_RECOGNITION_UNAVAILABLE":
+        return "On-device speech recognition isn't available for this language on this Mac.";
+      case "SPEECH_PERMISSION_DENIED":
+        return "Speech recognition permission was not granted. Allow it in System Settings to transcribe audio.";
+      case "TRANSCRIPTION_FAILED":
+        return "This audio could not be transcribed.";
+      case "TRANSCRIPT_NOT_FOUND":
+        return "This transcript could not be found.";
       default:
         return "Something went wrong.";
     }

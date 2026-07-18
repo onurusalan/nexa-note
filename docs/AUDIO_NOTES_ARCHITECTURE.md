@@ -336,11 +336,26 @@ remains playable after a page is restored, identical to images/PDFs.
 
 ## Transcription and Dictation Status
 
-**Not implemented this session — investigated and deliberately
-deferred**, per the originating brief's own explicit fallback clause
-("If local audio recording/player is complete but offline speech
-recognition is blocked: commit audio notes, document the transcription
-blocker, do not expose a fake transcription button").
+**Updated in a later session.** Offline audio *transcription* is now
+implemented — see `docs/NATIVE_SPEECH_BRIDGE.md` (the native Swift↔Rust
+bridge and its feasibility verification) and
+`docs/OFFLINE_AUDIO_TRANSCRIPTION.md` (the transcription feature itself:
+state machine, review panel, testing). The paragraphs below are kept
+for history — they describe why transcription was deferred in the
+session that first built recording/playback, and the feasibility
+questions they raised were the ones the later session's Phase A gate
+actually answered (Xcode Command Line Tools alone proved sufficient;
+no full Xcode was needed).
+
+**Live dictation is still not implemented** — a distinct, separate
+feature (streaming partial results, cursor anchoring, spoken
+punctuation) from one-shot file transcription. Nothing in this codebase
+exposes a "Dictate text" action.
+
+---
+
+*Original deferral note, from the session that built recording/playback
+only:*
 
 **Why**: on-device transcription/live dictation has no Web API
 equivalent under NexaNote's offline-only requirement (`SpeechRecognition`
@@ -363,8 +378,3 @@ stay on-device). The only viable path is a native bridge to Apple's
 Attempting to fabricate this bridge without genuine verification would
 risk exactly the "claims a manual check was performed when it wasn't"
 failure mode this project's own instructions explicitly warn against.
-No transcription UI, no `/dictate` command, no partial/placeholder
-"Transcribe" button exists anywhere in the shipped code — the
-`audio_transcripts` table exists (see "Data Model" above) purely as
-inert, additive schema so a future session doesn't need a migration to
-start on this, but nothing reads or writes it yet.

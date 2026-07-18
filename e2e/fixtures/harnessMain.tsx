@@ -23,6 +23,7 @@ import { createInMemoryAttachmentRepository } from "./inMemoryAttachmentReposito
 import { createInMemoryVersionRepository, type InMemoryPageState } from "./inMemoryVersionRepository";
 import { createInMemoryRecoveryRepository } from "./inMemoryRecoveryRepository";
 import { createInMemoryBackupRepository } from "./inMemoryBackupRepository";
+import { createInMemoryTranscriptRepository } from "./inMemoryTranscriptRepository";
 import { parseStoredContent } from "../../src/lib/pageContentCodec";
 import "../../src/App.css";
 
@@ -47,6 +48,9 @@ const pages = new Map<string, InMemoryPageState>([
 const versionRepository = createInMemoryVersionRepository(pages);
 const recoveryRepository = createInMemoryRecoveryRepository(pages);
 const backupRepository = createInMemoryBackupRepository();
+const transcriptRepository = createInMemoryTranscriptRepository({
+  supported: new URLSearchParams(window.location.search).get("transcriptionUnsupported") !== "1",
+});
 
 // Test-only seam: `?seedRecoveryDraft=1` pre-populates a recovery draft
 // for the diagnostic page before mount, so Playwright can deterministically
@@ -126,6 +130,7 @@ createRoot(document.getElementById("root")!).render(
       versionRepository={versionRepository}
       recoveryRepository={recoveryRepository}
       backupRepository={backupRepository}
+      transcriptRepository={transcriptRepository}
     >
       <AppBootstrap>
         <HashRouter>

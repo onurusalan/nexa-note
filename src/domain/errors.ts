@@ -41,7 +41,13 @@ export type AppErrorCode =
   | "BACKUP_INTEGRITY_FAILED"
   | "BACKUP_SCHEMA_TOO_NEW"
   | "BACKUP_RESTORE_FAILED"
-  | "STORAGE_UNAVAILABLE";
+  | "STORAGE_UNAVAILABLE"
+  | "ATTACHMENT_NOT_AUDIO"
+  | "TRANSCRIPT_USER_EDITED_CONFLICT"
+  | "OFFLINE_RECOGNITION_UNAVAILABLE"
+  | "SPEECH_PERMISSION_DENIED"
+  | "TRANSCRIPTION_FAILED"
+  | "TRANSCRIPT_NOT_FOUND";
 
 /**
  * Base class for all domain/repository errors. UI code (once built) is
@@ -404,5 +410,59 @@ export class StorageUnavailableError extends AppError {
   constructor(reason: string) {
     super("STORAGE_UNAVAILABLE", `Storage unavailable: ${reason}`);
     this.name = "StorageUnavailableError";
+  }
+}
+
+/** Transcription was requested for an attachment whose `kind` is not `"audio"`. */
+export class AttachmentNotAudioError extends AppError {
+  constructor(attachmentId: string) {
+    super("ATTACHMENT_NOT_AUDIO", `Attachment is not an audio note: ${attachmentId}`);
+    this.name = "AttachmentNotAudioError";
+  }
+}
+
+/** A transcript already exists and has user edits — retranscribing would silently discard them; the caller must confirm replacement first. */
+export class TranscriptUserEditedConflictError extends AppError {
+  constructor(attachmentId: string) {
+    super(
+      "TRANSCRIPT_USER_EDITED_CONFLICT",
+      `Transcript for attachment ${attachmentId} has user edits and was not overwritten`,
+    );
+    this.name = "TranscriptUserEditedConflictError";
+  }
+}
+
+/** No on-device speech recognizer is available for the requested language on this Mac. Never falls back to network recognition. */
+export class OfflineRecognitionUnavailableError extends AppError {
+  constructor(languageCode: string) {
+    super(
+      "OFFLINE_RECOGNITION_UNAVAILABLE",
+      `On-device speech recognition is not available for ${languageCode} on this Mac`,
+    );
+    this.name = "OfflineRecognitionUnavailableError";
+  }
+}
+
+/** The user has not granted (or has denied/restricted) Speech Recognition permission in macOS System Settings. */
+export class SpeechPermissionDeniedError extends AppError {
+  constructor() {
+    super("SPEECH_PERMISSION_DENIED", "Speech recognition permission was not granted");
+    this.name = "SpeechPermissionDeniedError";
+  }
+}
+
+/** The native Speech engine could not produce a transcript (unrecognizable audio, timeout, or a cancelled/late recognition task). */
+export class TranscriptionFailedError extends AppError {
+  constructor(reason: string, options?: { cause?: unknown }) {
+    super("TRANSCRIPTION_FAILED", `Transcription failed: ${reason}`, options);
+    this.name = "TranscriptionFailedError";
+  }
+}
+
+/** No `audio_transcripts` row exists for the given id. */
+export class TranscriptNotFoundError extends AppError {
+  constructor(transcriptId: string) {
+    super("TRANSCRIPT_NOT_FOUND", `Transcript not found: ${transcriptId}`);
+    this.name = "TranscriptNotFoundError";
   }
 }

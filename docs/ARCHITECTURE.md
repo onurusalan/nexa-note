@@ -416,6 +416,18 @@ viewer (`src/lib/pdf/**`, `src/lib/blocks/pdfBlock.tsx`,
 `genericFileBlock.tsx`). Full design in
 docs/PDF_ARCHITECTURE.md (not duplicated here).
 
+**A later session** added a fourth repository, `TranscriptRepository`
+(`src/repositories/transcriptRepository.ts`), following the same
+Rust-command-only pattern `BackupRepository` uses (no `SqlDriver`
+fallback), provided through `RepositoryContext` via
+`useTranscriptRepository()`. Its Rust side is a separate module
+(`src-tauri/src/speech.rs`) backed by a native Swift bridge
+(`src-tauri/native/SpeechBridge.swift`), not part of `attachments.rs` —
+it only *reads* an attachment's resolved file path from that module
+(`resolve_attachment_path`), it doesn't perform attachment I/O itself.
+Full design in docs/NATIVE_SPEECH_BRIDGE.md and
+docs/OFFLINE_AUDIO_TRANSCRIPTION.md (not duplicated here).
+
 **Phase 2B Tailwind note**: `src/App.css` gained two `@source` directives
 telling Tailwind v4 to also scan `@blocknote/shadcn`'s and
 `@blocknote/react`'s own source for utility classes — required because

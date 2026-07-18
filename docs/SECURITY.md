@@ -94,6 +94,33 @@ Out of scope: network attackers, multi-user access control, remote exploits
   own filesystem I/O entirely server-side, exactly like the attachment
   commands — no `fs:*`/`dialog:*`/`shell:*` capability was granted. See
   [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#capability-changes).
+- **Offline audio transcription added no `fs:*`/`dialog:*`/`shell:*`/
+  `http:*` capability either.** The six new commands
+  (`src-tauri/src/speech.rs`) resolve the audio file path server-side via
+  the existing `attachments::resolve_attachment_path` (never a
+  caller-supplied path), call into the native Speech bridge, and read/
+  write only the existing `audio_transcripts` table through the existing
+  `DbState` connection. No network capability of any kind was added or
+  is reachable from this code path — see "On-Device Speech Recognition
+  Guarantee" below and
+  [NATIVE_SPEECH_BRIDGE.md](NATIVE_SPEECH_BRIDGE.md).
+
+## On-Device Speech Recognition Guarantee
+
+`native/SpeechBridge.swift` sets
+`request.requiresOnDeviceRecognition = true` unconditionally — there is
+no code path anywhere in the Swift bridge, `src-tauri/src/speech.rs`,
+`src/repositories/transcriptRepository.ts`, or
+`src/hooks/useTranscription.ts` that can flip this flag or fall back to
+a network recognizer. If no on-device recognizer exists for a requested
+language, the command returns `offline_recognition_unavailable` rather
+than silently attempting network recognition. No transcript or audio
+byte is ever sent anywhere other than into the local `audio_transcripts`
+SQLite row. See
+[OFFLINE_AUDIO_TRANSCRIPTION.md](OFFLINE_AUDIO_TRANSCRIPTION.md#offline-only-guarantee).
+Dev-console error logging (`src/lib/errorMessages.ts`'s `logDevError`)
+never logs transcript text or raw audio — only the safe string error
+code, matching the existing convention for every other domain error.
 
 ## Path Traversal Prevention
 

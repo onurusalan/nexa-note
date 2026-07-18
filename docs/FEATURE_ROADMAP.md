@@ -348,6 +348,46 @@ phases build on earlier phases' schema and architecture.
   present) + 2 existing Playwright tests updated to expect "Table" in
   the slash menu.
 
+## Phase H — Offline Audio Transcription — **complete; live dictation still deferred**
+
+- **Goal**: transcribe an existing audio note to text, entirely
+  on-device, no cloud speech API, ever.
+- **Included**: a native Swift↔Rust bridge to Apple's `Speech`
+  framework (`src-tauri/native/SpeechBridge.swift`,
+  `src-tauri/src/speech.rs`) with a real, verified feasibility gate
+  (Xcode Command Line Tools proved sufficient); six new Tauri commands;
+  a "Transcribe audio" action on the existing audio block with its own
+  state machine, distinct from playback state; an editable review panel
+  (Save/Insert below/Insert at cursor/Copy/Retranscribe/Discard) that
+  never auto-inserts; retranscription protection for user-edited
+  transcripts (explicit Replace/Keep prompt, never a silent overwrite);
+  English/Turkish initial language support with a persisted last-used
+  preference. See [NATIVE_SPEECH_BRIDGE.md](NATIVE_SPEECH_BRIDGE.md) and
+  [OFFLINE_AUDIO_TRANSCRIPTION.md](OFFLINE_AUDIO_TRANSCRIPTION.md) for
+  the full account, including exactly what was and wasn't verified
+  against a real device.
+- **Explicitly excluded this phase**: live dictation (a distinct,
+  separate feature — streaming partial results, cursor anchoring,
+  spoken punctuation), search-readiness/plain-text extraction of
+  transcripts, and create-child-page-from-transcript — see
+  [OFFLINE_AUDIO_TRANSCRIPTION.md](OFFLINE_AUDIO_TRANSCRIPTION.md#known-gaps--deferred-scope).
+  No `/dictate` command or "Record Audio"-mislabeled dictation action
+  exists anywhere in the shipped code.
+- **Main files/modules**: `src-tauri/native/SpeechBridge.swift`,
+  `src-tauri/build.rs`, `src-tauri/src/speech.rs`,
+  `src/repositories/transcriptRepository.ts`,
+  `src/hooks/useTranscription.ts`,
+  `src/components/editor/TranscriptReviewPanel.tsx`,
+  `src/lib/blocks/audioBlock.tsx` (extended, not replaced).
+- **Database changes**: none — the existing `audio_transcripts` table
+  (created empty by migration `0006_audio_attachments`) already matched
+  requirements exactly.
+- **Tests**: 13 new Rust tests (95 total), 16 new Vitest tests (13
+  repository + 3 audio block), 4 new Playwright tests
+  (`e2e/audioTranscription.spec.ts`) using a deterministic in-memory
+  fake repository — the real native bridge is never used in automated
+  tests.
+
 ## Phase G — Local Audio Notes — **recording/import/playback complete; transcription and live dictation deferred**
 
 - **Goal**: record or import a voice note, keep it playable inside a
@@ -370,7 +410,8 @@ phases build on earlier phases' schema and architecture.
   code (no fake button). See
   [AUDIO_NOTES_ARCHITECTURE.md](AUDIO_NOTES_ARCHITECTURE.md)
   "Transcription and Dictation Status" for the full reasoning and what
-  a future attempt would need.
+  a future attempt would need. **Transcription was later completed —
+  see Phase H below.** Live dictation remains deferred.
 - **Main files/modules**: `src-tauri/src/attachments.rs` (`store_audio`),
   `src-tauri/Info.plist` (new — microphone usage description),
   `src/lib/audio/{audioRecorder,audioPlaybackCoordinator}.ts`,

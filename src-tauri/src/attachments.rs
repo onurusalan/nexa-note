@@ -576,11 +576,16 @@ pub(crate) fn verify_path_within_root(
 }
 
 /// Resolves `attachment_id` to a canonicalized on-disk path — shared by
-/// `reveal_attachment_in_finder`/`open_attachment_external` below, both of
-/// which accept only a stable attachment UUID, never a caller-supplied
-/// path (the whole point of the Phase B "generalize existing image reveal
-/// logic" requirement — see docs/PDF_ARCHITECTURE.md "Open Externally").
-fn resolve_attachment_path(app: &AppHandle, attachment_id: &str) -> Result<PathBuf, String> {
+/// `reveal_attachment_in_finder`/`open_attachment_external` below (and,
+/// since the voice-first continuation session, `speech::transcribe_audio`),
+/// all of which accept only a stable attachment UUID, never a
+/// caller-supplied path (the whole point of the Phase B "generalize
+/// existing image reveal logic" requirement — see
+/// docs/PDF_ARCHITECTURE.md "Open Externally").
+pub(crate) fn resolve_attachment_path(
+    app: &AppHandle,
+    attachment_id: &str,
+) -> Result<PathBuf, String> {
     let state = app
         .try_state::<DbState>()
         .ok_or_else(|| "database_connection_failure".to_string())?;

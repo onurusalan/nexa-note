@@ -17,9 +17,14 @@ see below, [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md),
 and [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md)). **`attachments` was
 generalized again** (migration `0006_audio_attachments`) to add
 `kind = 'audio'` and nullable `duration_ms`/`audio_codec`/
-`sample_rate_hz`/`channel_count` columns, and a new, currently-empty
-`audio_transcripts` table was created additively — see
-[AUDIO_NOTES_ARCHITECTURE.md](AUDIO_NOTES_ARCHITECTURE.md).
+`sample_rate_hz`/`channel_count` columns, and a new `audio_transcripts`
+table was created additively (initially empty/unused) — see
+[AUDIO_NOTES_ARCHITECTURE.md](AUDIO_NOTES_ARCHITECTURE.md). **A later
+session put `audio_transcripts` to use** for offline on-device
+transcription — its schema was already exactly right, so no further
+migration was needed — see
+[OFFLINE_AUDIO_TRANSCRIPTION.md](OFFLINE_AUDIO_TRANSCRIPTION.md) and
+[NATIVE_SPEECH_BRIDGE.md](NATIVE_SPEECH_BRIDGE.md).
 `application_settings` and `search_index` remain design-only, not yet
 created by any migration.
 

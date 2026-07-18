@@ -102,6 +102,25 @@ the already-installed `sha2` crate.
 entry, but it is worth noting it is still an experimental Node API as of
 this writing (Node 22+). It is never imported from production code.
 
+## Native Speech Bridge (No New Package — a Build-Time Toolchain Dependency)
+
+Offline audio transcription (see
+[OFFLINE_AUDIO_TRANSCRIPTION.md](OFFLINE_AUDIO_TRANSCRIPTION.md),
+[NATIVE_SPEECH_BRIDGE.md](NATIVE_SPEECH_BRIDGE.md)) adds **no new npm
+or crates.io dependency**. It links directly against Apple's own
+system `Speech`/`Foundation`/`AVFoundation` frameworks (already present
+on every macOS install, no separate license entry needed — same
+category as the OS itself) via a small bundled Swift source file
+(`src-tauri/native/SpeechBridge.swift`), compiled by `src-tauri/build.rs`
+using `swiftc`. This makes **Xcode Command Line Tools** (verified this
+session to be sufficient — full Xcode is not required) a new
+build-time-only toolchain requirement for anyone building NexaNote from
+source on macOS; it was not previously a hard requirement (only
+`cargo`/`rustc` and Tauri's own prerequisites were). No cloud speech
+SDK (OpenAI/Whisper API, Google Speech-to-Text, Azure Speech, AWS
+Transcribe) was installed or considered — all explicitly forbidden per
+this project's offline-only requirement.
+
 ## BlockNote Licensing (Verified at Phase 2A Install Time)
 
 `@blocknote/core`, `@blocknote/react`, and `@blocknote/shadcn` (all

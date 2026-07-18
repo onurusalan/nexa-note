@@ -10,10 +10,15 @@ import {
 import { createVersionRepository, type VersionRepository } from "../repositories/versionRepository";
 import { createRecoveryRepository, type RecoveryRepository } from "../repositories/recoveryRepository";
 import { createBackupRepository, type BackupRepository } from "../repositories/backupRepository";
+import {
+  createTranscriptRepository,
+  type TranscriptRepository,
+} from "../repositories/transcriptRepository";
 import { createStubAttachmentRepository } from "../testing/stubAttachmentRepository";
 import { createStubVersionRepository } from "../testing/stubVersionRepository";
 import { createStubRecoveryRepository } from "../testing/stubRecoveryRepository";
 import { createStubBackupRepository } from "../testing/stubBackupRepository";
+import { createStubTranscriptRepository } from "../testing/stubTranscriptRepository";
 import { logDevError, toUserMessage } from "../lib/errorMessages";
 
 export type BootstrapState =
@@ -25,6 +30,7 @@ export type BootstrapState =
       versionRepository: VersionRepository;
       recoveryRepository: RecoveryRepository;
       backupRepository: BackupRepository;
+      transcriptRepository: TranscriptRepository;
     }
   | { status: "failed"; message: string };
 
@@ -55,6 +61,8 @@ export interface RepositoryProviderProps {
   recoveryRepository?: RecoveryRepository;
   /** Test-only escape hatch mirroring `attachmentRepository`, added Phase C. */
   backupRepository?: BackupRepository;
+  /** Test-only escape hatch mirroring `attachmentRepository`, added for offline audio transcription. */
+  transcriptRepository?: TranscriptRepository;
 }
 
 /**
@@ -72,6 +80,7 @@ export function RepositoryProvider({
   versionRepository,
   recoveryRepository,
   backupRepository,
+  transcriptRepository,
 }: RepositoryProviderProps) {
   const [state, setState] = useState<BootstrapState>(
     repository
@@ -82,6 +91,7 @@ export function RepositoryProvider({
           versionRepository: versionRepository ?? createStubVersionRepository(),
           recoveryRepository: recoveryRepository ?? createStubRecoveryRepository(),
           backupRepository: backupRepository ?? createStubBackupRepository(),
+          transcriptRepository: transcriptRepository ?? createStubTranscriptRepository(),
         }
       : { status: "initializing" },
   );
@@ -104,6 +114,7 @@ export function RepositoryProvider({
           recoveryRepository:
             recoveryRepository ?? createRecoveryRepository(driver, createTauriVersionRecoveryOperations()),
           backupRepository: backupRepository ?? createBackupRepository(),
+          transcriptRepository: transcriptRepository ?? createTranscriptRepository(),
         });
       })
       .catch((error: unknown) => {
@@ -121,6 +132,7 @@ export function RepositoryProvider({
     versionRepository,
     recoveryRepository,
     backupRepository,
+    transcriptRepository,
   ]);
 
   return <RepositoryContext.Provider value={state}>{children}</RepositoryContext.Provider>;
@@ -183,4 +195,13 @@ export function useBackupRepository(): BackupRepository {
     throw new Error("useBackupRepository called before the repository was ready");
   }
   return state.backupRepository;
+}
+
+/** The ready {@link TranscriptRepository} (offline audio transcription). Same readiness contract as {@link usePageRepository}. */
+export function useTranscriptRepository(): TranscriptRepository {
+  const state = useBootstrapState();
+  if (state.status !== "ready") {
+    throw new Error("useTranscriptRepository called before the repository was ready");
+  }
+  return state.transcriptRepository;
 }

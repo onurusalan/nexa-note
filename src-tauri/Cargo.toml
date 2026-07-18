@@ -31,4 +31,13 @@ tauri-plugin-sql = { version = "2.4.0", features = ["sqlite"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
+# Phase A: dedicated transactional connection for multi-statement page
+# mutations, bypassing the sqlx connection pool used by tauri-plugin-sql
+# (see src/db.rs and docs/PERSISTENCE_ARCHITECTURE.md). `bundled` compiles
+# SQLite in directly so no system library dependency is introduced.
+rusqlite = { version = "0.32", features = ["bundled"] }
+# Formats timestamps identically to JS's `Date.prototype.toISOString()`
+# (millisecond precision, `Z` suffix) so Rust-written rows satisfy the same
+# `isoTimestampSchema` (`z.string().datetime()`) as TS-written rows.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 

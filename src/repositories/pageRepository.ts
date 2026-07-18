@@ -1,6 +1,10 @@
 import type { SqlDriver } from "../db/sqlDriver";
 import { withTransaction } from "../db/transaction";
-import { generateId, nowIso, uuidSchema } from "../domain/common";
+import {
+  createSqlDriverAtomicPageOperations,
+  type AtomicPageOperations,
+} from "../db/atomicPageOperations";
+import { nowIso, uuidSchema } from "../domain/common";
 import {
   AppError,
   ContentNotFoundError,
@@ -14,7 +18,6 @@ import {
 } from "../domain/errors";
 import {
   DEFAULT_RECENT_PAGES_LIMIT,
-  EMPTY_PAGE_CONTENT_JSON,
   PAGE_CONTENT_SCHEMA_VERSION,
   type CreatePageInput,
   type Favorite,
@@ -136,36 +139,18 @@ async function nextSiblingPosition(driver: SqlDriver, parentId: string | null): 
   return rows[0]?.next_position ?? 0;
 }
 
-async function createPageImpl(driver: SqlDriver, input: CreatePageInput): Promise<Page> {
+async function createPageImpl(
+  atomicOps: AtomicPageOperations,
+  input: CreatePageInput,
+): Promise<Page> {
   const title = validateTitle(input.title);
   const parentId = input.parentId ?? null;
-
-  return withTransaction(driver, async () => {
-    if (parentId !== null) {
-      const parentRow = await fetchPageRow(driver, parentId);
-      if (!parentRow) throw new ParentNotFoundError(parentId);
-      if (parentRow.is_trashed === 1) {
-        throw new InvalidParentError(parentId, "cannot create a page under a trashed parent");
-      }
-    }
-
-    const id = generateId();
-    const now = nowIso();
-    const position = await nextSiblingPosition(driver, parentId);
-
-    await driver.execute(
-      `INSERT INTO pages (id, parent_id, title, icon, position, is_trashed, trashed_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
-      [id, parentId, title, input.icon ?? null, position, now, now],
-    );
-    await driver.execute(
-      `INSERT INTO page_contents (page_id, schema_version, content_json, plain_text, updated_at)
-       VALUES (?, ?, ?, '', ?)`,
-      [id, PAGE_CONTENT_SCHEMA_VERSION, EMPTY_PAGE_CONTENT_JSON, now],
-    );
-
-    return requirePage(driver, id);
+  const row = await atomicOps.createPageWithContent({
+    parentId,
+    title,
+    icon: input.icon ?? null,
   });
+  return rowToPage(row);
 }
 
 async function getPageByIdImpl(driver: SqlDriver, id: string): Promise<Page> {
@@ -284,38 +269,15 @@ async function movePageToTrashImpl(driver: SqlDriver, id: string): Promise<Page>
   });
 }
 
-async function restorePageImpl(driver: SqlDriver, id: string): Promise<Page> {
-  return withTransaction(driver, async () => {
-    const page = await requirePageRow(driver, id);
-    if (page.is_trashed === 0) {
-      return rowToPage(page); // already active: idempotent no-op
-    }
-
-    // Fall back to root if the original parent no longer exists or is
-    // itself still trashed (e.g. it belongs to a different, still-trashed
-    // subtree) — see docs/PHASE_1_PLAN.md restore fallback rule.
-    let targetParentId = page.parent_id;
-    if (targetParentId !== null) {
-      const parentRow = await fetchPageRow(driver, targetParentId);
-      if (!parentRow || parentRow.is_trashed === 1) {
-        targetParentId = null;
-      }
-    }
-
-    const now = nowIso();
-    if (targetParentId !== page.parent_id) {
-      await driver.execute("UPDATE pages SET parent_id = ? WHERE id = ?", [targetParentId, id]);
-    }
-
-    // The whole subtree was cascade-trashed together, so it is
-    // cascade-restored together too.
-    await driver.execute(
-      `${DESCENDANTS_CTE} UPDATE pages SET is_trashed = 0, trashed_at = NULL, updated_at = ?
-       WHERE id IN (SELECT id FROM descendants)`,
-      [id, now],
-    );
-    return requirePage(driver, id);
-  });
+async function restorePageImpl(atomicOps: AtomicPageOperations, id: string): Promise<Page> {
+  // Cascading restore (the whole trashed subtree together, with a fallback
+  // to root if the original parent no longer exists or is itself still
+  // trashed — see docs/PHASE_1_PLAN.md restore fallback rule) is a
+  // multi-statement atomic operation; see docs/PERSISTENCE_ARCHITECTURE.md
+  // for why it goes through `AtomicPageOperations` rather than
+  // `withTransaction` directly.
+  const row = await atomicOps.restorePageCascade(id);
+  return rowToPage(row);
 }
 
 async function nextFavoritePosition(driver: SqlDriver): Promise<number> {
@@ -513,13 +475,23 @@ async function withErrorWrapping<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Never call SQL from React components — this factory + the returned
+/**
+ * Never call SQL from React components — this factory + the returned
  * repository object are the only place page-related SQL is allowed to
  * live, per docs/ARCHITECTURE.md.
+ *
+ * `atomicOps` defaults to a driver-backed fallback (safe for every existing
+ * caller, including every test that only ever passed a driver) — production
+ * code (`RepositoryContext.tsx`) passes a real
+ * `createTauriAtomicPageOperations()` instead. See
+ * `src/db/atomicPageOperations.ts` and docs/PERSISTENCE_ARCHITECTURE.md.
  */
-export function createPageRepository(driver: SqlDriver): PageRepository {
+export function createPageRepository(
+  driver: SqlDriver,
+  atomicOps: AtomicPageOperations = createSqlDriverAtomicPageOperations(driver),
+): PageRepository {
   return {
-    createPage: (input) => withErrorWrapping(() => createPageImpl(driver, input)),
+    createPage: (input) => withErrorWrapping(() => createPageImpl(atomicOps, input)),
     getPageById: (id) => withErrorWrapping(() => getPageByIdImpl(driver, id)),
     listPages: () => withErrorWrapping(() => listPagesImpl(driver)),
     listRootPages: () => withErrorWrapping(() => listRootPagesImpl(driver)),
@@ -527,7 +499,7 @@ export function createPageRepository(driver: SqlDriver): PageRepository {
     renamePage: (input) => withErrorWrapping(() => renamePageImpl(driver, input)),
     movePage: (input) => withErrorWrapping(() => movePageImpl(driver, input)),
     movePageToTrash: (id) => withErrorWrapping(() => movePageToTrashImpl(driver, id)),
-    restorePage: (id) => withErrorWrapping(() => restorePageImpl(driver, id)),
+    restorePage: (id) => withErrorWrapping(() => restorePageImpl(atomicOps, id)),
     addFavorite: (pageId) => withErrorWrapping(() => addFavoriteImpl(driver, pageId)),
     removeFavorite: (pageId) => withErrorWrapping(() => removeFavoriteImpl(driver, pageId)),
     listFavorites: () => withErrorWrapping(() => listFavoritesImpl(driver)),

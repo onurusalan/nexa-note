@@ -107,8 +107,17 @@ Vitest.
 
 - SQLite is the single source of truth for all persisted application data.
 - Accessed through the official `@tauri-apps/plugin-sql` plugin (bundled
-  SQLite driver), not a hand-rolled Rust command layer, unless a future
-  phase proves the plugin insufficient.
+  SQLite driver) for every single-statement read/write. **Phase A
+  exception**: two page mutations that must write more than one row
+  atomically (`createPage`, `restorePage`) go through a narrow, dedicated
+  Rust transactional boundary (`src-tauri/src/db.rs`) instead — see
+  [PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md) for the full
+  rationale, inventory, and why `@tauri-apps/plugin-sql`'s pooled
+  connection cannot structurally guarantee multi-statement atomicity. This
+  does not reopen the door to a general hand-rolled Rust command layer —
+  every other repository operation stays on the SQL plugin, and the two
+  Rust commands added are as narrowly typed as Phase 2C1's attachment
+  commands, never a generic `execute_sql`.
 - Schema changes are only made through numbered migration files, applied by
   a migration runner at app startup (see [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)).
 - Full-text search is implemented with a SQLite FTS5 virtual table kept in
@@ -648,6 +657,18 @@ changing the `SqlDriver` interface or any repository/migration code.
 Verified through the real UI chain (harness) across multiple runs: create
 → navigate → re-read root pages all succeeded consistently after the fix,
 with zero "cannot commit" failures, versus 100% failure before it.
+
+**Phase A note**: `CallQueue` fixes this by making the pool's
+idle-connection reuse *very likely* under this app's actual workload — it
+was not, and was never claimed to be, a structural guarantee that
+sequential IPC calls land on the same physical pooled connection. Phase A
+("Harden NexaNote transactional persistence") closes that remaining gap
+for the two page mutations where it could actually corrupt multi-table
+state (`createPage`, `restorePage`) by moving them off the pool entirely
+onto a dedicated Rust-held connection — see
+[PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md). `CallQueue`
+itself is unchanged and still exactly right for every single-statement
+operation.
 
 ### A test-methodology footnote, not a product bug
 

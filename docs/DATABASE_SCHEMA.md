@@ -110,6 +110,14 @@ reflected in the schema descriptions below:
    guidance. It will be added by a future migration once a real consumer
    exists.
 
+**Phase A note**: `createPage`/`restorePage` (the two operations that
+write both `pages` and `page_contents`, or write `pages` more than once
+atomically) now execute through a dedicated Rust transactional connection
+(`src-tauri/src/db.rs`) instead of `@tauri-apps/plugin-sql`'s pooled
+connection, for structural atomicity reasons unrelated to the schema
+itself — no table, column, or migration changed. See
+[PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md).
+
 ## Phase 1 Core Schema
 
 ### `pages` — **implemented (migration 0001)**

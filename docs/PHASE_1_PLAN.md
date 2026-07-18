@@ -9,6 +9,13 @@ been started.
 
 ## Phase 1 Hotfix Note (runtime database write investigation)
 
+**Phase A follow-up**: the `CallQueue` fix below closed the observed
+failure but was not a structural guarantee against it recurring for
+multi-statement transactions — see
+[PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md) for why, and
+how `createPage`/`restorePage` were subsequently moved to a dedicated Rust
+transactional connection for a stronger guarantee.
+
 A report described "New page" failing with "Something went wrong
 accessing the local database" in the real running app.
 

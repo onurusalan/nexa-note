@@ -41,6 +41,21 @@ between versions. Nothing here is legal advice.
 | `sha2` (`0.10`) | SHA-256 hashing for attachment deduplication | MIT/Apache-2.0 |
 | `uuid` (`1`, `v4` feature) | Random staging filenames | MIT/Apache-2.0 |
 
+**Rust (`src-tauri/Cargo.toml`), added Phase A**:
+
+| Package | Use | License |
+|---|---|---|
+| `rusqlite` (`0.32`, `bundled` feature) | Dedicated single-connection SQLite access for `src-tauri/src/db.rs`'s multi-statement transactional commands, structurally independent of `@tauri-apps/plugin-sql`'s connection pool — see [PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md) | MIT |
+| `chrono` (`0.4`, default-features disabled, `clock` feature only) | Formats Rust-written timestamps identically to JS's `Date.prototype.toISOString()` (millisecond precision, `Z` suffix) so rows written by either connection satisfy the same `isoTimestampSchema` | MIT/Apache-2.0 |
+
+`rusqlite`'s `bundled` feature compiles SQLite directly into the binary
+(no system SQLite library dependency), matching the fully-offline,
+no-external-dependency posture the rest of the app already has — it does
+**not** introduce a second, differently-versioned SQLite engine risk in
+practice, since both connections operate on the same on-disk file under
+SQLite's own file-level locking (WAL mode), not through any shared
+in-process state.
+
 `@tauri-apps/plugin-dialog` (JS) was installed, then **removed** during
 Phase 2C1 — see docs/ATTACHMENT_ARCHITECTURE.md "Filesystem Access Model"
 for why it turned out to be unnecessary (BlockNote's own upload UI

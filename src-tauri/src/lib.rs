@@ -1,4 +1,8 @@
 mod attachments;
+mod db;
+
+use std::sync::Mutex;
+use tauri::Manager;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -11,10 +15,20 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
+        .setup(|app| {
+            // Phase A: dedicated transactional connection for multi-statement
+            // page mutations — see src/db.rs for why this is separate from
+            // the SQL plugin's own connection pool.
+            let conn = db::open_connection(app.handle())?;
+            app.manage(db::DbState(Mutex::new(conn)));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             greet,
             attachments::import_attachment_from_bytes,
             attachments::reveal_attachment_in_finder,
+            db::create_page_with_content,
+            db::restore_page_cascade,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

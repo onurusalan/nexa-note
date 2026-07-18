@@ -223,7 +223,8 @@ mod tests {
     struct TempRoot(PathBuf);
     impl TempRoot {
         fn new() -> Self {
-            let dir = std::env::temp_dir().join(format!("nexanote-attach-test-{}", uuid::Uuid::new_v4()));
+            let dir =
+                std::env::temp_dir().join(format!("nexanote-attach-test-{}", uuid::Uuid::new_v4()));
             fs::create_dir_all(&dir).unwrap();
             TempRoot(dir)
         }
@@ -257,12 +258,16 @@ mod tests {
     #[test]
     fn imports_a_valid_png() {
         let root = TempRoot::new();
-        let result = store_image_bytes_in(root.path(), encode(image::ImageFormat::Png), None).unwrap();
+        let result =
+            store_image_bytes_in(root.path(), encode(image::ImageFormat::Png), None).unwrap();
         assert_eq!(result.mime_type, "image/png");
         assert_eq!(result.width, 4);
         assert_eq!(result.height, 4);
         assert_eq!(result.sha256.len(), 64);
-        assert!(root.path().join(&result.relative_path.replace("attachments/images/", "")).exists());
+        assert!(root
+            .path()
+            .join(result.relative_path.replace("attachments/images/", ""))
+            .exists());
     }
 
     #[test]
@@ -276,7 +281,8 @@ mod tests {
     #[test]
     fn imports_a_valid_gif() {
         let root = TempRoot::new();
-        let result = store_image_bytes_in(root.path(), encode(image::ImageFormat::Gif), None).unwrap();
+        let result =
+            store_image_bytes_in(root.path(), encode(image::ImageFormat::Gif), None).unwrap();
         assert_eq!(result.mime_type, "image/gif");
     }
 
@@ -307,9 +313,8 @@ mod tests {
     fn rejects_content_that_is_not_a_real_image_regardless_of_claimed_name() {
         let root = TempRoot::new();
         let bytes = b"this is not an image, just text pretending to be one".to_vec();
-        let err =
-            store_image_bytes_in(root.path(), bytes, Some("totally-a-photo.png".to_string()))
-                .unwrap_err();
+        let err = store_image_bytes_in(root.path(), bytes, Some("totally-a-photo.png".to_string()))
+            .unwrap_err();
         assert_eq!(err, "unsupported_image_type");
     }
 
@@ -375,7 +380,10 @@ mod tests {
 
         let staging_dir_path = root.path().join("staging");
         let leftover: Vec<_> = fs::read_dir(&staging_dir_path).unwrap().collect();
-        assert!(leftover.is_empty(), "staging directory should be empty after successful imports");
+        assert!(
+            leftover.is_empty(),
+            "staging directory should be empty after successful imports"
+        );
     }
 
     #[test]
@@ -397,7 +405,10 @@ mod tests {
             ImageBuffer::from_fn(4, 4, |_, _| Rgba([9, 9, 9, 255]));
         let mut different_bytes = Vec::new();
         different
-            .write_to(&mut Cursor::new(&mut different_bytes), image::ImageFormat::Png)
+            .write_to(
+                &mut Cursor::new(&mut different_bytes),
+                image::ImageFormat::Png,
+            )
             .unwrap();
         let b = store_image_bytes_in(root.path(), different_bytes, None).unwrap();
 

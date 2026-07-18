@@ -24,6 +24,18 @@
 - Run via `cargo test` from `src-tauri/` (or `cargo test --lib
   attachments` to scope to this module only).
 
+**Phase A addition**: `src-tauri/src/db.rs` follows the same pattern — a
+real temp on-disk SQLite file with the actual `pages`/`page_contents`
+schema (not a mock), and includes a genuine multi-threaded concurrency
+test (`concurrent_threads_creating_pages_never_corrupt_or_interleave_state`)
+that spawns 8 real OS threads sharing one `Arc<Mutex<Connection>>` and
+asserts zero lost/duplicated/orphaned rows plus a clean
+`PRAGMA integrity_check` afterward. This is the actual guarantee Phase A
+introduces (see [PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md))
+and it is only meaningfully testable at this layer — a JS-level
+"concurrent" test using `Promise.all` proves nothing about real thread
+concurrency, since Node is single-threaded.
+
 ## Repository Testing
 
 - Repository modules (`pageRepository.ts`, etc.) are tested against a real,
@@ -330,3 +342,14 @@ regression test for the *serialization property* the fix relies on — it
 is **not** a substitute for real-runtime verification of the actual
 `@tauri-apps/plugin-sql` pool behavior, which was (and can only be)
 confirmed by running the real app.
+
+**Phase A note**: this gap is now *closed*, not just documented, for the
+two operations where it mattered most (`createPage`, `restorePage`) — they
+no longer go through the pool at all, so there is nothing left for this
+gap to affect for them; see [PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md)
+and the Rust-layer concurrency test noted above. Every remaining
+single-statement operation is unaffected by this gap by construction (a
+lone statement is atomic on whichever connection it lands on), so this
+section's remaining scope is now purely "the pool's actual behavior
+matches the assumptions above," which still can only be confirmed by
+running the real app.

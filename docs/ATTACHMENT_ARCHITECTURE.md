@@ -7,6 +7,13 @@ for the BlockNote image block itself; this document covers everything
 behind it. Phase 2C1 scope is images only — no PDF, generic files, audio,
 or video (see "Explicitly Deferred to Phase 2C2" at the end).
 
+**Phase A note**: `AttachmentRepository.createAttachment` remains a single
+`INSERT` statement, unaffected by Phase A's transactional hardening (see
+[PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md)) — that phase's
+Rust transactional connection only covers `createPage`/`restorePage`,
+the two operations that write more than one row atomically. A lone
+statement is already atomic on whichever connection it lands on.
+
 ## Official APIs Verified Before Implementation
 
 - **BlockNote 0.51.4** (`@blocknote/core`/`react`/`shadcn`, unchanged

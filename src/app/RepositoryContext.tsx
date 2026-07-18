@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { getDb } from "../db/client";
+import { createTauriAtomicPageOperations } from "../db/atomicPageOperations";
 import { createPageRepository, type PageRepository } from "../repositories/pageRepository";
 import {
   createAttachmentRepository,
@@ -70,7 +71,7 @@ export function RepositoryProvider({
         if (cancelled) return;
         setState({
           status: "ready",
-          repository: repository ?? createPageRepository(driver),
+          repository: repository ?? createPageRepository(driver, createTauriAtomicPageOperations()),
           attachmentRepository: attachmentRepository ?? createAttachmentRepository(driver),
         });
       })

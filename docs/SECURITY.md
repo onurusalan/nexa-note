@@ -65,6 +65,14 @@ Out of scope: network attackers, multi-user access control, remote exploits
 - Every added capability must be justified in the relevant phase's plan
   (see [FEATURE_ROADMAP.md](FEATURE_ROADMAP.md)) rather than granted
   speculatively.
+- **Phase A added no new capability entry** — `create_page_with_content`
+  and `restore_page_cascade` (`src-tauri/src/db.rs`) are plain
+  `#[tauri::command]`s registered the same way `import_attachment_from_bytes`/
+  `reveal_attachment_in_finder` already were; they don't touch the
+  filesystem, so no `fs:*`/`dialog:*` permission was ever in scope for
+  them. They do add a second `rusqlite` connection to the same database
+  file the SQL plugin already has scoped access to — not a new capability,
+  the same file, opened a second way for a documented atomicity reason.
 
 ## Path Traversal Prevention
 
@@ -139,6 +147,18 @@ Out of scope: network attackers, multi-user access control, remote exploits
   within the single-process app.
 - `PRAGMA foreign_keys = ON` is enabled on every connection so cascade
   rules in the schema are actually enforced, not just documented.
+- **Phase A**: `@tauri-apps/plugin-sql`'s pooled connection cannot
+  structurally guarantee that a multi-statement `BEGIN`/.../`COMMIT`
+  sequence (issued as separate IPC calls) lands on the same physical
+  connection — see [PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md)
+  for the full risk and fix. The two page mutations where this could
+  actually corrupt multi-table state (`createPage`, `restorePage`) now run
+  through two narrowly-typed Rust commands
+  (`create_page_with_content`, `restore_page_cascade` —
+  `src-tauri/src/db.rs`) that hold a dedicated connection's mutex for the
+  entire transaction, with no IPC round-trip between `BEGIN` and `COMMIT`.
+  Both commands accept only typed, validated input; neither exposes
+  arbitrary SQL, and no generic `execute_sql` command exists.
 
 ## Backup Protection
 

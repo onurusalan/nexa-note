@@ -5,6 +5,15 @@ after Phase 2C1 and how Phase A ("Harden NexaNote transactional
 persistence") closes it, which operations changed, which stayed the same,
 and why.
 
+**Phase B note**: the `DbState` connection this document introduces
+gained a second consumer in Phase B — `reveal_attachment_in_finder`/
+`open_attachment_external` (`src-tauri/src/attachments.rs`) now query it
+directly to resolve a stable attachment UUID to a relative path
+server-side, rather than trusting a path from the frontend. This is a
+read-only, single-statement query (no transaction needed), reusing the
+same shared connection rather than opening a third one — see
+[PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "Rust Commands".
+
 ## The risk
 
 Production SQL access from React goes through `@tauri-apps/plugin-sql`,

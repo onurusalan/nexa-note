@@ -27,6 +27,7 @@ pub fn run() {
             greet,
             attachments::import_attachment_from_bytes,
             attachments::reveal_attachment_in_finder,
+            attachments::open_attachment_external,
             db::create_page_with_content,
             db::restore_page_cascade,
         ])

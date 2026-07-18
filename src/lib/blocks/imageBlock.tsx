@@ -118,8 +118,7 @@ function ImageBlockView({ block, editor }: { block: any; editor: any }) {
   async function handleRevealInFinder() {
     if (!attachmentId) return;
     try {
-      const attachment = await attachmentRepository.getAttachmentById(attachmentId);
-      await invoke("reveal_attachment_in_finder", { relativePath: attachment.relativePath });
+      await invoke("reveal_attachment_in_finder", { attachmentId });
     } catch (err) {
       logDevError("imageBlock.reveal", err);
       setError(toUserMessage(err));

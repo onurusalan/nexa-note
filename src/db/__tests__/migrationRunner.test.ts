@@ -81,6 +81,7 @@ describe("migrationRunner", () => {
     expect(indexNames).toContain("idx_pages_parent_position");
     expect(indexNames).toContain("idx_favorites_position");
     expect(indexNames).toContain("idx_recent_pages_visited_at");
+    expect(indexNames).toContain("idx_attachments_kind");
   });
 
   it("rejects duplicate migration version numbers", async () => {

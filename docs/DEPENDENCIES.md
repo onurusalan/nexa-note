@@ -32,6 +32,7 @@ between versions. Nothing here is legal advice.
 | `@blocknote/react` (installed `0.51.4`) | React bindings (`useCreateBlockNote`, default menu/toolbar components) | **MPL-2.0** | Yes | Installed in Phase 2A. |
 | `@blocknote/shadcn` (installed `0.51.4`) | shadcn-styled `BlockNoteView` (chosen over `@blocknote/mantine` for visual consistency with the app's existing Tailwind/shadcn-style UI primitives, and over `@blocknote/ariakit` which is a newer/less-established option) | **MPL-2.0** | Yes | Installed in Phase 2A. Ships its own scoped CSS (`@blocknote/shadcn/style.css`); does not require adopting shadcn's full theming system — see docs/EDITOR_ARCHITECTURE.md "Visual Design". |
 | `@playwright/test` (installed `1.61.1`) | Browser-level (WebKit) test suite for editor keyboard/CSS/overlay behavior that jsdom cannot verify | Apache-2.0 | Yes | Installed in Phase 2B. WebKit browser binary downloaded via `npx playwright install webkit` (not committed to the repo; `~/Library/Caches/ms-playwright`, machine-local). WebKit chosen over Chromium/Firefox as the closest available engine to Tauri's macOS WKWebView — see docs/EDITOR_ARCHITECTURE.md "Browser Test Fixture and Playwright Suite". |
+| `pdfjs-dist` (installed `6.1.200`) | Local, offline PDF rendering/text-extraction engine (Mozilla's official PDF.js distribution) | **Apache-2.0** (verified against the package's own bundled `LICENSE` file) | Yes | Installed in Phase B. Lazily dynamic-imported (`src/lib/pdf/loadPdfjs.ts`) — see docs/PDF_ARCHITECTURE.md "Lazy Loading". Worker bundled locally via Vite's `?url` import, never a CDN — see "PDF.js Worker Configuration" in that same document. |
 
 **Rust (`src-tauri/Cargo.toml`), added Phase 2C1**:
 
@@ -55,6 +56,16 @@ no-external-dependency posture the rest of the app already has — it does
 practice, since both connections operate on the same on-disk file under
 SQLite's own file-level locking (WAL mode), not through any shared
 in-process state.
+
+**Rust (`src-tauri/Cargo.toml`), added Phase B**:
+
+| Package | Use | License |
+|---|---|---|
+| `zip` (`8.6.0`, default-features disabled) | Reads a ZIP archive's central-directory entry names (no decompression codec compiled in) to distinguish DOCX/XLSX/PPTX from a plain ZIP — see docs/PDF_ARCHITECTURE.md "Supported Generic File Formats" | MIT |
+| `typed-path` (`0.12.3`, transitive dependency of `zip`) | Path handling used internally by `zip` | MIT OR Apache-2.0 |
+
+Both verified against their own `Cargo.toml` `license` field in the local
+crate registry cache before use, per this project's licensing policy.
 
 `@tauri-apps/plugin-dialog` (JS) was installed, then **removed** during
 Phase 2C1 — see docs/ATTACHMENT_ARCHITECTURE.md "Filesystem Access Model"

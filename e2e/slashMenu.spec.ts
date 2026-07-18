@@ -115,9 +115,11 @@ test("does not open the menu for unsupported media/database commands", async ({ 
   await expect(menu).toBeVisible();
 
   // "Image" was forbidden through Phase 2B; Phase 2C1 added genuine local
-  // image support (see e2e/imageAttachments.spec.ts), so it's expected
-  // here now. Video/Audio/File/Table remain unsupported.
-  for (const forbidden of ["Video", "Audio", "File", "Table"]) {
+  // image support (see e2e/imageAttachments.spec.ts). "File"/"PDF" were
+  // forbidden through Phase 2C1; Phase B added genuine local PDF/generic-
+  // file support (see e2e/fileAttachments.spec.ts), so both are expected
+  // here now. Video/Audio/Table remain unsupported.
+  for (const forbidden of ["Video", "Audio", "Table"]) {
     await expect(menu).not.toContainText(forbidden);
   }
 });

@@ -1,6 +1,7 @@
 import type { AttachmentRepository } from "../../src/repositories/attachmentRepository";
 import type { Attachment, CreateAttachmentInput } from "../../src/domain/attachment";
 import { AttachmentNotFoundError } from "../../src/domain/errors";
+import { registerFakeAttachmentPath } from "./fakeTauriInternals";
 
 /** In-memory `AttachmentRepository` for the Playwright browser fixture — mirrors the real repository's contract without SQLite. */
 export function createInMemoryAttachmentRepository(): AttachmentRepository {
@@ -14,6 +15,7 @@ export function createInMemoryAttachmentRepository(): AttachmentRepository {
       const attachment: Attachment = {
         id: `00000000-0000-4000-8000-${String(counter).padStart(12, "0")}`,
         pageId: input.pageId,
+        kind: input.kind,
         originalName: input.originalName,
         relativePath: input.relativePath,
         mimeType: input.mimeType,
@@ -21,11 +23,13 @@ export function createInMemoryAttachmentRepository(): AttachmentRepository {
         sha256: input.sha256,
         width: input.width,
         height: input.height,
+        pageCount: input.pageCount,
         createdAt: now,
         updatedAt: now,
         detachedAt: null,
       };
       rows.set(attachment.id, attachment);
+      registerFakeAttachmentPath(attachment.id, attachment.relativePath);
       return attachment;
     },
     async getAttachmentById(id: string): Promise<Attachment> {

@@ -73,6 +73,17 @@ Out of scope: network attackers, multi-user access control, remote exploits
   them. They do add a second `rusqlite` connection to the same database
   file the SQL plugin already has scoped access to — not a new capability,
   the same file, opened a second way for a documented atomicity reason.
+- **Phase B added no new capability entry either.** The asset-protocol
+  scope was widened to `$APPDATA/attachments/pdf/**` and
+  `$APPDATA/attachments/files/**` (same mechanism, more directories, not
+  a new permission type), and the CSP gained `worker-src 'self' blob:`
+  (PDF.js's locally-bundled worker) and `asset:`/`http://asset.localhost`
+  in `connect-src` (PDF.js's internal `fetch()` of the local asset-
+  protocol URL). The new `open_attachment_external` command uses the same
+  `std::process::Command`-based mechanism `reveal_attachment_in_finder`
+  already used — no shell/opener capability was granted for either. See
+  [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "Capability Changes" and
+  "CSP Changes".
 
 ## Path Traversal Prevention
 
@@ -82,10 +93,19 @@ Out of scope: network attackers, multi-user access control, remote exploits
 - Any path built from a relative path stored in SQLite is resolved and then
   verified to still be inside the expected root directory (canonicalize +
   prefix-check) before any read/write/delete, to defend against a
-  corrupted or tampered `relative_path` value — implemented for images in
-  `reveal_attachment_in_finder` (`src-tauri/src/attachments.rs`), which
-  independently re-validates the resolved path even though its only
-  caller already only ever passes a repository-resolved value.
+  corrupted or tampered `relative_path` value — implemented in
+  `reveal_attachment_in_finder`/`open_attachment_external`
+  (`src-tauri/src/attachments.rs`), which independently re-validate the
+  resolved path even though the relative path they resolve is looked up
+  server-side, not caller-supplied at all (see next bullet).
+- **Phase B strengthened this further**: `reveal_attachment_in_finder`
+  and `open_attachment_external` now accept only a stable attachment
+  UUID, never a relative path or any path-shaped value — the relative
+  path is looked up server-side via a direct query against the shared
+  Rust database connection (`src-tauri/src/db.rs`'s `DbState`), then
+  canonicalized and root-checked exactly as before. This removes the
+  frontend's ability to supply *any* path-shaped string to these
+  commands at all, not just well-formed ones.
 - No feature accepts a raw absolute path from user input for read/write
   purposes; image import receives file *bytes* directly (not a path) from
   the browser's own file APIs, and the one place a path does cross the
@@ -99,19 +119,31 @@ Out of scope: network attackers, multi-user access control, remote exploits
 
 ## Safe File Import
 
-- Imported images are hashed and copied into `attachments/images/` (see
-  [FILE_STORAGE.md](FILE_STORAGE.md),
-  [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md)) rather than
-  referenced in place, so a later change/deletion of the original file
-  cannot corrupt app state.
-- A 25 MB file-size limit and dimension limits (20,000px per side,
-  100,000,000 total pixels) are enforced *before* any bytes are
-  permanently stored — implemented in Rust
-  (`src-tauri/src/attachments.rs`), not trusted from any frontend-side
-  check alone.
+- Imported images/PDFs/generic files are hashed and copied into
+  `attachments/{images,pdf,files}/` (see [FILE_STORAGE.md](FILE_STORAGE.md),
+  [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md),
+  [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md)) rather than referenced in
+  place, so a later change/deletion of the original file cannot corrupt
+  app state.
+- Size limits enforced *before* any bytes are permanently stored, in
+  Rust (`src-tauri/src/attachments.rs`), never trusted from any
+  frontend-side check alone: images 25 MB + dimension limits (20,000px
+  per side, 100,000,000 total pixels, unchanged from Phase 2C1); PDFs
+  150 MB; generic files 100 MB (both new in Phase B — see
+  [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "Size Limits").
+- **Phase B**: generic files are additionally screened against a
+  signature-based dangerous-binary rejection list (Mach-O, PE, ELF, XAR
+  `.pkg`, ISO 9660, Apple Disk Image) before any extension-based
+  acceptance logic runs — see [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md)
+  "Rejected Formats and Dangerous-Binary Signatures". This is explicit
+  defense-in-depth against a renamed executable, not a malware-scanning
+  claim.
 - Import is a copy operation only; NexaNote never executes, evaluates, or
   auto-opens an imported file's contents outside its intended
-  viewer/renderer (the `<img>` tag, for images).
+  viewer/renderer (the `<img>` tag for images; PDF.js, configured with no
+  embedded-JavaScript/launch-action/form-submission support, for PDFs;
+  a non-interactive metadata card only — no content rendering at all —
+  for generic files).
 - No permanent physical deletion of attachment files happens anywhere in
   Phase 2C1 — see
   [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md) "Orphan
@@ -134,9 +166,19 @@ Out of scope: network attackers, multi-user access control, remote exploits
   only `png`/`jpeg`/`gif`/`webp` enabled — a second layer of defense
   beyond the explicit MIME check, since unsupported formats aren't even
   in the compiled decoder).
-- Non-image attachment types (PDF, generic files, documents) remain
-  unimplemented — deferred to a future phase, not "accepted as generic
-  binary" the way originally sketched for Phase 3.
+- **Phase B**: PDF and generic-file types are validated the same way —
+  real content, never trusted extension/claimed MIME. PDFs: a real
+  `%PDF-` signature check (deep structural validation happens in PDF.js
+  at render time, the actual authority for "is this really a loadable
+  PDF" — see [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "PDF
+  Validation"). Generic files: a conservative allow-list
+  (txt/md/csv/json/zip/docx/xlsx/pptx), text formats validated by real
+  UTF-8/no-NUL-byte content checks, ZIP-based Office formats validated
+  by real internal ZIP entry names via the `zip` crate (an arbitrary ZIP
+  renamed `.docx` is not trusted as a Word document) — see
+  [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "Supported Generic File
+  Formats". Audio, video, and any format outside these explicit
+  allow-lists remain unimplemented.
 
 ## Database Transaction Safety
 

@@ -36,6 +36,14 @@ and it is only meaningfully testable at this layer — a JS-level
 "concurrent" test using `Promise.all` proves nothing about real thread
 concurrency, since Node is single-threaded.
 
+**Phase B addition**: `attachments.rs` grew from 14 to 37 tests (image
+tests unchanged; new tests for PDF signature/size validation, generic-
+file text/ZIP-based validation, dangerous-binary rejection, dedup for
+both new kinds, and the UUID-based path-resolution security model —
+`verify_path_within_root`/`lookup_attachment_relative_path` — including a
+real traversal-rejection test and a real temp-SQLite-backed lookup test).
+Total crate test count: 49 (37 `attachments.rs` + 12 `db.rs`).
+
 ## Repository Testing
 
 - Repository modules (`pageRepository.ts`, etc.) are tested against a real,
@@ -154,6 +162,20 @@ state was always correct, and a jsdom test asserting on that attribute
 alone would have passed even with the real bug present (a missing CSS
 rule, invisible to jsdom since it never lays anything out or paints
 anything). Only a real browser catches this class of bug.
+
+**Phase B — a second, sharper reason emerged**: jsdom doesn't implement
+`DOMMatrix`/real `<canvas>` rendering, which `pdfjs-dist`'s canvas module
+touches unconditionally at import time. This isn't a "missing API in one
+code path" problem — it means jsdom is *structurally incapable* of
+exercising real PDF.js document loading, page rendering, or text
+extraction, no matter how the test is written. `src/lib/pdf/loadPdfjs.ts`'s
+dynamic-import boundary is what's mocked in Vitest component tests
+(`src/components/editor/__tests__/PdfAndFileBlock.test.tsx`); genuine
+PDF.js execution — real document parsing, real canvas rendering, real
+text extraction and search — is verified exclusively by Playwright
+(`e2e/fileAttachments.spec.ts`, real WebKit), against real (small,
+generated, verified-parseable) PDF fixtures. See
+[PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "Lazy Loading" and "Tests".
 
 **Setup**: `@playwright/test` (dev dependency), configured in
 `playwright.config.ts` for **WebKit only** — Tauri's macOS window is a

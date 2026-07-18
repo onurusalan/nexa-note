@@ -40,4 +40,10 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # (millisecond precision, `Z` suffix) so Rust-written rows satisfy the same
 # `isoTimestampSchema` (`z.string().datetime()`) as TS-written rows.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Phase B: reads a ZIP archive's central-directory entry names only (no
+# decompression codec needed) to distinguish DOCX/XLSX/PPTX from a plain
+# ZIP by required internal entry prefixes (`word/`, `xl/`, `ppt/`) — see
+# docs/PDF_ARCHITECTURE.md "Generic File Validation". `default-features =
+# false` keeps compression codecs out since only metadata is read.
+zip = { version = "8.6.0", default-features = false }
 

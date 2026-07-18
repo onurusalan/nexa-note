@@ -30,6 +30,7 @@ function makeAttachment(overrides: Partial<Attachment> = {}): Attachment {
   return {
     id: ATTACHMENT_ID,
     pageId: PAGE_ID,
+    kind: "image",
     originalName: "photo.png",
     relativePath: "attachments/images/a3/f1/hash.png",
     mimeType: "image/png",
@@ -37,6 +38,7 @@ function makeAttachment(overrides: Partial<Attachment> = {}): Attachment {
     sha256: "a".repeat(64),
     width: 800,
     height: 600,
+    pageCount: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     detachedAt: null,

@@ -30,6 +30,34 @@ export function toUserMessage(error: unknown): string {
         return "This page's content couldn't be read. It hasn't been changed — you can try again or navigate elsewhere.";
       case "UNSUPPORTED_SCHEMA_VERSION":
         return "This page was created with a newer version of NexaNote and can't be opened here.";
+      case "ATTACHMENT_NOT_FOUND":
+      case "ATTACHMENT_MISSING_ON_DISK":
+        return "This file is unavailable.";
+      case "UNSUPPORTED_IMAGE_TYPE":
+        return "This image type is not supported.";
+      case "IMAGE_TOO_LARGE":
+        return "This image is too large.";
+      case "INVALID_IMAGE":
+        return "This image could not be opened.";
+      case "INVALID_ATTACHMENT_URI":
+        return "This attachment reference is invalid.";
+      case "ATTACHMENT_WRITE_FAILURE":
+      case "ATTACHMENT_DATABASE_FAILURE":
+        return "Something went wrong saving this file.";
+      case "ATTACHMENT_PERMISSION_FAILURE":
+        return "Something went wrong accessing this file.";
+      case "INVALID_PDF":
+        return "This PDF could not be opened.";
+      case "PDF_TOO_LARGE":
+        return "This PDF is too large.";
+      case "PDF_PASSWORD_REQUIRED":
+        return "This PDF is password protected.";
+      case "PDF_INCORRECT_PASSWORD":
+        return "Incorrect password.";
+      case "UNSUPPORTED_FILE_TYPE":
+        return "This file type is not supported.";
+      case "FILE_TOO_LARGE":
+        return "This file is too large.";
       default:
         return "Something went wrong.";
     }

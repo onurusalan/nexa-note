@@ -8,6 +8,7 @@ import type { CreateAttachmentInput } from "../../domain/attachment";
 function makeInput(pageId: string, overrides: Partial<CreateAttachmentInput> = {}): CreateAttachmentInput {
   return {
     pageId,
+    kind: "image",
     originalName: "photo.png",
     relativePath: "attachments/images/ab/cd/abcd1234.png",
     mimeType: "image/png",
@@ -15,6 +16,7 @@ function makeInput(pageId: string, overrides: Partial<CreateAttachmentInput> = {
     sha256: "a".repeat(64),
     width: 800,
     height: 600,
+    pageCount: null,
     ...overrides,
   };
 }
@@ -118,6 +120,42 @@ describe("attachmentRepository", () => {
         makeInput(page.id, { relativePath: "attachments/images/../../../etc/passwd" }),
       ),
     ).rejects.toThrow(ValidationError);
+  });
+
+  it("creates a PDF attachment with nullable width/height and a page_count", async () => {
+    const page = await pages.createPage({ title: "Doc" });
+    const attachment = await attachments.createAttachment(
+      makeInput(page.id, {
+        kind: "pdf",
+        originalName: "report.pdf",
+        relativePath: "attachments/pdf/aa/bb/hash.pdf",
+        mimeType: "application/pdf",
+        width: null,
+        height: null,
+        pageCount: 5,
+      }),
+    );
+    expect(attachment.kind).toBe("pdf");
+    expect(attachment.width).toBeNull();
+    expect(attachment.height).toBeNull();
+    expect(attachment.pageCount).toBe(5);
+  });
+
+  it("creates a generic_file attachment with nullable width/height/page_count", async () => {
+    const page = await pages.createPage({ title: "Doc" });
+    const attachment = await attachments.createAttachment(
+      makeInput(page.id, {
+        kind: "generic_file",
+        originalName: "notes.txt",
+        relativePath: "attachments/files/aa/bb/hash.txt",
+        mimeType: "text/plain",
+        width: null,
+        height: null,
+        pageCount: null,
+      }),
+    );
+    expect(attachment.kind).toBe("generic_file");
+    expect(attachment.pageCount).toBeNull();
   });
 
   it("survives repository reinitialization against the same database file", async () => {

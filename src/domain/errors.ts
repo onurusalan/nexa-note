@@ -18,7 +18,13 @@ export type AppErrorCode =
   | "INVALID_ATTACHMENT_URI"
   | "ATTACHMENT_WRITE_FAILURE"
   | "ATTACHMENT_DATABASE_FAILURE"
-  | "ATTACHMENT_PERMISSION_FAILURE";
+  | "ATTACHMENT_PERMISSION_FAILURE"
+  | "INVALID_PDF"
+  | "PDF_TOO_LARGE"
+  | "PDF_PASSWORD_REQUIRED"
+  | "PDF_INCORRECT_PASSWORD"
+  | "UNSUPPORTED_FILE_TYPE"
+  | "FILE_TOO_LARGE";
 
 /**
  * Base class for all domain/repository errors. UI code (once built) is
@@ -197,5 +203,53 @@ export class AttachmentPermissionFailureError extends AppError {
   constructor(reason: string) {
     super("ATTACHMENT_PERMISSION_FAILURE", `Attachment permission failure: ${reason}`);
     this.name = "AttachmentPermissionFailureError";
+  }
+}
+
+/** The file does not have a valid `%PDF-` signature, or PDF.js could not parse it. */
+export class InvalidPdfError extends AppError {
+  constructor(reason: string, options?: { cause?: unknown }) {
+    super("INVALID_PDF", `This PDF could not be opened: ${reason}`, options);
+    this.name = "InvalidPdfError";
+  }
+}
+
+/** The PDF exceeds the maximum allowed byte size before any bytes are permanently stored. */
+export class PdfTooLargeError extends AppError {
+  constructor(sizeBytes: number, maxBytes: number) {
+    super("PDF_TOO_LARGE", `This PDF (${sizeBytes} bytes) exceeds the maximum of ${maxBytes} bytes`);
+    this.name = "PdfTooLargeError";
+  }
+}
+
+/** PDF.js reported the document requires a password before it can be opened. */
+export class PdfPasswordRequiredError extends AppError {
+  constructor() {
+    super("PDF_PASSWORD_REQUIRED", "This PDF is password protected");
+    this.name = "PdfPasswordRequiredError";
+  }
+}
+
+/** The password entered for a protected PDF was rejected by PDF.js. */
+export class PdfIncorrectPasswordError extends AppError {
+  constructor() {
+    super("PDF_INCORRECT_PASSWORD", "Incorrect password");
+    this.name = "PdfIncorrectPasswordError";
+  }
+}
+
+/** A file's real content did not match any supported image/PDF/generic-file format. */
+export class UnsupportedFileTypeError extends AppError {
+  constructor(reason: string) {
+    super("UNSUPPORTED_FILE_TYPE", `Unsupported file type: ${reason}`);
+    this.name = "UnsupportedFileTypeError";
+  }
+}
+
+/** A generic (non-image, non-PDF) file exceeds the maximum allowed byte size. */
+export class FileTooLargeError extends AppError {
+  constructor(sizeBytes: number, maxBytes: number) {
+    super("FILE_TOO_LARGE", `This file (${sizeBytes} bytes) exceeds the maximum of ${maxBytes} bytes`);
+    this.name = "FileTooLargeError";
   }
 }

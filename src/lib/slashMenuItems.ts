@@ -2,20 +2,27 @@ import {
   filterSuggestionItems,
   insertOrUpdateBlockForSlashMenu,
 } from "@blocknote/core/extensions";
-import { getDefaultReactSlashMenuItems, type DefaultReactSuggestionItem } from "@blocknote/react";
+import {
+  getDefaultReactSlashMenuItems,
+  type DefaultReactSuggestionItem,
+} from "@blocknote/react";
+import { FileText, Paperclip } from "lucide-react";
+import { createElement } from "react";
 import type { NexaNoteEditor } from "./blockNoteSchema";
 
 /**
- * Command groups for the slash menu (Phase 2B; Media added Phase 2C1).
- * English labels — see docs/EDITOR_ARCHITECTURE.md "Slash-Menu Language
- * Policy" for why (the rest of the UI is entirely English; a
- * half-translated menu would be a worse experience than a consistent one).
+ * Command groups for the slash menu (Phase 2B; Media added Phase 2C1;
+ * Files added Phase B). English labels — see
+ * docs/EDITOR_ARCHITECTURE.md "Slash-Menu Language Policy" for why (the
+ * rest of the UI is entirely English; a half-translated menu would be a
+ * worse experience than a consistent one).
  */
 export const SLASH_MENU_GROUPS = {
   basic: "Basic",
   structure: "Structure",
   technical: "Technical",
   media: "Media",
+  files: "Files",
 } as const;
 
 /**
@@ -77,10 +84,43 @@ const EXTRA_ALIASES: Record<string, string[]> = {
  * on that block's own "click to upload" placeholder — no URL-insertion
  * path exists anywhere in this flow.
  */
+/**
+ * PDF and File are custom NexaNote block types ("pdf", "genericFile" —
+ * `src/lib/blocks/pdfBlock.tsx`/`genericFileBlock.tsx`), not part of
+ * BlockNote's own dictionary the way "Image" happens to be (its
+ * `propSchema` shape matches BlockNote's built-in `image` upload-item
+ * defaults closely enough that `getDefaultReactSlashMenuItems` generates
+ * one for it). These two are hand-built instead — inserting the block
+ * lands on that block's own "click to upload" placeholder, identical in
+ * spirit to the Image override above, with no URL-insertion path.
+ */
+function buildFileCommandItems(editor: NexaNoteEditor): DefaultReactSuggestionItem[] {
+  return [
+    {
+      title: "PDF",
+      group: SLASH_MENU_GROUPS.files,
+      aliases: ["pdf", "document", "belge", "doküman"],
+      icon: createElement(FileText, { size: 18 }),
+      onItemClick: () => {
+        insertOrUpdateBlockForSlashMenu(editor, { type: "pdf" } as never);
+      },
+    },
+    {
+      title: "File",
+      group: SLASH_MENU_GROUPS.files,
+      aliases: ["file", "attachment", "dosya", "ek"],
+      icon: createElement(Paperclip, { size: 18 }),
+      onItemClick: () => {
+        insertOrUpdateBlockForSlashMenu(editor, { type: "genericFile" } as never);
+      },
+    },
+  ];
+}
+
 export function getNexaNoteSlashMenuItems(
   editor: NexaNoteEditor,
 ): DefaultReactSuggestionItem[] {
-  return getDefaultReactSlashMenuItems(editor)
+  const defaultItems = getDefaultReactSlashMenuItems(editor)
     .filter((item) => item.title in GROUP_BY_TITLE)
     .map((item) => ({
       ...item,
@@ -94,6 +134,7 @@ export function getNexaNoteSlashMenuItems(
           }
         : {}),
     }));
+  return [...defaultItems, ...buildFileCommandItems(editor)];
 }
 
 export { filterSuggestionItems };

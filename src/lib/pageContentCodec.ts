@@ -123,7 +123,19 @@ function sanitizeInlineContent(content: unknown): unknown {
  * custom image block already renders an empty `url`) rather than being
  * dropped from the document entirely.
  */
-function sanitizeImageBlockProps(props: unknown): unknown {
+/**
+ * Shared by `image`/`pdf`/`genericFile` blocks: `url` must always be
+ * either empty or a valid `nexanote://attachment/<uuid>` reference — never
+ * an http(s)/data/blob/file/javascript URL. Applied at save time (mirrors
+ * link-scheme sanitization above) as defense in depth: every one of these
+ * blocks only ever gets a URL from `importAttachmentFile`'s return value
+ * (see `src/lib/attachments/attachmentService.ts`), so a rejected value
+ * here would mean tampered/corrupted state, not normal use. A rejected URL
+ * is reset to the empty/"idle" state (matching how each block already
+ * renders an empty `url`) rather than dropping the block from the
+ * document entirely.
+ */
+function sanitizeAttachmentBlockProps(props: unknown): unknown {
   if (!props || typeof props !== "object") return props;
   const p = props as { url?: unknown };
   if (typeof p.url === "string" && p.url.length > 0 && !isAttachmentUri(p.url)) {
@@ -132,13 +144,29 @@ function sanitizeImageBlockProps(props: unknown): unknown {
   return props;
 }
 
+const ATTACHMENT_BLOCK_TYPES = new Set(["image", "pdf", "genericFile"]);
+
+/** A `pdf` block's `displayMode` must be `"card"` or `"embedded"` — any other stored value (corrupted content, a future rollback) falls back to `"card"`, the safer/lighter-weight default, rather than being trusted as-is. */
+function sanitizePdfBlockProps(props: unknown): unknown {
+  const sanitized = sanitizeAttachmentBlockProps(props) as { displayMode?: unknown; initialFitMode?: unknown } | null;
+  if (!sanitized || typeof sanitized !== "object") return sanitized;
+  const displayMode = sanitized.displayMode === "embedded" ? "embedded" : "card";
+  const initialFitMode = sanitized.initialFitMode === "page" ? "page" : "width";
+  return { ...sanitized, displayMode, initialFitMode };
+}
+
 function sanitizeBlocks(blocks: EditorBlock[]): EditorBlock[] {
   return blocks.map((block) => {
     const b = block as unknown as { type?: unknown; content?: unknown; children?: unknown; props?: unknown };
+    const type = typeof b.type === "string" ? b.type : undefined;
     return {
       ...block,
       ...(b.content !== undefined ? { content: sanitizeInlineContent(b.content) } : {}),
-      ...(b.type === "image" ? { props: sanitizeImageBlockProps(b.props) } : {}),
+      ...(type === "pdf"
+        ? { props: sanitizePdfBlockProps(b.props) }
+        : type && ATTACHMENT_BLOCK_TYPES.has(type)
+          ? { props: sanitizeAttachmentBlockProps(b.props) }
+          : {}),
       ...(Array.isArray(b.children)
         ? { children: sanitizeBlocks(b.children as EditorBlock[]) }
         : {}),
@@ -186,11 +214,18 @@ function extractInlineText(content: unknown): string {
  * own text, also newline-separated. No BlockNote metadata (ids, types,
  * props, styles) or JSON is ever included in the output.
  *
- * Image blocks (`content: "none"` — no inline text at all) contribute
- * their `caption`, when present, and nothing else: never the attachment
- * UUID, relative path, hash, or resolved asset URL. An uncaptioned image
- * contributes no plain text — see docs/EDITOR_ARCHITECTURE.md "Plain-Text
- * Extraction (Images)".
+ * Image/PDF/generic-file blocks (`content: "none"` — no inline text at
+ * all) contribute a deterministic line built from their original filename
+ * and `caption` (when present) — never the attachment UUID, relative
+ * path, hash, or resolved asset URL, and never a PDF's extracted document
+ * text (see docs/PDF_ARCHITECTURE.md "Plain-Text Extraction"). An image
+ * contributes only its caption (unchanged from Phase 2C1, see
+ * docs/EDITOR_ARCHITECTURE.md "Plain-Text Extraction (Images)"); a PDF or
+ * generic file contributes `"[PDF: <name> — <caption>]"` /
+ * `"[File: <name> — <caption>]"` (the caption segment omitted entirely
+ * when there is no caption), so a page's plain-text form still gives some
+ * signal about which files it references without leaking anything
+ * filesystem-related.
  */
 export function extractPlainText(blocks: EditorBlock[]): string {
   const lines: string[] = [];
@@ -200,11 +235,19 @@ export function extractPlainText(blocks: EditorBlock[]): string {
       type?: unknown;
       content?: unknown;
       children?: unknown;
-      props?: { caption?: unknown };
+      props?: { caption?: unknown; name?: unknown };
     };
     if (b.type === "image") {
       if (typeof b.props?.caption === "string" && b.props.caption.length > 0) {
         lines.push(b.props.caption);
+      }
+    } else if (b.type === "pdf" || b.type === "genericFile") {
+      const name = typeof b.props?.name === "string" && b.props.name.length > 0 ? b.props.name : null;
+      const caption = typeof b.props?.caption === "string" && b.props.caption.length > 0 ? b.props.caption : null;
+      if (name || caption) {
+        const label = b.type === "pdf" ? "PDF" : "File";
+        const body = [name, caption].filter((part): part is string => part !== null).join(" — ");
+        lines.push(`[${label}: ${body}]`);
       }
     } else {
       const text = extractInlineText(b.content);

@@ -1,0 +1,2 @@
+Line one of a small text fixture.
+Second line.

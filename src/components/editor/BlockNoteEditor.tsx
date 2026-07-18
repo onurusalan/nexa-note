@@ -20,16 +20,8 @@ import { useAttachmentRepository } from "../../app/RepositoryContext";
 import { importAttachmentFile } from "../../lib/attachments/attachmentService";
 import { logDevError, toUserMessage } from "../../lib/errorMessages";
 import { useFeedbackStore } from "../../state/feedbackStore";
+import type { AttachmentKind } from "../../domain/attachment";
 import type { EditorBlock } from "../../domain/pageContent";
-
-/** Only the first image in a multi-file drop is imported — see docs/EDITOR_ARCHITECTURE.md "Drag and Drop" for the policy and rationale. */
-function firstImageFile(files: FileList | null): File | null {
-  if (!files) return null;
-  for (const file of Array.from(files)) {
-    if (file.type.startsWith("image/")) return file;
-  }
-  return null;
-}
 
 function firstImageFileFromClipboard(items: DataTransferItemList | null): File | null {
   if (!items) return null;
@@ -39,6 +31,13 @@ function firstImageFileFromClipboard(items: DataTransferItemList | null): File |
     }
   }
   return null;
+}
+
+/** Maps an imported attachment's real `kind` (decided by Rust content sniffing — never the file's extension or claimed MIME) to the block type that should be inserted for it. */
+function blockTypeForKind(kind: AttachmentKind): "image" | "pdf" | "genericFile" {
+  if (kind === "image") return "image";
+  if (kind === "pdf") return "pdf";
+  return "genericFile";
 }
 
 export interface BlockNoteEditorProps {
@@ -99,30 +98,53 @@ export function BlockNoteEditor({ pageId, initialBlocks, onEditorReady }: BlockN
   const attachmentRepository = useAttachmentRepository();
 
   /**
-   * Imports a dropped/pasted image via the same unified pipeline the
-   * custom image block's own file input uses, then inserts a new image
-   * block near the current cursor. Both `onDrop` and `onPaste` below
-   * `preventDefault()` as soon as an image file is identified — for drop,
-   * this is what stops WKWebView from navigating to the local file
-   * (dropping an image onto a plain web view normally opens it); for
-   * paste, it's what stops the browser's default paste from also running.
+   * Imports one dropped/pasted/pasted-clipboard file via the same unified
+   * pipeline every block's own file input uses, then inserts a block of
+   * the *actual* resulting kind (image/PDF/generic file — decided by Rust
+   * content sniffing, not the file's extension) after `afterBlock`. A
+   * block is only ever inserted after a successful import — a failed
+   * import never leaves a broken empty block — and returns the inserted
+   * block (so a multi-file drop can insert each file after the previous
+   * one, preserving drop order) or `null` on failure (already reported to
+   * the feedback store).
    */
-  const importDroppedOrPastedImage = useCallback(
-    async (file: File) => {
+  const importAndInsertFile = useCallback(
+    async (file: File, afterBlock: { id: string }) => {
       try {
-        const { uri } = await importAttachmentFile(file, pageId, attachmentRepository);
-        const cursorBlock = editor.getTextCursorPosition().block;
-        editor.insertBlocks(
-          [{ type: "image", props: { url: uri, name: file.name } } as never],
-          cursorBlock,
+        const { uri, attachment } = await importAttachmentFile(file, pageId, attachmentRepository);
+        const type = blockTypeForKind(attachment.kind);
+        const [inserted] = editor.insertBlocks(
+          [{ type, props: { url: uri, name: file.name } }] as never,
+          afterBlock,
           "after",
         );
+        return inserted;
       } catch (error) {
-        logDevError("BlockNoteEditor.importImage", error);
+        logDevError("BlockNoteEditor.importFile", error);
         useFeedbackStore.getState().pushFeedback("error", toUserMessage(error));
+        return null;
       }
     },
     [attachmentRepository, editor, pageId],
+  );
+
+  /**
+   * Imports every file in a drop, in order, inserting each one's block
+   * immediately after the previous one so the resulting block order
+   * matches drop order. Sequential (not `Promise.all`) so ordering is
+   * deterministic and each insertion has a real preceding block to anchor
+   * to. A failed file is reported and skipped — it never blocks or
+   * corrupts the files around it.
+   */
+  const importAndInsertFiles = useCallback(
+    async (files: File[]) => {
+      let anchor: { id: string } = editor.getTextCursorPosition().block;
+      for (const file of files) {
+        const inserted = await importAndInsertFile(file, anchor);
+        if (inserted) anchor = { id: inserted.id };
+      }
+    },
+    [editor, importAndInsertFile],
   );
 
   return (
@@ -141,16 +163,19 @@ export function BlockNoteEditor({ pageId, initialBlocks, onEditorReady }: BlockN
             filePanel={false}
             onChange={() => notifyChangeRef.current([...editor.document])}
             onDrop={(event) => {
-              const file = firstImageFile(event.dataTransfer?.files ?? null);
-              if (!file) return; // let BlockNote's own block-reorder drag handling proceed
+              const files = Array.from(event.dataTransfer?.files ?? []);
+              if (files.length === 0) return; // let BlockNote's own block-reorder drag handling proceed
+              // Stops WKWebView from navigating to the dropped file (the
+              // WebView's default behavior for a file drop) — must happen
+              // synchronously, before the async import below.
               event.preventDefault();
-              void importDroppedOrPastedImage(file);
+              void importAndInsertFiles(files);
             }}
             onPaste={(event) => {
               const file = firstImageFileFromClipboard(event.clipboardData?.items ?? null);
-              if (!file) return; // let normal text/HTML paste proceed
+              if (!file) return; // let normal text/HTML paste proceed; PDF/generic-file clipboard paste is not supported — see docs/PDF_ARCHITECTURE.md "Clipboard Behavior"
               event.preventDefault();
-              void importDroppedOrPastedImage(file);
+              void importAndInsertFiles([file]);
             }}
             data-testid="blocknote-editor"
           >

@@ -6,6 +6,8 @@ import {
   type BlockNoteEditor,
 } from "@blocknote/core";
 import { imageBlockSpec } from "./blocks/imageBlock";
+import { pdfBlockSpec } from "./blocks/pdfBlock";
+import { genericFileBlockSpec } from "./blocks/genericFileBlock";
 
 /**
  * A curated, local, plain-text list of common languages for the code
@@ -77,6 +79,8 @@ export const nexaNoteBlockSchema = BlockNoteSchema.create({
     }),
     divider: defaultBlockSpecs.divider,
     image: imageBlockSpec(),
+    pdf: pdfBlockSpec(),
+    genericFile: genericFileBlockSpec(),
   },
 });
 

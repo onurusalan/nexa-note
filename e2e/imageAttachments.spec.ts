@@ -151,13 +151,17 @@ test("pasting a clipboard image imports it exactly once", async ({ page }) => {
   await expect(page.locator(".nn-image-figure img")).toHaveCount(1);
 });
 
-test("an unsupported file type via drag-and-drop does not insert a broken block", async ({
+test("an unrecognized file type via drag-and-drop does not insert a broken block", async ({
   page,
 }) => {
+  // `.txt` is a legitimately supported generic file type as of Phase B
+  // (see e2e/fileAttachments.spec.ts) — this now uses an extension/content
+  // combination that is genuinely unsupported by any attachment kind, to
+  // keep testing real rejection behavior rather than an outdated premise.
   await page.evaluate(() => {
     const editor = document.querySelector("[contenteditable=true]")!;
-    const file = new File([new TextEncoder().encode("not an image")], "notes.txt", {
-      type: "text/plain",
+    const file = new File([new TextEncoder().encode("mystery bytes")], "notes.xyz", {
+      type: "application/octet-stream",
     });
     const dt = new DataTransfer();
     dt.items.add(file);
@@ -167,4 +171,6 @@ test("an unsupported file type via drag-and-drop does not insert a broken block"
 
   await page.waitForTimeout(300);
   await expect(page.locator(".nn-image-figure img")).toHaveCount(0);
+  await expect(page.locator(".nn-file-card")).toHaveCount(0);
+  await expect(page.locator(".nn-pdf-card")).toHaveCount(0);
 });

@@ -217,23 +217,29 @@ raw SQL/plugin detail.
 heading (levels 1–3, per BlockNote defaults), bullet list item, numbered
 list item, check list item, toggle list item (added Phase 2B — see
 below), quote, code block (with a curated language list, added Phase
-2B — see "Code Block Language Policy"), divider, and — added Phase
-2C1 — a custom local `image` block (see
-docs/ATTACHMENT_ARCHITECTURE.md, not duplicated here). Inline formatting
+2B — see "Code Block Language Policy"), divider, a custom local `image`
+block (added Phase 2C1 — see docs/ATTACHMENT_ARCHITECTURE.md), and —
+added Phase B — two more custom local blocks: `pdf` and `genericFile`
+(see docs/PDF_ARCHITECTURE.md, not duplicated here). Inline formatting
 (bold/italic/underline/strike/inline code/link) and BlockNote's built-in
 text alignment are unaffected — those are style/props-level features of
 the included blocks, not separate block types.
 
-**Explicitly excluded from the schema**: `video`, `audio`, `file`
-(upload infrastructure — images are the only Phase 2C1 attachment type),
-`table` (deferred — see "Deferred Blocks" below). Restricting the
-*schema* — rather than post-filtering the slash menu or formatting
-toolbar — is what keeps every BlockNote-provided menu automatically free
-of unsupported blocks: the default slash menu, the toolbar's
+**Explicitly excluded from the schema**: `video`, `audio` (no attachment
+kind exists for either), BlockNote's own stock `file` block type (a
+custom `genericFile` type is used instead — see
+docs/PDF_ARCHITECTURE.md "PDF Block Architecture" for why), `table`
+(deferred — see "Deferred Blocks" below). Restricting the *schema* —
+rather than post-filtering the slash menu or formatting toolbar — is
+what keeps every BlockNote-provided menu automatically free of
+unsupported blocks: the default slash menu, the toolbar's
 block-type-select, and drag-handle block-type conversion all enumerate
 `editor.schema.blockSchema`, so an excluded block type cannot appear as a
 broken/no-op menu item anywhere — there is no filtering logic to keep in
-sync with the schema separately.
+sync with the schema separately. (`pdf`/`genericFile` do need one small
+piece of menu logic BlockNote's own dictionary doesn't provide — see
+docs/PDF_ARCHITECTURE.md "Slash Menu" for why, unlike Image, they're not
+auto-generated.)
 
 Check list items are Phase 2A **content only** — a checked/unchecked
 state stored in `props.checked` inside `content_json` like any other

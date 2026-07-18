@@ -174,35 +174,101 @@ phases build on earlier phases' schema and architecture.
   rubber-stamp mock — see [TESTING_STRATEGY.md](TESTING_STRATEGY.md)).
 - **Full detail**: [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md).
 
+## Phase A — Transactional Persistence Hardening — **complete**
+
+- **Goal**: close a structural (not merely observed-and-patched) gap in
+  `@tauri-apps/plugin-sql`'s pooled-connection model for multi-statement
+  atomic writes.
+- **Included**: a dedicated Rust `rusqlite` connection
+  (`src-tauri/src/db.rs`) for the two page mutations that write more
+  than one row atomically (`createPage`, `restorePage`), holding a
+  `Mutex<Connection>` for the entire transaction inside one Tauri command
+  invocation — no IPC round-trip between `BEGIN`/`COMMIT`; a real
+  8-thread concurrency test proving the guarantee; `AtomicPageOperations`,
+  a narrow TS interface with a production (Tauri) and fallback (driver-
+  based, default for every existing test) implementation.
+- **Explicitly excluded**: every other repository write (single-statement,
+  already atomic on whichever connection it lands on) — not touched, not
+  moved.
+- **Main files/modules**: `src-tauri/src/db.rs`,
+  `src/db/atomicPageOperations.ts`, `src/repositories/pageRepository.ts`.
+- **Database changes**: none (no new migration — pure execution-path
+  hardening, same schema).
+- **Tests**: 26 Rust tests (`db.rs`), 16 new Vitest tests.
+- **Full detail**: [PERSISTENCE_ARCHITECTURE.md](PERSISTENCE_ARCHITECTURE.md).
+
+## Phase B — Local Files and PDF Viewer — **complete**
+
+- **Goal**: secure generic local file attachments (PDF, plain text/
+  markdown/CSV/JSON, ZIP/DOCX/XLSX/PPTX) and a fully offline embedded PDF
+  viewer, generalizing rather than replacing the Phase 2C1 image
+  foundation.
+- **Included**: migration `0004_generalize_attachments` (adds `kind`/
+  `page_count`, makes `width`/`height` nullable, preserves every existing
+  image row exactly); Rust-side PDF signature validation and generic-file
+  content/ZIP-entry validation with dangerous-binary rejection; a
+  lazily-loaded, locally-worker-bundled PDF.js integration (page
+  navigation, zoom, fit width/page, rotation, lazy thumbnail sidebar,
+  local text search, real password-prompt handling, card/embedded display
+  modes); a generic file card block (open/reveal/replace/remove, no
+  content preview claimed); a generalized, UUID-only
+  `reveal_attachment_in_finder` plus a new `open_attachment_external`
+  command; ordered multi-file drag-and-drop across all three attachment
+  kinds.
+- **Explicitly excluded from Phase B**: audio, video, remote media/URLs,
+  web embeds, camera capture, OCR, PDF annotation/form-filling/signing/
+  editing/page-deletion/rearrangement/merging/compression, cloud sync,
+  AI, global workspace search, page version history, backup/restore,
+  mentions/backlinks, database tables, authentication, collaboration,
+  attachment encryption.
+- **Known limitations**: no real encrypted-PDF fixture (password
+  UI/logic implemented but not end-to-end tested against a genuine
+  encrypted document); no visual on-canvas search-match highlighting
+  (page/snippet-level navigation only); no PDF/generic-file clipboard
+  paste (image paste only); `page_count` reserved but never populated;
+  no `ResizeObserver`-driven refit. See
+  [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "Known Limitations" for the
+  full list and rationale for each.
+- **Main files/modules**: `src-tauri/src/attachments.rs` (generalized),
+  `src/db/migrations/0004_generalize_attachments.ts`,
+  `src/lib/pdf/**`, `src/lib/blocks/pdfBlock.tsx`,
+  `src/lib/blocks/genericFileBlock.tsx`, `e2e/fileAttachments.spec.ts`.
+- **Database changes**: `attachments` table generalized (migration 0004)
+  — see [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md). Verified against the
+  real, pre-existing user database (14 pages, 1 real image attachment)
+  via an actual `tauri build` launch — every existing column preserved
+  exactly.
+- **Tests**: 49 Rust tests total (23 new), 12 new migration tests, 39 new
+  Vitest tests, 26 new Playwright/WebKit tests (real `pdfjs-dist`
+  execution against real generated-and-verified PDF fixtures).
+- **Full detail**: [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md).
+
 ## Phase 2C2 — Editor Extensions (Not Started)
 
-- **Goal**: everything deferred from Phase 2B and 2C1 above — a callout
+- **Goal**: everything still deferred from Phase 2B/2C1 above — a callout
   block (redone correctly this time), a math/equation block, a simple
-  table block, `page_versions` history snapshots, and non-image
-  attachment types (PDF, generic files).
+  table block, and `page_versions` history snapshots. **Non-image
+  attachment types (PDF, generic files) are no longer part of this
+  phase's scope — see Phase B above, complete.**
 - **Excluded from 2C2 too**: databases-as-blocks (Phase 5+), BlockNote XL
   packages (licensing — see [DEPENDENCIES.md](DEPENDENCIES.md)).
 - **Risks**: BlockNote schema evolution requiring `schema_version` bumps
   and migration/conversion logic for already-stored documents; a math
   block would need a new rendering dependency requiring its own license
-  review; PDF support would need its own dependency (e.g. PDF.js) and
-  security review for untrusted-content rendering.
+  review.
 
-## Phase 3 — Attachments and PDF Support
+## Phase 3 — Attachments and PDF Support — **superseded by Phase B, complete**
 
-- **Goal**: Import files into pages, view PDFs inline.
-- **Included**: file import (copy-in, hash, relative-path storage), MIME
-  validation, PDF.js viewer, thumbnail generation for images.
-- **Excluded**: cloud storage of attachments, OCR, editing PDFs.
-- **Main files/modules**: `src/repositories/attachmentRepository.ts`,
-  `src/services/fileImportService.ts`, `src/components/PdfViewer/`.
-- **Database changes**: `attachments` table goes live.
-- **Tests required**: file-system tests (path safety, hashing, dedupe),
-  repository tests.
-- **Completion criteria**: user can attach a file/PDF to a page and view it
-  after restart.
-- **Risks**: path traversal and MIME-spoofing — see
-  [SECURITY.md](SECURITY.md).
+This phase's original Step-1 sketch (file import, MIME validation, a
+PDF.js viewer) was implemented in full as Phase B above, with a more
+conservative generic-file allow-list and a more detailed viewer feature
+set than originally sketched here (thumbnails, search, password
+handling, fit modes, rotation). Thumbnail generation *for images*
+specifically (a separate concept from the PDF page-thumbnail sidebar
+Phase B added) remains not implemented — see
+[ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md). See
+[PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) for the actual implementation
+this phase's goal became.
 
 ## Phase 4 — Global Search
 

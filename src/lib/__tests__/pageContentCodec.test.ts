@@ -546,3 +546,147 @@ describe("pageContentCodec: image block serialization", () => {
     expect(parsed).toEqual(blocks);
   });
 });
+
+function pdfBlock(
+  overrides: { url?: string; caption?: string; displayMode?: string; initialFitMode?: string; name?: string } = {},
+  id = "pdf1",
+): EditorBlock {
+  return {
+    id,
+    type: "pdf",
+    props: {
+      url: overrides.url ?? VALID_ATTACHMENT_URI,
+      name: overrides.name ?? "report.pdf",
+      caption: overrides.caption ?? "",
+      displayMode: overrides.displayMode ?? "card",
+      initialFitMode: overrides.initialFitMode ?? "width",
+    },
+    content: undefined,
+    children: [],
+  } as unknown as EditorBlock;
+}
+
+function genericFileBlock(
+  overrides: { url?: string; caption?: string; name?: string } = {},
+  id = "file1",
+): EditorBlock {
+  return {
+    id,
+    type: "genericFile",
+    props: {
+      url: overrides.url ?? VALID_ATTACHMENT_URI,
+      name: overrides.name ?? "notes.txt",
+      caption: overrides.caption ?? "",
+    },
+    content: undefined,
+    children: [],
+  } as unknown as EditorBlock;
+}
+
+describe("pageContentCodec: pdf block serialization", () => {
+  it("serializes and round-trips a pdf block", () => {
+    const json = serializeBlocks([pdfBlock()]);
+    expect(JSON.parse(json)[0].props.url).toBe(VALID_ATTACHMENT_URI);
+  });
+
+  it("preserves caption and displayMode through a round trip", () => {
+    const json = serializeBlocks([pdfBlock({ caption: "Q3 report", displayMode: "embedded" })]);
+    const props = JSON.parse(json)[0].props;
+    expect(props.caption).toBe("Q3 report");
+    expect(props.displayMode).toBe("embedded");
+  });
+
+  it("never serializes a resolved runtime asset URL", () => {
+    const json = serializeBlocks([pdfBlock()]);
+    expect(json).not.toContain("asset:");
+    expect(json).not.toContain("asset.localhost");
+  });
+
+  it("rejects a remote https PDF URL, resetting it to empty", () => {
+    const json = serializeBlocks([pdfBlock({ url: "https://example.com/doc.pdf" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("rejects a blob URL", () => {
+    const json = serializeBlocks([pdfBlock({ url: "blob:http://localhost/abc-123" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("rejects a malformed nexanote:// URI", () => {
+    const json = serializeBlocks([pdfBlock({ url: "nexanote://attachment/not-a-uuid" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("falls back an invalid stored displayMode to 'card'", () => {
+    const blocks = [pdfBlock()];
+    (blocks[0] as unknown as { props: { displayMode: string } }).props.displayMode = "not-a-real-mode";
+    const json = serializeBlocks(blocks);
+    expect(JSON.parse(json)[0].props.displayMode).toBe("card");
+  });
+
+  it("falls back an invalid stored initialFitMode to 'width'", () => {
+    const blocks = [pdfBlock()];
+    (blocks[0] as unknown as { props: { initialFitMode: string } }).props.initialFitMode = "zoomed";
+    const json = serializeBlocks(blocks);
+    expect(JSON.parse(json)[0].props.initialFitMode).toBe("width");
+  });
+
+  it("does not persist a current page, zoom, rotation, or search query (no such props exist on the schema)", () => {
+    const json = serializeBlocks([pdfBlock()]);
+    const props = JSON.parse(json)[0].props;
+    expect(props).not.toHaveProperty("currentPage");
+    expect(props).not.toHaveProperty("zoom");
+    expect(props).not.toHaveProperty("rotation");
+    expect(props).not.toHaveProperty("searchQuery");
+  });
+
+  it("includes '[PDF: name — caption]' in plain text", () => {
+    expect(extractPlainText([pdfBlock({ name: "report.pdf", caption: "Q3 numbers" })])).toBe(
+      "[PDF: report.pdf — Q3 numbers]",
+    );
+  });
+
+  it("includes only the name when there is no caption", () => {
+    expect(extractPlainText([pdfBlock({ name: "report.pdf", caption: "" })])).toBe("[PDF: report.pdf]");
+  });
+
+  it("never includes the attachment id, path, or asset URL in plain text", () => {
+    const result = extractPlainText([pdfBlock({ caption: "Annual report" })]);
+    expect(result).not.toContain(VALID_ATTACHMENT_UUID);
+    expect(result).not.toContain("attachments/pdf");
+    expect(result).not.toContain("asset:");
+  });
+});
+
+describe("pageContentCodec: generic file block serialization", () => {
+  it("serializes and round-trips a generic file block", () => {
+    const json = serializeBlocks([genericFileBlock()]);
+    expect(JSON.parse(json)[0].props.url).toBe(VALID_ATTACHMENT_URI);
+  });
+
+  it("rejects a remote https file URL, resetting it to empty", () => {
+    const json = serializeBlocks([genericFileBlock({ url: "https://example.com/notes.txt" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("rejects a data URL", () => {
+    const json = serializeBlocks([genericFileBlock({ url: "data:text/plain;base64,aGVsbG8=" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("includes '[File: name — caption]' in plain text", () => {
+    expect(extractPlainText([genericFileBlock({ name: "notes.txt", caption: "Meeting notes" })])).toBe(
+      "[File: notes.txt — Meeting notes]",
+    );
+  });
+
+  it("contributes no plain text when there is no name or caption", () => {
+    expect(extractPlainText([genericFileBlock({ name: "", caption: "" })])).toBe("");
+  });
+
+  it("existing text-only documents remain valid after adding file support", () => {
+    const blocks = [paragraph("just text, no files")];
+    const parsed = parseStoredContent("page-1", serializeBlocks(blocks), PAGE_CONTENT_SCHEMA_VERSION);
+    expect(parsed).toEqual(blocks);
+  });
+});

@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { logDevError, toUserMessage } from "../errorMessages";
-import { AppError, DatabaseError, PageNotFoundError } from "../../domain/errors";
+import {
+  AppError,
+  DatabaseError,
+  FileTooLargeError,
+  InvalidPdfError,
+  PageNotFoundError,
+  PdfIncorrectPasswordError,
+  PdfPasswordRequiredError,
+  PdfTooLargeError,
+  UnsupportedFileTypeError,
+} from "../../domain/errors";
 
 describe("toUserMessage", () => {
   it("never includes the underlying cause text for a wrapped DatabaseError", () => {
@@ -15,6 +25,34 @@ describe("toUserMessage", () => {
     expect(toUserMessage(new Error("SQLITE_CANTOPEN at /Users/x/secret"))).toBe(
       "Something went wrong. Please try again.",
     );
+  });
+
+  it("maps InvalidPdfError to a safe PDF-specific message", () => {
+    expect(toUserMessage(new InvalidPdfError("bad signature"))).toBe(
+      "This PDF could not be opened.",
+    );
+  });
+
+  it("maps PdfTooLargeError to a safe size message without exposing raw byte counts as internals", () => {
+    expect(toUserMessage(new PdfTooLargeError(999, 100))).toBe("This PDF is too large.");
+  });
+
+  it("maps PdfPasswordRequiredError to the password-protected message", () => {
+    expect(toUserMessage(new PdfPasswordRequiredError())).toBe("This PDF is password protected.");
+  });
+
+  it("maps PdfIncorrectPasswordError to a safe retry message", () => {
+    expect(toUserMessage(new PdfIncorrectPasswordError())).toBe("Incorrect password.");
+  });
+
+  it("maps UnsupportedFileTypeError to a safe message", () => {
+    expect(toUserMessage(new UnsupportedFileTypeError("not on the allow-list"))).toBe(
+      "This file type is not supported.",
+    );
+  });
+
+  it("maps FileTooLargeError to a safe message", () => {
+    expect(toUserMessage(new FileTooLargeError(999, 100))).toBe("This file is too large.");
   });
 });
 

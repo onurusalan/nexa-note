@@ -14,6 +14,21 @@ Rust transactional connection only covers `createPage`/`restorePage`,
 the two operations that write more than one row atomically. A lone
 statement is already atomic on whichever connection it lands on.
 
+**Phase B note**: the design described in this document — stable
+`nexanote://attachment/<uuid>` references, hash-sharded storage,
+staging-then-finalize writes, SHA-256 dedup, Rust-side filesystem
+authority — was generalized, not replaced, to also cover PDFs and
+generic files. The `attachments` table gained a `kind` column
+(migration `0004_generalize_attachments`) and nullable `width`/`height`/
+`page_count`; `import_attachment_from_bytes` now sniffs and validates
+all three kinds; `reveal_attachment_in_finder` now takes a stable
+attachment UUID instead of a relative path, and a new
+`open_attachment_external` command was added using the identical
+resolution model. See [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) for
+everything Phase B added; this document's image-specific content (size/
+dimension limits, the image MIME allow-list, the image block itself)
+remains accurate and unchanged.
+
 ## Official APIs Verified Before Implementation
 
 - **BlockNote 0.51.4** (`@blocknote/core`/`react`/`shadcn`, unchanged
@@ -519,8 +534,11 @@ did not happen.
 
 ## Explicitly Deferred to Phase 2C2
 
-PDF import/viewing/text-extraction, generic file blocks, Word/Excel
-documents, audio, video, remote image/URL insertion, remote embeds, image
-editing/cropping/filters, HEIC/SVG/TIFF/BMP/ICO support, attachment
+**Superseded by Phase B**: PDF import/viewing/text-extraction and generic
+file blocks (txt/md/csv/json/zip/docx/xlsx/pptx) are no longer deferred —
+see [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md).
+
+Still deferred: audio, video, remote image/URL insertion, remote embeds,
+image editing/cropping/filters, HEIC/SVG/TIFF/BMP/ICO support, attachment
 encryption/compression, thumbnail generation, automatic orphan cleanup,
 page version history.

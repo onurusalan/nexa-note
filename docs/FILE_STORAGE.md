@@ -23,15 +23,24 @@ Tauri itself may create (e.g. WebView cache), which are not user data.
 The database path is resolved at runtime through the app data directory
 API — never hardcoded as an absolute string in source.
 
-## Attachment Directory Structure — **implemented Phase 2C1 (images only)**
+## Attachment Directory Structure — **implemented Phase 2C1 (images), generalized Phase B (PDF/generic files)**
 
 ```
 attachments/
-└── images/
-    ├── staging/                  # random-named in-progress writes
-    └── <hash[0:2]>/<hash[2:4]>/
-        └── <sha256>.<png|jpg|gif|webp>
+├── images/
+│   └── <hash[0:2]>/<hash[2:4]>/<sha256>.<png|jpg|gif|webp>
+├── pdf/
+│   └── <hash[0:2]>/<hash[2:4]>/<sha256>.pdf
+├── files/
+│   └── <hash[0:2]>/<hash[2:4]>/<sha256>.<txt|md|csv|json|zip|docx|xlsx|pptx>
+└── staging/                      # random-named in-progress writes, shared by all three kinds
 ```
+
+See [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "Storage Structure" for
+the Phase B additions (`pdf/`, `files/`) — the staging-then-finalize
+write pattern, hash-sharding, and dedup logic described below are shared
+by all three kinds via one Rust helper (`finalize_into`), not duplicated
+per kind.
 
 - **Superseded from the original Step 1 sketch above** (UUID-prefix
   sharding, no dedup): Phase 2C1 explicitly requires SHA-256-based

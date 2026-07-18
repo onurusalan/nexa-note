@@ -70,11 +70,12 @@ async function createAttachmentImpl(
   const now = nowIso();
   await driver.execute(
     `INSERT INTO attachments
-       (id, page_id, original_name, relative_path, mime_type, size_bytes, sha256, width, height, created_at, updated_at, detached_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+       (id, page_id, kind, original_name, relative_path, mime_type, size_bytes, sha256, width, height, page_count, created_at, updated_at, detached_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
     [
       id,
       input.pageId,
+      input.kind,
       input.originalName,
       input.relativePath,
       input.mimeType,
@@ -82,6 +83,7 @@ async function createAttachmentImpl(
       input.sha256,
       input.width,
       input.height,
+      input.pageCount,
       now,
       now,
     ],

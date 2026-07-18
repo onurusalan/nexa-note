@@ -379,6 +379,13 @@ entirely in Rust (`src-tauri/src/attachments.rs`); see
 docs/ATTACHMENT_ARCHITECTURE.md for the full design (not duplicated
 here).
 
+**Phase B** generalized `AttachmentRepository`/`attachments.rs` (still
+one repository, one Rust module — not split per kind) to also cover PDF
+and generic-file attachments, and added a local, lazily-loaded PDF.js
+viewer (`src/lib/pdf/**`, `src/lib/blocks/pdfBlock.tsx`,
+`genericFileBlock.tsx`). Full design in
+docs/PDF_ARCHITECTURE.md (not duplicated here).
+
 **Phase 2B Tailwind note**: `src/App.css` gained two `@source` directives
 telling Tailwind v4 to also scan `@blocknote/shadcn`'s and
 `@blocknote/react`'s own source for utility classes — required because

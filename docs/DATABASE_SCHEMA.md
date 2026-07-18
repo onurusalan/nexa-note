@@ -7,9 +7,12 @@ document (Step 1). **As of Phase 1A, `pages`, `page_contents`, `favorites`,
 from the original proposal — see "Phase 1A Implementation Notes" below.
 **As of Phase 2C1, `attachments` is also implemented** (migration `0003`,
 local images only — see below and
-[ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md)). `page_versions`,
-`application_settings`, and `search_index` remain design-only, not yet
-created by any migration.
+[ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md)), **generalized
+in Phase B** (migration `0004_generalize_attachments`, adding `kind`/
+`page_count` and nullable `width`/`height` to also support PDF and
+generic-file rows — see [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md)).
+`page_versions`, `application_settings`, and `search_index` remain
+design-only, not yet created by any migration.
 
 All tables use `TEXT` UUID primary keys (see [ARCHITECTURE.md](ARCHITECTURE.md)
 rule: application entities use UUIDs), `TEXT` ISO-8601 timestamps
@@ -209,35 +212,50 @@ versioning.
   **Not implemented in Phase 2A**: `savePageContent` (Phase 2A) writes
   only to `page_contents`; no `page_versions` row is created yet.
 
-### `attachments` — **implemented (migration 0003, Phase 2C1); local images only**
+### `attachments` — **implemented (migration 0003, Phase 2C1); generalized (migration 0004, Phase B) to images, PDFs, and generic files**
 
-**Purpose**: Metadata for local image files copied into the app-managed,
-hash-sharded attachments directory. Full design rationale, the
+**Purpose**: Metadata for local files (images, PDFs, and a conservative
+generic-file allow-list) copied into the app-managed, hash-sharded
+attachments directory. Full design rationale, the
 `nexanote://attachment/<uuid>` reference format stored in page content,
 and the import pipeline are in
-[ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md) — this section
-covers only the table shape.
+[ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md) and
+[PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) — this section covers only
+the table shape as of migration 0004.
 
 - **Primary key**: `id TEXT PRIMARY KEY` (UUID).
 - **Important columns**:
   - `page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE`
+  - `kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'generic_file'))` —
+    **added migration 0004**.
   - `original_name TEXT NOT NULL` — display-only metadata; never used to
     construct the on-disk filename.
   - `relative_path TEXT NOT NULL` — relative to the app data directory
-    (e.g. `attachments/images/ab/cd/<sha256>.png`), derived entirely from
-    the file's content hash. Validated as non-absolute and
-    traversal-free by the repository layer before insert (defense in
-    depth — the only real producer, `src-tauri/src/attachments.rs`,
-    already only emits well-formed values).
-  - `mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/jpeg', 'image/webp', 'image/gif'))`
+    (e.g. `attachments/images/ab/cd/<sha256>.png`,
+    `attachments/pdf/ab/cd/<sha256>.pdf`), derived entirely from the
+    file's content hash. Validated as non-absolute and traversal-free by
+    the repository layer before insert (defense in depth — the only real
+    producer, `src-tauri/src/attachments.rs`, already only emits
+    well-formed values).
+  - `mime_type TEXT NOT NULL CHECK (mime_type IN (...))` — **widened in
+    migration 0004** from the original 4 image types to also include
+    `application/pdf` and the Phase B generic-file allow-list (see
+    [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "Supported Generic File
+    Formats" for the exact list).
   - `size_bytes INTEGER NOT NULL CHECK (size_bytes > 0)`
   - `sha256 TEXT NOT NULL CHECK (length(sha256) = 64)` — content hash;
     identical bytes across different imports (even across different
-    pages) share the same `relative_path`, giving physical
+    pages, even across different kinds in principle, though that cannot
+    occur in practice) share the same `relative_path`, giving physical
     deduplication without a separate blob/reference table.
-  - `width INTEGER NOT NULL CHECK (width > 0)`,
-    `height INTEGER NOT NULL CHECK (height > 0)` — from a real decode,
-    not the file header alone.
+  - `width INTEGER NULL CHECK (width IS NULL OR width > 0)`,
+    `height INTEGER NULL CHECK (height IS NULL OR height > 0)` — **made
+    nullable in migration 0004** (from a real decode, not the file header
+    alone, when present); a combined `CHECK` (see migration 0004) enforces
+    both present for `kind = 'image'` and both absent otherwise.
+  - `page_count INTEGER NULL CHECK (page_count IS NULL OR page_count > 0)` —
+    **added migration 0004**, PDF-only metadata, currently always `NULL`
+    (see [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "Known Limitations").
   - `created_at TEXT NOT NULL`, `updated_at TEXT NOT NULL` — UTC ISO-8601,
     matching every other table.
   - `detached_at TEXT NULL` — reserved for a future garbage-collection
@@ -253,7 +271,8 @@ covers only the table shape.
   still be referenced by other attachment rows via dedup).
 - **Indexes**: `idx_attachments_page_id (page_id)`,
   `idx_attachments_sha256 (sha256)`,
-  `idx_attachments_relative_path (relative_path)`.
+  `idx_attachments_relative_path (relative_path)`,
+  `idx_attachments_kind (kind)` (**added migration 0004**).
 - **Delete behavior**: no code path deletes an `attachments` row or its
   physical file in Phase 2C1 — see
   [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md) "Orphan
@@ -378,13 +397,17 @@ runner is idempotent and safe to run on every app start.
   `src/db/migrationRunner.ts` itself (`CREATE TABLE IF NOT EXISTS`, run
   before checking which migrations are pending), **not** by migration
   `0001` — see "Phase 1A Implementation Notes" above for why.
-- **Applied migrations as of Phase 2C1**: `1_init`,
+- **Applied migrations as of Phase B**: `1_init`,
   `2_page_content_touch_trigger` (see `page_contents`'s trigger note
-  above), `3_attachments`. All three apply cleanly to a pre-existing
-  database with real pages — verified directly against the real user
-  database (which already had Phase 1/2A/2B content) via a real
+  above), `3_attachments`, `4_generalize_attachments`. All four apply
+  cleanly to a pre-existing database with real pages — verified directly
+  against the real user database (which already had Phase 1/2A/2B/2C1
+  content, including one real image attachment row) via a real
   `tauri build` launch; migration 0003 only adds a new table plus
-  indexes, no existing data is touched or migrated.
+  indexes (no existing data touched); migration 0004 rebuilds the
+  `attachments` table (the only migration so far that does) and was
+  verified to preserve the real existing image attachment row's every
+  column exactly, including its foreign key to its page.
 
 ### `search_index` (SQLite FTS5)
 

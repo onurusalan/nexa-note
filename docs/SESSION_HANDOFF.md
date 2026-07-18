@@ -9,11 +9,14 @@ other user content — only repository/process state.
 - **Branch:** `main` (no remote configured — local-only repository)
 - **Working tree:** clean immediately after each commit below
 - **Current phase:** Phase C complete and committed. Phase D in progress
-  — theme system (D.1) complete and committed as its own slice; D.2/D.3
-  (workspace preferences, editor block completeness pass) not yet started.
+  — theme system (D.1) and workspace preferences (D.2) complete and
+  committed as separate slices; D.3 (editor-block completeness audit)
+  and D.4 (page metadata/navigation/shortcuts) not yet started.
 - **Commits this session, in order:**
   1. "Add NexaNote version history and recovery" (Phase C)
-  2. "Add NexaNote theme system" (Phase D.1 — see below)
+  2. "Add NexaNote theme system" (Phase D.1)
+  3. "Add NexaNote workspace preferences" (Phase D.2 — see below;
+     committed at the end of this session)
 
 ## What happened this session
 
@@ -156,12 +159,101 @@ completeness audit (D.3), table/callout blocks (D.4/D.5), table of
 contents (D.6), page metadata display (D.7), navigation polish (D.8),
 keyboard shortcuts help dialog (D.9).
 
+## Phase D.2 — Workspace preferences (completed this session)
+
+Implemented and committed separately from D.1, following an explicit
+verification pass (`git status --short`/`git log`/two-snapshot
+concurrency check, baseline gates — all green — before any edits, per
+the standing autonomous-continuation brief's Phase 0 requirement):
+
+- `src/settings/workspacePreferences.ts` — versioned schema
+  (`schemaVersion: 1`), single `localStorage` key
+  (`nexanote.workspace-preferences.v1`), field-by-field
+  `normalizeWorkspacePreferences` (a corrupt/wrong-typed/unknown field
+  falls back to its own default, never rejects the whole record),
+  `PAGE_WIDTH_MAX_WIDTH_PX` presets.
+- `src/settings/workspacePreferencesStore.ts` — Zustand store, one
+  `persistAndSet` helper so every setter writes through to
+  `localStorage` and (for motion) applies the DOM effect in one place.
+- `src/settings/motion.ts` — applies `data-motion="reduce"` on `<html>`
+  only for the explicit "Reduce" preference; "System"/"Full" leave it
+  absent (see design rationale below).
+- **Font size** (`small`/`default`/`large`): `data-font-size` attribute
+  on `BlockNoteEditor`'s root, scoped CSS in `src/App.css` — editor body
+  text only, not icons/PDF/native dialogs/code-block ratio beyond 0.9em.
+- **Page width**: promoted from the Phase 2B per-page, session-only,
+  2-state `PageWidthToggle` (`src/state/uiStore.ts` `pageWidthModes`,
+  now removed) to a **global, persisted, 4-preset** preference (narrow
+  680px / normal 840px / wide 1080px / full), applied as an inline
+  `maxWidth` style. `docs/EDITOR_ARCHITECTURE.md` "Page Width Mode"
+  updated with the old design kept in a collapsed `<details>` for
+  history.
+- **Sidebar collapsed**: promoted from ephemeral `uiStore.sidebarCollapsed`
+  to persisted `workspacePreferencesStore` — `uiStore.ts` now holds only
+  genuinely session-only state (right-panel collapsed, expanded tree
+  nodes).
+- **Breadcrumbs**: `showBreadcrumbs: false` switches the `<nav>`'s class
+  to Tailwind's `sr-only` (not removed from the DOM) — screen-reader
+  page context and "no empty vertical gap" both preserved. Note for
+  future test-writers: `sr-only` elements still count as "visible" under
+  Playwright's non-empty-bounding-box definition — assert the actual CSS
+  (`width: 1px`, `overflow: hidden`), not `toBeVisible()`.
+- **Spellcheck**: no BlockNote/ProseMirror prop exists for this — applied
+  imperatively as the native `spellcheck` DOM attribute on the actual
+  `[contenteditable="true"]` node (`BlockNoteEditor.tsx` `useEffect`) and
+  on the page-title rename input. Known, documented limitation: applies
+  uniformly including code blocks (excluding them specifically would
+  need a `MutationObserver` re-applied per newly-inserted code block —
+  judged disproportionate to this slice, deferred rather than
+  half-implemented).
+- **Motion**: `"reduce"` mirrors the existing
+  `@media (prefers-reduced-motion: reduce)` rules as
+  `[data-motion="reduce"]` selectors (suggestion menu, sidebar
+  transition — `nn-sidebar` class added to the sidebar `<nav>` for this
+  targeting). `"system"` relies purely on the `@media` query (no second
+  `matchMedia` listener). `"full"` is a **deliberate no-op** beyond
+  leaving the attribute absent — it never fights an OS-level
+  reduced-motion request; documented as an accessibility-respecting
+  choice, not an oversight.
+- Settings UI extended with Appearance/Navigation/Editor/Accessibility
+  sections and a "Reset workspace preferences" action gated by the
+  existing `ConfirmationDialog`, whose copy explicitly states pages/
+  attachments/versions/backups are unaffected.
+- Tests added: `src/settings/__tests__/workspacePreferences.test.ts` (8),
+  `src/settings/__tests__/workspacePreferencesStore.test.ts` (7),
+  `src/components/editor/__tests__/workspacePreferencesWiring.test.tsx`
+  (4 — including "changing preferences never changes the page's save
+  status or `updatedAt`"), `src/views/__tests__/SettingsView.test.tsx`
+  extended from 3 to 12 tests, `e2e/workspacePreferences.spec.ts` (6 new
+  Playwright specs: reload persistence, theme+font-size coexistence,
+  breadcrumb hide, reset+confirmation, keyboard reachability, no
+  network), plus one existing Playwright test
+  (`e2e/blockInteractions.spec.ts` "page-width toggle...") updated for
+  the new 4-preset control and inline-style-based width (was asserting a
+  since-removed Tailwind class).
+- **Manually verified in a real browser** (WebKit via Playwright against
+  `e2e/fixtures/harness.html`): Large font size + Narrow page width
+  visibly changed the editor in a screenshot-verified pass (the page-
+  width toggle button's active/pressed state and larger editor text were
+  both visible). Throwaway spec deleted afterward.
+- Gates run and green after this slice: typecheck, lint, Vitest (531,
+  up from 504 — 27 new D.2 tests), Playwright (71, up from 65 — 6 new
+  + 1 updated), `npm run build`. Rust gates unaffected (no Rust changes
+  this slice) but were confirmed green at session start as part of the
+  Phase 0 baseline.
+
+Deliberately **not** done in this slice, documented in
+`docs/WORKSPACE_PREFERENCES.md` "Known limitations": sidebar/right-panel
+drag-resize width (needs its own slice — pointer capture, keyboard
+resize, clamping), `showTableOfContents`/`showPageMetadata` toggles
+(their features don't exist yet — D.3/D.4).
+
 ## Next immediate action
 
-Continue Phase D: workspace preferences (font size / page width /
-sidebar width persisted to `localStorage`, following the same pattern
-as the theme store) and the editor-block completeness pass (D.3),
-before moving to table/callout blocks. No blockers.
+Continue Phase D: D.3 (editor-block completeness audit —
+`docs/EDITOR_FEATURE_AUDIT.md`, table/callout blocks, table of contents)
+before D.4 (page metadata, navigation polish, keyboard shortcuts
+registry). No blockers.
 
 ## Safe resume command
 

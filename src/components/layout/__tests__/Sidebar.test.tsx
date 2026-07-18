@@ -5,13 +5,15 @@ import { Sidebar } from "../Sidebar";
 import { renderWithProviders } from "../../../testing/renderWithProviders";
 import { createTestRepository, type TestRepository } from "../../../testing/createTestRepository";
 import { useUiStore } from "../../../state/uiStore";
+import { useWorkspacePreferencesStore } from "../../../settings/workspacePreferencesStore";
 
 describe("Sidebar", () => {
   let testRepo: TestRepository;
 
   beforeEach(async () => {
     testRepo = await createTestRepository();
-    useUiStore.setState({ sidebarCollapsed: false, expandedPageIds: new Set() });
+    useUiStore.setState({ expandedPageIds: new Set() });
+    useWorkspacePreferencesStore.setState({ sidebarCollapsed: false });
   });
 
   afterEach(async () => {

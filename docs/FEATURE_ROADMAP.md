@@ -289,6 +289,43 @@ phases build on earlier phases' schema and architecture.
 - **Full detail**: [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md),
   [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md).
 
+## Phase D — Theme, Workspace Polish, and Essential Editor Blocks — **D.1/D.2 complete, D.3/D.4 not started**
+
+- **Goal**: make NexaNote feel like a mature desktop application — theming,
+  device-local workspace preferences, and (not yet started) a completed
+  editor block set, page metadata/navigation polish, and shortcuts.
+- **D.1 — Theme system (complete)**: light/dark/system, `localStorage`-only
+  preference (`nexanote:theme`), class-based Tailwind dark mode (an
+  explicit choice can override the OS setting), anti-flash inline script
+  in `index.html`, dark token palette in `src/App.css`, BlockNote theme
+  sync. Main files: `src/lib/theme.ts`, `src/state/themeStore.ts`.
+- **D.2 — Workspace preferences (complete)**: a single versioned
+  `localStorage` record (`nexanote.workspace-preferences.v1`) for font
+  size, page width (now global, 4 presets — supersedes the Phase 2B
+  per-page toggle), sidebar collapsed (promoted from ephemeral
+  `uiStore`), breadcrumb visibility, spellcheck, and an explicit
+  reduce-motion override. Settings view extended with Appearance/
+  Navigation/Editor/Accessibility sections and a confirmed reset action.
+  **Deliberately excluded**: sidebar/right-panel drag-resize width
+  (needs its own slice — pointer capture, keyboard resize, clamping),
+  `showTableOfContents`/`showPageMetadata` (their features don't exist
+  yet — D.3/D.4). See
+  [WORKSPACE_PREFERENCES.md](WORKSPACE_PREFERENCES.md) for full detail
+  including the motion-preference "full never fights the OS setting"
+  decision and the spellcheck DOM-attribute approach.
+- **Not started**: D.3 (editor-block completeness audit, table/callout
+  blocks, table of contents), D.4 (page metadata display, duplicate page,
+  recent pages, shortcut registry/help dialog).
+- **Main files/modules**: `src/lib/theme.ts`, `src/state/themeStore.ts`,
+  `src/settings/{workspacePreferences,workspacePreferencesStore,motion}.ts`,
+  `src/views/SettingsView.tsx`, `src/components/editor/PageWidthToggle.tsx`.
+- **Database changes**: none — both D.1 and D.2 are `localStorage` only.
+- **Tests**: D.1 added 15 Vitest + manual WebKit visual verification; D.2
+  added 22 Vitest tests (workspacePreferences, workspacePreferencesStore,
+  SettingsView, editor wiring) + 6 new Playwright tests
+  (`e2e/workspacePreferences.spec.ts`) + 1 existing Playwright test
+  updated for the new 4-preset page-width toggle.
+
 ## Phase 2C2 — Editor Extensions (Not Started)
 
 - **Goal**: everything still deferred from Phase 2B/2C1 above — a callout

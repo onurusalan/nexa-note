@@ -591,20 +591,28 @@ reduced motion.
 
 ## Page Width Mode
 
-`useUiStore` (`src/state/uiStore.ts`) gained `pageWidthModes: Map<pageId,
-"normal" | "full">` and `setPageWidthMode`. `PageWidthToggle`
-(`src/components/editor/PageWidthToggle.tsx`) renders two labeled,
-`aria-pressed`-correct buttons next to the save-status indicator;
-`BlockNoteEditor` reads the current page's mode and swaps the content
-container between `max-w-3xl` (normal) and `max-w-none px-8` (full).
+**Updated in Phase D.2** — see docs/WORKSPACE_PREFERENCES.md "Page
+width" for the current design. `PageWidthToggle`
+(`src/components/editor/PageWidthToggle.tsx`) now renders four labeled,
+`aria-pressed`-correct buttons (Narrow/Normal/Wide/Full) reading and
+writing a single **global, persisted** `pageWidth` preference in
+`src/settings/workspacePreferencesStore.ts`, applied as an inline
+`maxWidth` style on `BlockNoteEditor`'s content container. The original
+Phase 2B design below (per-page, session-only, two states) was
+superseded — a per-page override never had a real use case distinct from
+"the last width I picked."
 
-**Deliberately not persisted** — this is in-memory, per-session state
-only, lost on restart or navigating away and back, matching the
-"may initially be temporary UI state... do not add a database column
-solely for this" guidance. A `pages` column (or a new settings table) was
-judged unnecessary complexity for what is currently a lightweight reading
-preference, not a document property; this can be revisited if user
-feedback indicates the preference should survive restarts.
+<details>
+<summary>Original Phase 2B design (superseded)</summary>
+
+`useUiStore` (`src/state/uiStore.ts`) gained `pageWidthModes: Map<pageId,
+"normal" | "full">` and `setPageWidthMode`. `PageWidthToggle` rendered two
+labeled, `aria-pressed`-correct buttons next to the save-status
+indicator; `BlockNoteEditor` read the current page's mode and swapped the
+content container between `max-w-3xl` (normal) and `max-w-none px-8`
+(full). Deliberately not persisted — in-memory, per-session state only.
+
+</details>
 
 ## Accessibility (Phase 2B additions)
 

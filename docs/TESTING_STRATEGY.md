@@ -402,3 +402,33 @@ lone statement is atomic on whichever connection it lands on), so this
 section's remaining scope is now purely "the pool's actual behavior
 matches the assumptions above," which still can only be confirmed by
 running the real app.
+
+## Phase D.2: `localStorage`-Backed Preference Testing Pattern
+
+Both the theme store (Phase D.1) and the workspace preferences store
+(Phase D.2) are Zustand singletons that do real work at *module load
+time* (reading `localStorage`, and for the theme store, subscribing to
+`matchMedia`'s "change" event). Two consequences for tests:
+
+1. Any test file that imports `workspacePreferencesStore` or its
+   consumers (e.g. `BlockNoteEditor.tsx`, which pulls it in transitively)
+   must reset the singleton's in-memory state in `beforeEach` —
+   `useWorkspacePreferencesStore.setState({ ...DEFAULT_WORKSPACE_PREFERENCES })`
+   — since `localStorage.clear()` alone only clears *persisted* state,
+   not the already-initialized in-memory store shared across tests in
+   the same file.
+2. jsdom has no `window.matchMedia` implementation at all (it throws
+   "not implemented"). A polyfill in `src/testing/setupTests.ts` (added
+   in Phase D.1, reused unchanged for D.2) provides a default
+   `matches: false` real `EventTarget`, so importing either store never
+   fails at import time regardless of whether the specific test cares
+   about theme/motion behavior.
+
+`src/settings/__tests__/workspacePreferencesStore.test.ts` follows the
+same fresh-module-instance pattern as `src/state/__tests__/themeStore.test.ts`
+(Phase D.1) only where a test needs to control the *initial* read (not
+needed for workspace preferences, since none of its fields depend on
+`matchMedia` at load time the way theme's `"system"` default does) —
+otherwise it operates directly on the shared singleton with explicit
+`beforeEach` resets, which is simpler when fresh-module isolation isn't
+required.

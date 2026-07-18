@@ -179,8 +179,21 @@ CTEs, transactions), not a mock — see docs/TESTING_STRATEGY.md.
 
 - **Zustand = ephemeral UI state only.** Anything that must survive an app
   restart does not belong in a Zustand store as its source of truth.
-- **SQLite = durable source of truth.** React/Zustand state is always a
+- **SQLite = durable source of truth** for document data (pages, content,
+  versions, attachments, backups). React/Zustand state is always a
   read-through cache of what's in SQLite, refreshed via repository calls.
+- **`localStorage` = durable source of truth for device-local UI
+  preferences that are not document data** — theme (`src/lib/theme.ts`,
+  Phase D.1) and workspace preferences (`src/settings/`, Phase D.2: font
+  size, page width, sidebar collapsed, breadcrumbs, spellcheck, motion).
+  These are still backed by their own Zustand stores for React
+  ergonomics, but the store's initial state is read synchronously from
+  `localStorage` at module load (not `false`/empty defaults), and every
+  setter writes through immediately — so the Zustand store is a thin
+  reactive wrapper, not the source of truth, for these two cases
+  specifically. They deliberately never touch SQLite: a backup restore or
+  a fresh install on another machine should not carry another device's
+  font-size choice along.
 - Components subscribe to repository-returned data via hooks
   (`usePage(id)`, `usePageTree()`), not by reaching into global mutable
   state.

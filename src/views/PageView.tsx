@@ -14,6 +14,7 @@ import { useDataVersionStore } from "../state/dataVersionStore";
 import { useRecoveryDetection } from "../hooks/useRecoveryDetection";
 import { RecoveryBanner } from "../components/recovery/RecoveryBanner";
 import { serializeBlocks } from "../lib/pageContentCodec";
+import { useWorkspacePreferencesStore } from "../settings/workspacePreferencesStore";
 import type { Page } from "../domain/page";
 import type { EditorBlock } from "../domain/pageContent";
 
@@ -39,6 +40,7 @@ export function PageView() {
   const navigate = useNavigate();
   const bumpCurrentPageVersion = useDataVersionStore((s) => s.bumpCurrentPageVersion);
   const bumpTreeVersion = useDataVersionStore((s) => s.bumpTreeVersion);
+  const showBreadcrumbs = useWorkspacePreferencesStore((s) => s.showBreadcrumbs);
   const [contentRefreshToken, setContentRefreshToken] = useState(0);
   const [loadedBlocks, setLoadedBlocks] = useState<EditorBlock[] | null>(null);
 
@@ -108,7 +110,10 @@ export function PageView() {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-8 py-6">
-      <nav aria-label="Breadcrumb" className="mb-3 text-xs text-muted-foreground">
+      <nav
+        aria-label="Breadcrumb"
+        className={showBreadcrumbs ? "mb-3 text-xs text-muted-foreground" : "sr-only"}
+      >
         {parentName} <span aria-hidden="true">/</span> {page.title.trim() || "Untitled"}
       </nav>
 

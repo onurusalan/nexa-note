@@ -76,15 +76,21 @@ test("the block side menu opens a menu with Move up, Move down, Duplicate, and D
   await expect(menu).toContainText("Delete");
 });
 
-test("page-width toggle switches between normal and full width", async ({ page }) => {
+test("page-width toggle switches between narrow, normal, wide and full width", async ({ page }) => {
   const container = page.locator("[data-testid=blocknote-editor]").locator("..");
-  await expect(container).toHaveClass(/max-w-3xl/);
+  await expect(container).toHaveCSS("max-width", "840px"); // normal (default)
 
   await page.getByRole("button", { name: "Full width" }).click();
   await expect(container).toHaveClass(/max-w-none/);
 
+  await page.getByRole("button", { name: "Narrow width" }).click();
+  await expect(container).toHaveCSS("max-width", "680px");
+
+  await page.getByRole("button", { name: "Wide width" }).click();
+  await expect(container).toHaveCSS("max-width", "1080px");
+
   await page.getByRole("button", { name: "Normal width" }).click();
-  await expect(container).toHaveClass(/max-w-3xl/);
+  await expect(container).toHaveCSS("max-width", "840px");
 });
 
 test("duplicating a block via the side menu doubles its content", async ({ page }) => {

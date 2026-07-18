@@ -145,6 +145,28 @@ body {
   font-size: 15px;
   line-height: 1.7;
 }
+
+/*
+ * Phase D.2: font-size workspace preference. Scoped to `.bn-editor` (body
+ * text) only — icons, PDF canvas rendering, native dialog text, and code
+ * blocks are deliberately excluded (see docs/WORKSPACE_PREFERENCES.md
+ * "Font Size") since scaling those disproportionately would look broken
+ * rather than more readable. `[data-font-size]` is set on the editor's own
+ * root wrapper (`src/components/editor/BlockNoteEditor.tsx`), not
+ * `<html>`, so it can never affect anything outside the editor.
+ */
+[data-font-size="small"] .bn-editor {
+  font-size: 13px;
+  line-height: 1.6;
+}
+[data-font-size="large"] .bn-editor {
+  font-size: 17px;
+  line-height: 1.8;
+}
+[data-font-size="small"] .bn-editor [data-content-type="codeBlock"],
+[data-font-size="large"] .bn-editor [data-content-type="codeBlock"] {
+  font-size: 0.9em;
+}
 .bn-editor [data-content-type="paragraph"] {
   margin-block: 2px;
 }
@@ -201,6 +223,27 @@ body {
 }
 
 /*
+ * Phase D.2: explicit "Reduce motion" workspace preference — set as
+ * `data-motion="reduce"` on `<html>` (see `src/settings/motion.ts`) only
+ * when the user picks "Reduce" in Settings, forcing the same effect as
+ * the OS-level query above even when the OS itself reports full motion.
+ * "System" relies on the `@media` query alone (no JS/attribute needed —
+ * simpler and never drifts from the OS's own live state). "Full" is
+ * deliberately a no-op beyond that: it never fights an OS-level
+ * reduced-motion request, since silently overriding a user's system
+ * accessibility setting is not this preference's job — see
+ * docs/WORKSPACE_PREFERENCES.md "Motion".
+ */
+[data-motion="reduce"] .bn-suggestion-menu,
+[data-motion="reduce"] #bn-suggestion-menu {
+  animation: none !important;
+  transition: none !important;
+}
+[data-motion="reduce"] .nn-sidebar {
+  transition: none !important;
+}
+
+/*
  * Phase 2C1: local image block (src/lib/blocks/imageBlock.tsx). Restrained
  * styling using existing design tokens only — see
  * docs/EDITOR_ARCHITECTURE.md "Image Block Visual Design".
@@ -236,6 +279,9 @@ body {
   .nn-spin {
     animation: none;
   }
+}
+[data-motion="reduce"] .nn-spin {
+  animation: none !important;
 }
 @keyframes nn-spin {
   from {

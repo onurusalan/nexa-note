@@ -7,15 +7,15 @@ import { PageTree } from "../pageTree/PageTree";
 import { SectionHeader } from "../ui/SectionHeader";
 import { IconButton } from "../ui/IconButton";
 import { ScrollArea } from "../ui/ScrollArea";
-import { useUiStore } from "../../state/uiStore";
+import { useWorkspacePreferencesStore } from "../../settings/workspacePreferencesStore";
 import { useCreatePage } from "../../hooks/useCreatePage";
 
 const EXPANDED_WIDTH = "w-64";
 const COLLAPSED_WIDTH = "w-12";
 
 export function Sidebar({ activePageId }: { activePageId: string | undefined }) {
-  const collapsed = useUiStore((s) => s.sidebarCollapsed);
-  const toggleSidebar = useUiStore((s) => s.toggleSidebar);
+  const collapsed = useWorkspacePreferencesStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useWorkspacePreferencesStore((s) => s.toggleSidebarCollapsed);
   const { createRootPage, isCreating } = useCreatePage();
   const navigate = useNavigate();
 
@@ -27,7 +27,7 @@ export function Sidebar({ activePageId }: { activePageId: string | undefined }) 
   return (
     <nav
       aria-label="Page navigation"
-      className={`flex h-full shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground
+      className={`nn-sidebar flex h-full shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground
         transition-[width] duration-150 ${collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH}`}
     >
       <SidebarHeader collapsed={collapsed} onToggle={toggleSidebar} />

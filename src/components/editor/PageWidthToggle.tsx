@@ -1,42 +1,41 @@
-import { AlignCenter, StretchHorizontal } from "lucide-react";
-import { useUiStore, type PageWidthMode } from "../../state/uiStore";
+import { AlignCenter, Maximize, Minimize2, StretchHorizontal } from "lucide-react";
+import { useWorkspacePreferencesStore } from "../../settings/workspacePreferencesStore";
+import type { PageWidth } from "../../settings/workspacePreferences";
 
 /**
- * Local, per-session page-width preference (Phase 2B). Not persisted to
- * SQLite — a session-only UI convenience, not a document property — see
- * docs/EDITOR_ARCHITECTURE.md "Page Width Mode" for why a full settings
- * system/database column was judged out of scope for this phase.
+ * Global workspace preference (Phase D.2), persisted to `localStorage` —
+ * promoted from the Phase 2B per-page, session-only toggle (see
+ * docs/WORKSPACE_PREFERENCES.md "Page Width"). A per-page override never
+ * had a real use case distinct from "the last width I picked," so this
+ * intentionally applies to every page rather than reintroducing a
+ * per-page map alongside the new persisted default.
  */
-export function PageWidthToggle({ pageId }: { pageId: string }) {
-  const mode = useUiStore((s) => s.pageWidthModes.get(pageId) ?? "normal");
-  const setPageWidthMode = useUiStore((s) => s.setPageWidthMode);
+const OPTIONS: ReadonlyArray<{ value: PageWidth; label: string; icon: typeof AlignCenter }> = [
+  { value: "narrow", label: "Narrow width", icon: Minimize2 },
+  { value: "normal", label: "Normal width", icon: AlignCenter },
+  { value: "wide", label: "Wide width", icon: StretchHorizontal },
+  { value: "full", label: "Full width", icon: Maximize },
+];
 
-  function setMode(next: PageWidthMode) {
-    setPageWidthMode(pageId, next);
-  }
+export function PageWidthToggle() {
+  const mode = useWorkspacePreferencesStore((s) => s.pageWidth);
+  const setPageWidth = useWorkspacePreferencesStore((s) => s.setPageWidth);
 
   return (
     <div role="group" aria-label="Page width" className="flex items-center gap-0.5">
-      <button
-        type="button"
-        aria-pressed={mode === "normal"}
-        aria-label="Normal width"
-        title="Normal width"
-        onClick={() => setMode("normal")}
-        className={`rounded p-1 ${mode === "normal" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted"}`}
-      >
-        <AlignCenter size={14} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        aria-pressed={mode === "full"}
-        aria-label="Full width"
-        title="Full width"
-        onClick={() => setMode("full")}
-        className={`rounded p-1 ${mode === "full" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted"}`}
-      >
-        <StretchHorizontal size={14} aria-hidden="true" />
-      </button>
+      {OPTIONS.map(({ value, label, icon: Icon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={mode === value}
+          aria-label={label}
+          title={label}
+          onClick={() => setPageWidth(value)}
+          className={`rounded p-1 ${mode === value ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted"}`}
+        >
+          <Icon size={14} aria-hidden="true" />
+        </button>
+      ))}
     </div>
   );
 }

@@ -15,8 +15,9 @@ import { useRecoveryDraftAutosave } from "../../hooks/useRecoveryDraftAutosave";
 import { SaveStatusIndicator } from "./SaveStatusIndicator";
 import { NexaNoteDragHandleMenu } from "./NexaNoteDragHandleMenu";
 import { PageWidthToggle } from "./PageWidthToggle";
-import { useUiStore } from "../../state/uiStore";
 import { useThemeStore } from "../../state/themeStore";
+import { useWorkspacePreferencesStore } from "../../settings/workspacePreferencesStore";
+import { PAGE_WIDTH_MAX_WIDTH_PX } from "../../settings/workspacePreferences";
 import { PageIdProvider } from "../../lib/blocks/pageIdContext";
 import { useAttachmentRepository } from "../../app/RepositoryContext";
 import { importAttachmentFile } from "../../lib/attachments/attachmentService";
@@ -105,9 +106,22 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
     [editor],
   );
 
-  const widthMode = useUiStore((s) => s.pageWidthModes.get(pageId) ?? "normal");
+  const pageWidth = useWorkspacePreferencesStore((s) => s.pageWidth);
+  const fontSize = useWorkspacePreferencesStore((s) => s.fontSize);
+  const spellcheckEnabled = useWorkspacePreferencesStore((s) => s.spellcheckEnabled);
   const resolvedTheme = useThemeStore((s) => s.resolved);
   const attachmentRepository = useAttachmentRepository();
+  const editorContainerRef = useRef<HTMLDivElement>(null);
+
+  // BlockNote/ProseMirror expose no first-class spellcheck prop — the
+  // reliable control point is the native `spellcheck` HTML attribute on
+  // the actual contenteditable DOM node it renders, so this reaches past
+  // the component boundary rather than exposing a nonfunctional toggle.
+  // See docs/WORKSPACE_PREFERENCES.md "Spellcheck".
+  useEffect(() => {
+    const contentEditableEl = editorContainerRef.current?.querySelector('[contenteditable="true"]');
+    contentEditableEl?.setAttribute("spellcheck", spellcheckEnabled ? "true" : "false");
+  }, [spellcheckEnabled, editor]);
 
   /**
    * Imports one dropped/pasted/pasted-clipboard file via the same unified
@@ -160,12 +174,16 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
   );
 
   return (
-    <div className="flex flex-1 flex-col gap-2 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 overflow-y-auto" data-font-size={fontSize}>
       <div className="flex items-center justify-end gap-3">
-        <PageWidthToggle pageId={pageId} />
+        <PageWidthToggle />
         <SaveStatusIndicator status={status} errorMessage={errorMessage} />
       </div>
-      <div className={`mx-auto w-full flex-1 ${widthMode === "full" ? "max-w-none px-8" : "max-w-3xl"}`}>
+      <div
+        ref={editorContainerRef}
+        className={`mx-auto w-full flex-1 ${pageWidth === "full" ? "max-w-none px-8" : ""}`}
+        style={pageWidth === "full" ? undefined : { maxWidth: `${PAGE_WIDTH_MAX_WIDTH_PX[pageWidth]}px` }}
+      >
         <PageIdProvider pageId={pageId}>
           <BlockNoteView
             editor={editor}

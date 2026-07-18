@@ -3,6 +3,7 @@ import { FileText, Pencil } from "lucide-react";
 import { useRenamePage } from "../../hooks/useRenamePage";
 import { useCurrentPageContext } from "../../app/CurrentPageContext";
 import { IconButton } from "../ui/IconButton";
+import { useWorkspacePreferencesStore } from "../../settings/workspacePreferencesStore";
 import type { Page } from "../../domain/page";
 
 export interface EditablePageTitleProps {
@@ -32,6 +33,7 @@ export function EditablePageTitle({ page }: EditablePageTitleProps) {
   const [draft, setDraft] = useState(page.title);
   const inputRef = useRef<HTMLInputElement>(null);
   const suppressBlurCancelRef = useRef(false);
+  const spellcheckEnabled = useWorkspacePreferencesStore((s) => s.spellcheckEnabled);
 
   useEffect(() => {
     if (!isEditing) setDraft(page.title);
@@ -98,6 +100,7 @@ export function EditablePageTitle({ page }: EditablePageTitleProps) {
         ref={inputRef}
         value={draft}
         disabled={isRenaming}
+        spellCheck={spellcheckEnabled}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={handleBlur}
         onKeyDown={(event) => {

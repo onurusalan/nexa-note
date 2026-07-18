@@ -4,19 +4,30 @@ This file tracks cross-session state for autonomous continuation. It must
 never contain secrets, database contents, page text, attachment paths, or
 other user content — only repository/process state.
 
-## Current status (2026-07-18)
+## Current status (2026-07-18, continuation session)
 
 - **Branch:** `main` (no remote configured — local-only repository)
 - **Working tree:** clean immediately after each commit below
-- **Current phase:** Phase C complete and committed. Phase D in progress
-  — theme system (D.1) and workspace preferences (D.2) complete and
-  committed as separate slices; D.3 (editor-block completeness audit)
-  and D.4 (page metadata/navigation/shortcuts) not yet started.
-- **Commits this session, in order:**
+- **Current phase:** Phase C, D.1, D.2 complete and committed. D.3
+  partially complete (table shipped; callout re-attempted and reverted
+  again; table of contents not yet done) and committed as its own slice.
+  D.4 (page metadata/navigation/shortcuts) not yet started. Phase E
+  (search/command palette) and Phase F (links/backlinks/properties) not
+  started.
+- **Commits from the prior session (context, not this one):**
   1. "Add NexaNote version history and recovery" (Phase C)
   2. "Add NexaNote theme system" (Phase D.1)
-  3. "Add NexaNote workspace preferences" (Phase D.2 — see below;
-     committed at the end of this session)
+- **Commits from this continuation session, in order:**
+  3. "Add NexaNote workspace preferences" (Phase D.2)
+  4. "Expand NexaNote essential editor blocks" (Phase D.3 — table added,
+     callout re-attempted/reverted; committed at the end of this session)
+
+This session started by re-verifying repo state from scratch (per the
+brief's Phase 0 requirement) rather than trusting the previous handoff
+blindly: confirmed HEAD, clean tree, no remote, and ran the full baseline
+gate suite (typecheck/lint/cargo fmt+clippy+test/Vitest/Playwright/build)
+against the tree exactly as the prior session left it, before making any
+change.
 
 ## What happened this session
 
@@ -248,20 +259,100 @@ drag-resize width (needs its own slice — pointer capture, keyboard
 resize, clamping), `showTableOfContents`/`showPageMetadata` toggles
 (their features don't exist yet — D.3/D.4).
 
+## Phase D.3 — Editor-block completeness audit (this session, partial)
+
+Full audit in `docs/EDITOR_FEATURE_AUDIT.md` — every existing block/
+inline-style/shortcut, its codec/plain-text/history/theme/WKWebView
+status, and a clear decision per row.
+
+**Shipped**: `table` — BlockNote's own official block
+(`defaultBlockSpecs.table`, not custom), added to
+`src/lib/blockNoteSchema.ts`. Lower-risk than the original Phase 2B
+estimate because row/column add/delete and header-toggle come free from
+`@blocknote/react`'s built-in `TableHandlesController` (renders
+automatically once the block exists in the schema — no new UI code).
+What *did* need new code, because a table's `content` shape isn't an
+inline-content array like every other block:
+- `extractTableText`/`extractTableCellText` in
+  `src/lib/pageContentCodec.ts` — plain-text extraction (rows→lines,
+  cells joined with `" | "`).
+- `sanitizeTableContent` — the existing link-scheme sanitizer
+  (`sanitizeInlineContent`) silently no-ops on non-array content, so
+  table cells needed their own walk or an unsafe pasted link would never
+  be stripped. Caught and fixed with a dedicated test before shipping.
+- Slash-menu grouping ("Table" added to the Structure group + Turkish/
+  English aliases).
+
+**Re-attempted and reverted**: `callout`. A fresh implementation
+specifically designed to avoid the Phase 2B failure mode (never-empty
+icon wrapper for guaranteed row height, single unconditionally-rendered
+content div, matching BlockNote's own official example pattern as
+closely as possible) still hit the **identical historical defect** —
+confirmed by a dedicated real-browser (WebKit) regression test that
+reproduced the exact original report (type immediately after inserting
+an empty callout via the slash menu) and, this time, traced the DOM
+result precisely: the typed text lands in a **new nested child block**
+under the callout, not merely a sibling. See
+`docs/EDITOR_FEATURE_AUDIT.md` "Callout" for the literal DOM output and
+the specific BlockNote source (`insertOrUpdateBlockForSlashMenu` in
+`@blocknote/core`) implicated. **All callout code was fully reverted** —
+`src/lib/blocks/calloutBlock.tsx`, the e2e regression spec, the schema
+entry, the slash-menu command, and the codec sanitization addition are
+all gone; nothing dead or half-wired remains. This is a considered,
+evidenced "no," not an oversight — do not re-attempt without first
+testing BlockNote's own unmodified documentation example in isolation to
+determine if this is a persistent upstream limitation (see the audit
+doc's "For a future attempt" note for a concrete alternative: insert via
+a toolbar/context-menu action with an explicit `setTextCursorPosition`
+call, avoiding the slash-menu insertion path specifically, since that
+path is what's implicated).
+
+**Not yet done**: table of contents (D.3.13) — deferred to keep this
+slice's scope coherent (table + the callout investigation was already a
+full slice on its own). Page metadata, duplicate page, recent pages, and
+the keyboard-shortcut registry (D.4) are also not started.
+
+Two pre-existing Playwright tests (`e2e/slashMenu.spec.ts`,
+`e2e/fileAttachments.spec.ts`) asserted "Table" must be absent from the
+slash menu — updated to expect it, since it's now a real supported block
+(not a regression, an intentional consequence of shipping it).
+
+Tests added this slice: 7 Vitest (`pageContentCodec.test.ts` — table
+plain-text extraction including empty-row/malformed-content edge cases,
+and three link-sanitization tests for both table-cell content shapes), 1
+Vitest integration test in `BlockNoteEditor.test.tsx` (real table insert
+→ save → reload round-trip via a real SQLite-backed test repository), 3
+Playwright (`e2e/tableBlock.spec.ts` — slash-menu insert + Tab
+navigation, autosave status transition, no network). The callout
+regression spec (`e2e/calloutBlock.spec.ts`) was deleted along with the
+reverted feature — it correctly failed, proving the defect, but keeping
+a permanently-failing test for an unshipped feature isn't useful; the
+finding is preserved in the docs instead.
+
+Gates green after this slice: typecheck, lint, cargo fmt/clippy (no Rust
+changes this slice, confirmed clean regardless), Vitest 538 (up from
+531), Playwright 74 (up from 71: +3 table, −1 callout regression removed
+along with the revert, +1 net from two existing tests updated not
+added), `npm run build`. Manually verified in a real browser: table
+insertion/typing/hover row-column-add handles all work correctly
+(screenshots reviewed).
+
 ## Next immediate action
 
-Continue Phase D: D.3 (editor-block completeness audit —
-`docs/EDITOR_FEATURE_AUDIT.md`, table/callout blocks, table of contents)
-before D.4 (page metadata, navigation polish, keyboard shortcuts
-registry). No blockers.
+Continue Phase D: D.3.13 (table of contents — a derived, read-only right-
+panel/inline component, not duplicated editor data; see the workspace
+preferences' `showTableOfContents` field, deliberately not yet added to
+the schema until this feature exists) or move to D.4 (page metadata,
+duplicate page, recent pages, keyboard shortcut registry) — either order
+is coherent since they're independent. No blockers.
 
 ## Safe resume command
 
 ```
 cd /Users/macbook/Desktop/Projects/Nexa-Note
 git status --short   # should be clean
-git log -3 --oneline
-npm run typecheck && npm run lint && cargo test && npm run test -- --run
+git log -5 --oneline
+npm run typecheck && npm run lint && cargo test && npm run test -- --run && npx playwright test
 ```
 
 ## Last verified Git state

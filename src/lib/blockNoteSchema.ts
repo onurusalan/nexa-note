@@ -78,6 +78,7 @@ export const nexaNoteBlockSchema = BlockNoteSchema.create({
       supportedLanguages: CODE_BLOCK_LANGUAGES,
     }),
     divider: defaultBlockSpecs.divider,
+    table: defaultBlockSpecs.table,
     image: imageBlockSpec(),
     pdf: pdfBlockSpec(),
     genericFile: genericFileBlockSpec(),

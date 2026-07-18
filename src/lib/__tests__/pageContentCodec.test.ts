@@ -369,6 +369,52 @@ describe("pageContentCodec: plain text extraction", () => {
     ]);
     expect(result).toBe("Parent toggle\nFirst nested line\nSecond nested line");
   });
+
+  it("extracts table text row by row, cells joined with ' | '", () => {
+    const tableBlock = {
+      id: "t1",
+      type: "table",
+      props: {},
+      content: {
+        type: "tableContent",
+        columnWidths: [undefined, undefined],
+        rows: [
+          { cells: [text("Name"), text("Age")] },
+          { cells: [text("Ada"), text("36")] },
+        ],
+      },
+      children: [],
+    } as unknown as EditorBlock;
+    expect(extractPlainText([tableBlock])).toBe("Name | Age\nAda | 36");
+  });
+
+  it("skips a table row where every cell is empty, without throwing", () => {
+    const tableBlock = {
+      id: "t1",
+      type: "table",
+      props: {},
+      content: {
+        type: "tableContent",
+        columnWidths: [undefined],
+        rows: [{ cells: [text("")] }],
+      },
+      children: [],
+    } as unknown as EditorBlock;
+    expect(() => extractPlainText([tableBlock])).not.toThrow();
+    expect(extractPlainText([tableBlock])).toBe("");
+  });
+
+  it("does not throw on a malformed table content shape", () => {
+    const tableBlock = {
+      id: "t1",
+      type: "table",
+      props: {},
+      content: { type: "tableContent" }, // missing `rows`
+      children: [],
+    } as unknown as EditorBlock;
+    expect(() => extractPlainText([tableBlock])).not.toThrow();
+    expect(extractPlainText([tableBlock])).toBe("");
+  });
 });
 
 describe("pageContentCodec: link safety", () => {
@@ -431,6 +477,83 @@ describe("pageContentCodec: link safety", () => {
     const json = serializeBlocks([parent]);
     const child = JSON.parse(json)[0].children[0];
     expect(child.content.some((n: { type: string }) => n.type === "link")).toBe(false);
+  });
+
+  it("sanitizes an unsafe link nested inside a table cell (raw inline-array cell shape)", () => {
+    const tableBlock = {
+      id: "t1",
+      type: "table",
+      props: {},
+      content: {
+        type: "tableContent",
+        columnWidths: [undefined],
+        rows: [
+          {
+            cells: [
+              [{ type: "link", href: "javascript:alert(1)", content: [{ type: "text", text: "bad", styles: {} }] }],
+            ],
+          },
+        ],
+      },
+      children: [],
+    } as unknown as EditorBlock;
+    const json = serializeBlocks([tableBlock]);
+    const cell = JSON.parse(json)[0].content.rows[0].cells[0];
+    expect(cell.some((n: { type: string }) => n.type === "link")).toBe(false);
+    expect(cell.map((n: { text?: string }) => n.text).join("")).toBe("bad");
+  });
+
+  it("sanitizes an unsafe link nested inside a table cell (wrapped tableCell shape)", () => {
+    const tableBlock = {
+      id: "t1",
+      type: "table",
+      props: {},
+      content: {
+        type: "tableContent",
+        columnWidths: [undefined],
+        rows: [
+          {
+            cells: [
+              {
+                type: "tableCell",
+                props: {},
+                content: [
+                  { type: "link", href: "javascript:alert(1)", content: [{ type: "text", text: "bad", styles: {} }] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      children: [],
+    } as unknown as EditorBlock;
+    const json = serializeBlocks([tableBlock]);
+    const cell = JSON.parse(json)[0].content.rows[0].cells[0];
+    expect(cell.content.some((n: { type: string }) => n.type === "link")).toBe(false);
+  });
+
+  it("leaves a safe https link inside a table cell intact", () => {
+    const tableBlock = {
+      id: "t1",
+      type: "table",
+      props: {},
+      content: {
+        type: "tableContent",
+        columnWidths: [undefined],
+        rows: [
+          {
+            cells: [
+              [{ type: "link", href: "https://example.com", content: [{ type: "text", text: "ok", styles: {} }] }],
+            ],
+          },
+        ],
+      },
+      children: [],
+    } as unknown as EditorBlock;
+    const json = serializeBlocks([tableBlock]);
+    const cell = JSON.parse(json)[0].content.rows[0].cells[0];
+    expect(cell[0].type).toBe("link");
+    expect(cell[0].href).toBe("https://example.com");
   });
 });
 

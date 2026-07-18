@@ -43,6 +43,7 @@ const GROUP_BY_TITLE: Record<string, string> = {
   Quote: SLASH_MENU_GROUPS.structure,
   "Toggle List": SLASH_MENU_GROUPS.structure,
   Divider: SLASH_MENU_GROUPS.structure,
+  Table: SLASH_MENU_GROUPS.structure,
   "Code Block": SLASH_MENU_GROUPS.technical,
   Image: SLASH_MENU_GROUPS.media,
 };
@@ -51,14 +52,16 @@ const GROUP_BY_TITLE: Record<string, string> = {
 const EXTRA_ALIASES: Record<string, string[]> = {
   "Check List": ["todo"],
   Image: ["picture", "photo", "resim", "fotoğraf"],
+  Table: ["tablo", "grid"],
 };
 
 /**
  * Curated slash-menu command list (Phase 2B). Built on top of
  * `getDefaultReactSlashMenuItems` — which already excludes every block
  * type not present in `nexaNoteBlockSchema` (see `blockNoteSchema.ts`),
- * so image/video/audio/file/table are structurally absent, not filtered
- * here — with two changes:
+ * so video/audio/BlockNote's stock file block are structurally absent,
+ * not filtered here (Phase D.3 added `table` to the schema — see
+ * docs/EDITOR_FEATURE_AUDIT.md) — with two changes:
  *
  * 1. Regroups items into exactly three categories (Basic/Structure/
  *    Technical) instead of BlockNote's finer-grained default groups.
@@ -72,9 +75,13 @@ const EXTRA_ALIASES: Record<string, string[]> = {
  * (enforced naturally: an empty group produces no items, so
  * `SuggestionMenu`'s per-group label never renders for it).
  *
- * No "Callout" entry: a custom callout block was attempted for Phase 2B
- * and deferred after a reproducible cursor-placement defect was found —
- * see docs/EDITOR_ARCHITECTURE.md "Deferred Blocks".
+ * No "Callout" entry: re-attempted for Phase D.3 and reverted again after
+ * a real-browser regression test reproduced the exact same historical
+ * defect — see docs/EDITOR_ARCHITECTURE.md "Deferred Blocks" and
+ * docs/EDITOR_FEATURE_AUDIT.md "Callout" for the new root-cause detail
+ * found this time (typed text lands in a new nested child block, not the
+ * callout's own content — traced to `insertOrUpdateBlockForSlashMenu`'s
+ * cursor-position handling for custom `content: "inline"` React blocks).
  *
  * The "Image" item's `onItemClick` is replaced (Phase 2C1): the default
  * generated item inserts an image block and then tries to open BlockNote's

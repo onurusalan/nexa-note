@@ -239,4 +239,38 @@ describe("BlockNoteEditor", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
     expect(document.querySelector("[contenteditable]")).toBeNull();
   });
+
+  it("inserting a table (Phase D.3) persists its rows/cells and extracts plain text", async () => {
+    const page = await testRepo.repository.createPage({ title: "Doc" });
+    let editor: NexaNoteEditor | undefined;
+
+    renderEditorDirectly(testRepo, page.id, [], (e) => {
+      editor = e;
+    });
+    await waitFor(() => expect(editor).toBeDefined());
+
+    editor!.replaceBlocks(editor!.document, [
+      {
+        type: "table",
+        content: {
+          type: "tableContent",
+          rows: [
+            { cells: [[{ type: "text", text: "Name", styles: {} }], [{ type: "text", text: "Age", styles: {} }]] },
+            { cells: [[{ type: "text", text: "Ada", styles: {} }], [{ type: "text", text: "36", styles: {} }]] },
+          ],
+        },
+      } as never,
+    ]);
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/unsaved/i));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^saved$/i), {
+      timeout: 3000,
+    });
+
+    const saved = await testRepo.repository.getPageContent(page.id);
+    const block = saved.blocks[0] as unknown as { type: string; content: { rows: unknown[] } };
+    expect(block.type).toBe("table");
+    expect(block.content.rows).toHaveLength(2);
+    expect(saved.plainText).toBe("Name | Age\nAda | 36");
+  });
 });

@@ -155,13 +155,46 @@ function sanitizePdfBlockProps(props: unknown): unknown {
   return { ...sanitized, displayMode, initialFitMode };
 }
 
+/**
+ * A `table` block's `content` is `{ type: "tableContent", rows: [{ cells:
+ * [...] }] }`, not an inline-content array — `sanitizeInlineContent`
+ * short-circuits on anything that isn't an array (returning it
+ * unchanged), so table cells need their own walk or an unsafe link
+ * (e.g. `javascript:`) pasted into a cell would never be stripped. Each
+ * cell is either a raw inline-content array or a `{ type: "tableCell",
+ * content: [...] }` wrapper (see `extractTableCellText`'s doc comment for
+ * the same shape) — both are sanitized in place, structure preserved.
+ */
+function sanitizeTableContent(content: unknown): unknown {
+  if (!content || typeof content !== "object") return content;
+  const table = content as { rows?: unknown };
+  if (!Array.isArray(table.rows)) return content;
+  const rows = table.rows.map((row) => {
+    const r = row as { cells?: unknown };
+    if (!Array.isArray(r.cells)) return row;
+    const cells = r.cells.map((cell) => {
+      if (Array.isArray(cell)) return sanitizeInlineContent(cell);
+      if (cell && typeof cell === "object" && Array.isArray((cell as { content?: unknown }).content)) {
+        return { ...cell, content: sanitizeInlineContent((cell as { content: unknown }).content) };
+      }
+      return cell;
+    });
+    return { ...r, cells };
+  });
+  return { ...table, rows };
+}
+
 function sanitizeBlocks(blocks: EditorBlock[]): EditorBlock[] {
   return blocks.map((block) => {
     const b = block as unknown as { type?: unknown; content?: unknown; children?: unknown; props?: unknown };
     const type = typeof b.type === "string" ? b.type : undefined;
     return {
       ...block,
-      ...(b.content !== undefined ? { content: sanitizeInlineContent(b.content) } : {}),
+      ...(type === "table"
+        ? { content: sanitizeTableContent(b.content) }
+        : b.content !== undefined
+          ? { content: sanitizeInlineContent(b.content) }
+          : {}),
       ...(type === "pdf"
         ? { props: sanitizePdfBlockProps(b.props) }
         : type && ATTACHMENT_BLOCK_TYPES.has(type)
@@ -191,6 +224,38 @@ type InlineNode = {
   text?: unknown;
   content?: unknown;
 };
+
+/** A table cell's content is either a raw inline-content array, or (rarely) a `{ type: "tableCell", content: [...] }` wrapper — see BlockNote's `TableContent` type. Both shapes are handled the same way once unwrapped to the inline array. */
+function extractTableCellText(cell: unknown): string {
+  if (Array.isArray(cell)) return extractInlineText(cell);
+  if (cell && typeof cell === "object" && Array.isArray((cell as { content?: unknown }).content)) {
+    return extractInlineText((cell as { content: unknown }).content);
+  }
+  return "";
+}
+
+/**
+ * A `table` block's `content` is `{ type: "tableContent", rows: [{ cells:
+ * [...] }] }` — not an inline-content array — so it needs its own walk
+ * rather than falling through to `extractInlineText` (which would
+ * silently produce no text at all for it, since `Array.isArray` on a
+ * `tableContent` object is false). Each row becomes one line, cells
+ * joined with " | " — a deterministic, predictable separator, not an
+ * attempt at faithful Markdown-table formatting.
+ */
+function extractTableText(content: unknown): string {
+  if (!content || typeof content !== "object") return "";
+  const rows = (content as { rows?: unknown }).rows;
+  if (!Array.isArray(rows)) return "";
+  const lines: string[] = [];
+  for (const row of rows) {
+    const cells = (row as { cells?: unknown })?.cells;
+    if (!Array.isArray(cells)) continue;
+    const cellTexts = cells.map(extractTableCellText).filter((text) => text.length > 0);
+    if (cellTexts.length > 0) lines.push(cellTexts.join(" | "));
+  }
+  return lines.join("\n");
+}
 
 function extractInlineText(content: unknown): string {
   if (!Array.isArray(content)) return "";
@@ -249,6 +314,9 @@ export function extractPlainText(blocks: EditorBlock[]): string {
         const body = [name, caption].filter((part): part is string => part !== null).join(" — ");
         lines.push(`[${label}: ${body}]`);
       }
+    } else if (b.type === "table") {
+      const text = extractTableText(b.content);
+      if (text.length > 0) lines.push(text);
     } else {
       const text = extractInlineText(b.content);
       if (text.length > 0) lines.push(text);

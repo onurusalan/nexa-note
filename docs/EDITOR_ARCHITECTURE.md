@@ -241,19 +241,21 @@ raw SQL/plugin detail.
 heading (levels 1–3, per BlockNote defaults), bullet list item, numbered
 list item, check list item, toggle list item (added Phase 2B — see
 below), quote, code block (with a curated language list, added Phase
-2B — see "Code Block Language Policy"), divider, a custom local `image`
-block (added Phase 2C1 — see docs/ATTACHMENT_ARCHITECTURE.md), and —
-added Phase B — two more custom local blocks: `pdf` and `genericFile`
-(see docs/PDF_ARCHITECTURE.md, not duplicated here). Inline formatting
-(bold/italic/underline/strike/inline code/link) and BlockNote's built-in
-text alignment are unaffected — those are style/props-level features of
-the included blocks, not separate block types.
+2B — see "Code Block Language Policy"), divider, BlockNote's own official
+`table` block (added Phase D.3 — see docs/EDITOR_FEATURE_AUDIT.md
+"Table"), a custom local `image` block (added Phase 2C1 — see
+docs/ATTACHMENT_ARCHITECTURE.md), and — added Phase B — two more custom
+local blocks: `pdf` and `genericFile` (see docs/PDF_ARCHITECTURE.md, not
+duplicated here). Inline formatting (bold/italic/underline/strike/inline
+code/link) and BlockNote's built-in text alignment are unaffected — those
+are style/props-level features of the included blocks, not separate
+block types.
 
 **Explicitly excluded from the schema**: `video`, `audio` (no attachment
 kind exists for either), BlockNote's own stock `file` block type (a
 custom `genericFile` type is used instead — see
-docs/PDF_ARCHITECTURE.md "PDF Block Architecture" for why), `table`
-(deferred — see "Deferred Blocks" below). Restricting the *schema* —
+docs/PDF_ARCHITECTURE.md "PDF Block Architecture" for why). Restricting
+the *schema* —
 rather than post-filtering the slash menu or formatting toolbar — is
 what keeps every BlockNote-provided menu automatically free of
 unsupported blocks: the default slash menu, the toolbar's
@@ -389,10 +391,11 @@ Test Strategy" for the full split between this suite and Vitest.
 BlockNote's own `getDefaultReactSlashMenuItems` (which already only
 enumerates blocks present in `nexaNoteBlockSchema`) and:
 
-1. Regroups items into exactly three categories — **Basic** (paragraph,
+1. Regroups items into a small set of categories — **Basic** (paragraph,
    headings 1–3, bullet/numbered/check list), **Structure** (quote,
-   toggle list, divider), **Technical** (code block) — instead of
-   BlockNote's finer-grained default groups.
+   toggle list, divider, table — table added Phase D.3), **Technical**
+   (code block), plus **Media**/**Files** for image/PDF/generic-file —
+   instead of BlockNote's finer-grained default groups.
 2. Drops the default "emoji" item (opens a `:`-triggered picker menu
    NexaNote has no configuration for — would be a visible command that
    does nothing useful) and drops heading levels 4–6 / "toggle heading"
@@ -411,32 +414,39 @@ ahead of it.
 
 ## Deferred Blocks
 
-- **Callout** — attempted as a custom block via BlockNote's official
-  `createReactBlockSpec` API (`content: "inline"`, a `variant` prop for
-  icon/color). A real, reproducible defect was found: inserting an empty
-  callout and typing immediately afterward placed the typed text in a
-  new, separate paragraph block instead of inside the callout — not a
-  cosmetic issue, a content-correctness bug. Root-caused partway (an
-  empty content-editable region with no rendered height couldn't receive
-  a visible text cursor; giving it a `min-height` fixed the visibility
-  but not the underlying cursor-placement behavior) but not fully
-  resolved within this phase's remaining budget. Rather than ship a block
-  that can silently misplace typed content, it was removed entirely
-  (`src/lib/blocks/calloutBlock.tsx` deleted, schema/slash-menu/CSS
-  entries reverted). A future attempt should compare against a minimal
-  reproduction using BlockNote's own custom-block example patterns before
-  integrating.
+- **Callout** — attempted twice, reverted both times. The Phase 2B
+  attempt (`createReactBlockSpec`, `content: "inline"`) found a real,
+  reproducible defect: inserting an empty callout and typing immediately
+  afterward placed the typed text in a new, separate block instead of
+  inside the callout — not a cosmetic issue, a content-correctness bug.
+  Root-caused partway then (an empty content-editable region with no
+  rendered height couldn't receive a visible text cursor; a `min-height`
+  fixed the visibility but not the underlying behavior) but not resolved,
+  so it was reverted. The **Phase D.3 re-attempt** built a fresh
+  implementation specifically designed to avoid that suspected cause (a
+  never-empty icon wrapper guaranteeing non-zero row height, a single
+  unconditionally-rendered content div) — and **the exact same defect
+  reproduced anyway**, this time caught by a dedicated real-browser
+  regression test and traced further: the typed text lands as a new
+  **nested child block** under the callout, and the actual mechanism
+  implicates BlockNote's `insertOrUpdateBlockForSlashMenu` cursor-position
+  handling for custom `content: "inline"` React blocks specifically (not
+  a CSS/layout issue in either revert) — see
+  docs/EDITOR_FEATURE_AUDIT.md "Callout" for the full DOM-level evidence
+  and a concrete next-attempt strategy (avoid the slash-menu insertion
+  path; try a toolbar/context-menu action with an explicit
+  `setTextCursorPosition` call instead). All code from the D.3 attempt
+  was fully reverted — no dead/half-wired callout code remains.
 - **Math/equation block** — not attempted. Would need either a rendering
   library (KaTeX-class dependency, requiring a fresh license/dependency
   review) or a plain-text-only representation with no visual rendering
   benefit over a code block; deferred to a future phase where the
   tradeoff can get its own dedicated evaluation.
-- **Simple table** — not attempted. BlockNote's own `table` block exists
-  in core and could be added to the schema in principle, but doing so
-  correctly (plain-text extraction with predictable row/cell separators,
-  codec validation for its distinct `tableContent` shape, its own overlay/
-  scroll-container behavior, full test coverage) was judged too large an
-  addition on top of everything else in this phase. Deferred to Phase 2C.
+- ~~Simple table~~ — **added Phase D.3**, see
+  docs/EDITOR_FEATURE_AUDIT.md "Table" for what shipped and why it turned
+  out lower-risk than originally estimated (BlockNote's own official
+  block, with row/column add/delete and header-toggle UI included for
+  free via `TableHandlesController`).
 
 Priority order requested was Callout, Toggle, Math, Table — Toggle
 shipped (official BlockNote block, no defect found); Callout was

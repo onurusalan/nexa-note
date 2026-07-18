@@ -289,7 +289,7 @@ phases build on earlier phases' schema and architecture.
 - **Full detail**: [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md),
   [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md).
 
-## Phase D — Theme, Workspace Polish, and Essential Editor Blocks — **D.1/D.2 complete, D.3/D.4 not started**
+## Phase D — Theme, Workspace Polish, and Essential Editor Blocks — **D.1/D.2 complete, D.3 partially complete, D.4 not started**
 
 - **Goal**: make NexaNote feel like a mature desktop application — theming,
   device-local workspace preferences, and (not yet started) a completed
@@ -313,18 +313,40 @@ phases build on earlier phases' schema and architecture.
   [WORKSPACE_PREFERENCES.md](WORKSPACE_PREFERENCES.md) for full detail
   including the motion-preference "full never fights the OS setting"
   decision and the spellcheck DOM-attribute approach.
-- **Not started**: D.3 (editor-block completeness audit, table/callout
-  blocks, table of contents), D.4 (page metadata display, duplicate page,
-  recent pages, shortcut registry/help dialog).
+- **D.3 — Editor-block completeness audit (partial)**: full audit table
+  in [EDITOR_FEATURE_AUDIT.md](EDITOR_FEATURE_AUDIT.md). **Table added** —
+  BlockNote's own official block, with table-aware plain-text extraction
+  and link sanitization (its `content` shape isn't an inline-content
+  array, so the generic codec paths needed table-specific additions).
+  **Callout re-attempted and reverted again** — a fresh implementation
+  specifically designed to avoid the Phase 2B failure mode still hit the
+  identical defect (confirmed via a dedicated real-browser regression
+  test and traced further this time: typed text lands in a new nested
+  child block, implicating BlockNote's slash-menu cursor-position
+  handling for custom `content: "inline"` blocks specifically) — see
+  [EDITOR_FEATURE_AUDIT.md](EDITOR_FEATURE_AUDIT.md) "Callout" for the
+  DOM-level evidence and a concrete next-attempt strategy. **Not yet
+  done**: table of contents (D.3.13).
+- **Not started**: D.4 (page metadata display, duplicate page, recent
+  pages, shortcut registry/help dialog).
 - **Main files/modules**: `src/lib/theme.ts`, `src/state/themeStore.ts`,
   `src/settings/{workspacePreferences,workspacePreferencesStore,motion}.ts`,
-  `src/views/SettingsView.tsx`, `src/components/editor/PageWidthToggle.tsx`.
-- **Database changes**: none — both D.1 and D.2 are `localStorage` only.
+  `src/views/SettingsView.tsx`, `src/components/editor/PageWidthToggle.tsx`,
+  `src/lib/blockNoteSchema.ts` (table added), `src/lib/pageContentCodec.ts`
+  (table-aware extraction/sanitization added).
+- **Database changes**: none — D.1/D.2 are `localStorage` only; D.3's
+  table addition is a page-content/codec change, no migration.
 - **Tests**: D.1 added 15 Vitest + manual WebKit visual verification; D.2
   added 22 Vitest tests (workspacePreferences, workspacePreferencesStore,
   SettingsView, editor wiring) + 6 new Playwright tests
   (`e2e/workspacePreferences.spec.ts`) + 1 existing Playwright test
-  updated for the new 4-preset page-width toggle.
+  updated for the new 4-preset page-width toggle; D.3 added 7 Vitest
+  tests (table codec/plain-text/link-sanitization) + 3 new Playwright
+  tests (`e2e/tableBlock.spec.ts`) + 1 real-browser regression test that
+  reproduced and confirmed the callout defect before the revert (removed
+  along with the reverted code, since it tested a feature no longer
+  present) + 2 existing Playwright tests updated to expect "Table" in
+  the slash menu.
 
 ## Phase 2C2 — Editor Extensions (Not Started)
 

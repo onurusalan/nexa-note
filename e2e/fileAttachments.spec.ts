@@ -18,7 +18,7 @@ test.describe("slash menu", () => {
     await expect(menu).toBeVisible();
     await expect(menu).toContainText("PDF");
     await expect(menu).toContainText("File");
-    for (const forbidden of ["Video", "Audio", "Embed", "Table"]) {
+    for (const forbidden of ["Video", "Audio", "Embed"]) {
       await expect(menu).not.toContainText(forbidden);
     }
   });

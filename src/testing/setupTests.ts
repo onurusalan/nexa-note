@@ -26,3 +26,28 @@ afterEach(() => {
 if (typeof document !== "undefined" && typeof document.elementsFromPoint !== "function") {
   document.elementsFromPoint = () => [];
 }
+
+/**
+ * jsdom has no `window.matchMedia` at all (it throws "not implemented").
+ * `src/lib/theme.ts` / `src/state/themeStore.ts` call it at module-load
+ * time (to resolve "system" theme preference), and that module is now a
+ * transitive import of `BlockNoteEditor.tsx` — without this polyfill every
+ * editor test would fail at import time, not just theme-specific tests.
+ * Defaults to "light" (`matches: false`) and is a real `EventTarget` so
+ * `addEventListener("change", ...)` works for tests that simulate an OS
+ * theme change; individual tests may still override `window.matchMedia`
+ * with their own mock for finer control.
+ */
+if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
+  window.matchMedia = (query: string) => {
+    const target = new EventTarget();
+    return Object.assign(target, {
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: target.dispatchEvent.bind(target),
+    }) as unknown as MediaQueryList;
+  };
+}

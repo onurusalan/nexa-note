@@ -7,10 +7,13 @@ other user content — only repository/process state.
 ## Current status (2026-07-18)
 
 - **Branch:** `main` (no remote configured — local-only repository)
-- **HEAD after this session's commit:** see `git log -1` (commit message
-  "Add NexaNote version history and recovery")
-- **Working tree:** clean immediately after the Phase C commit below
-- **Current phase:** Phase C complete and committed. Ready to start Phase D.
+- **Working tree:** clean immediately after each commit below
+- **Current phase:** Phase C complete and committed. Phase D in progress
+  — theme system (D.1) complete and committed as its own slice; D.2/D.3
+  (workspace preferences, editor block completeness pass) not yet started.
+- **Commits this session, in order:**
+  1. "Add NexaNote version history and recovery" (Phase C)
+  2. "Add NexaNote theme system" (Phase D.1 — see below)
 
 ## What happened this session
 
@@ -95,11 +98,70 @@ and 11 doc files updated for consistency).
    directory + swap-on-next-launch) — do not attempt a live in-place
    swap.
 
+## Phase D.1 — Theme system (completed this session)
+
+Implemented and committed separately from Phase C:
+
+- `src/lib/theme.ts` — framework-free core: `localStorage` key
+  (`nexanote:theme`), preference validation, system-preference detection,
+  `resolveTheme`, and the single `applyResolvedTheme` DOM effect
+  (toggles a `dark` class on `<html>`).
+- `src/state/themeStore.ts` — Zustand store wrapping that core, plus a
+  `matchMedia` "change" listener that re-resolves only while the user's
+  preference is `"system"` (an explicit light/dark choice is never
+  silently overridden by an OS change).
+- `index.html` — a small inline synchronous script applying the
+  persisted theme before first paint (anti-flash), using the same
+  storage key/logic duplicated intentionally (documented in a comment
+  as manually kept in sync, since it must run dependency-free in
+  `<head>`).
+- `src/App.css` — `.dark` class block redefining every existing
+  `--token-*` CSS variable (dark palette), plus `color-scheme: light`/
+  `dark` on `:root`/`.dark` so native scrollbars/form controls follow
+  theme too. No component-level changes were needed since every
+  component already consumes the `bg-background`/`text-foreground`/etc.
+  Tailwind aliases built on those tokens.
+- `src/components/editor/BlockNoteEditor.tsx` — `theme="light"` (hardcoded)
+  replaced with `theme={resolvedTheme}` from the store.
+- `src/views/SettingsView.tsx` (new) + `/settings` route in
+  `AppRoutes.tsx` + a Settings sidebar link — a Light/Dark/System radio
+  group.
+- `src/testing/setupTests.ts` — added a `window.matchMedia` polyfill
+  (jsdom has none at all), since `themeStore.ts` is now a transitive
+  import of `BlockNoteEditor.tsx` and every editor test would otherwise
+  fail at import time, not just theme-specific tests.
+- Tests added: `src/lib/__tests__/theme.test.ts` (7),
+  `src/state/__tests__/themeStore.test.ts` (5, including "OS change
+  never overrides an explicit preference" and "only one localStorage
+  key is ever written"), `src/views/__tests__/SettingsView.test.tsx` (3).
+- **Manually verified in a real browser** (WebKit via Playwright,
+  against `e2e/fixtures/harness.html` — the existing real-browser test
+  fixture, not jsdom): switching to Dark visually re-themes the
+  sidebar, Settings panel, details panel, and the BlockNote editor
+  itself (block placeholder, toolbar) in one screenshot-verified pass;
+  confirmed the `dark` class is already present immediately after
+  `page.reload()`, proving no flash-of-wrong-theme. The throwaway spec
+  used for this was deleted afterward — it was a manual verification
+  aid, not a permanent addition to `e2e/`.
+- Gates run and green after this slice: typecheck, lint, `cargo fmt
+  --check`, `cargo clippy -D warnings`, `cargo test` (72), Vitest (504,
+  up from 489 — the 15 new theme tests), `npm run build`, Playwright
+  (65, unchanged — no e2e regressions from the sidebar/route changes).
+
+Deliberately **not** done in this slice (kept for a later Phase D
+sub-slice, per "prefer several small professional slices"):
+workspace preferences (font size, page width persistence, sidebar
+width, reduced motion, spellcheck), a documented editor-block
+completeness audit (D.3), table/callout blocks (D.4/D.5), table of
+contents (D.6), page metadata display (D.7), navigation polish (D.8),
+keyboard shortcuts help dialog (D.9).
+
 ## Next immediate action
 
-Proceed to Phase D (theme system, workspace polish, essential editor
-blocks) per the priority order in the standing autonomous-continuation
-brief. No blockers.
+Continue Phase D: workspace preferences (font size / page width /
+sidebar width persisted to `localStorage`, following the same pattern
+as the theme store) and the editor-block completeness pass (D.3),
+before moving to table/callout blocks. No blockers.
 
 ## Safe resume command
 

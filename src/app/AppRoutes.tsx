@@ -4,6 +4,7 @@ import { HomeView } from "../views/HomeView";
 import { PageView } from "../views/PageView";
 import { TrashView } from "../views/TrashView";
 import { BackupsView } from "../views/BackupsView";
+import { SettingsView } from "../views/SettingsView";
 
 /**
  * Route tree, separated from the router wrapper (`AppRouter.tsx`) so tests
@@ -18,6 +19,7 @@ export function AppRoutes() {
         <Route path="/page/:pageId" element={<PageView />} />
         <Route path="/trash" element={<TrashView />} />
         <Route path="/backups" element={<BackupsView />} />
+        <Route path="/settings" element={<SettingsView />} />
       </Route>
     </Routes>
   );

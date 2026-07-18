@@ -33,6 +33,10 @@
  * only — no remote fonts or assets, so the app stays fully offline.
  */
 :root {
+  /* Lets the WebKit engine pick matching native scrollbar/form-control
+     chrome per theme, instead of always rendering light-mode scrollbars
+     in dark mode. */
+  color-scheme: light;
   --token-background: 255 255 255;
   --token-foreground: 15 23 42;
   --token-muted: 241 245 249;
@@ -44,6 +48,30 @@
   --token-destructive-foreground: 255 255 255;
   --token-sidebar: 249 250 251;
   --token-sidebar-foreground: 30 41 59;
+}
+
+/*
+ * Dark theme token overrides (Phase D). Toggled via a `dark` class on
+ * `<html>` (see src/lib/theme.ts, src/state/themeStore.ts) rather than a
+ * pure `prefers-color-scheme` media query, so an explicit user choice can
+ * override the OS setting — "system" mode re-applies this class from a
+ * `matchMedia` listener instead. Every component already consumes the
+ * `bg-background`/`text-foreground`/etc. Tailwind aliases below, so no
+ * component-level changes were needed to support dark mode.
+ */
+.dark {
+  color-scheme: dark;
+  --token-background: 15 17 21;
+  --token-foreground: 226 232 240;
+  --token-muted: 30 33 40;
+  --token-muted-foreground: 148 163 184;
+  --token-border: 45 49 58;
+  --token-accent: 96 148 255;
+  --token-accent-foreground: 15 17 21;
+  --token-destructive: 248 113 113;
+  --token-destructive-foreground: 15 17 21;
+  --token-sidebar: 20 22 27;
+  --token-sidebar-foreground: 203 213 225;
 }
 
 @theme {

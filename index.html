@@ -4,7 +4,25 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tauri + React + Typescript</title>
+    <title>NexaNote</title>
+    <script>
+      // Anti-flash: apply the persisted theme before first paint, using
+      // the same storage key/resolution rules as src/lib/theme.ts (kept
+      // in sync manually — this must stay dependency-free and run
+      // synchronously in <head>, so it cannot import that module).
+      (function () {
+        try {
+          var stored = window.localStorage.getItem("nexanote:theme");
+          var preference = stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+          var isDark =
+            preference === "dark" ||
+            (preference === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (isDark) document.documentElement.classList.add("dark");
+        } catch (e) {
+          // localStorage unavailable — default to light, matching readStoredThemePreference's fallback.
+        }
+      })();
+    </script>
   </head>
 
   <body>

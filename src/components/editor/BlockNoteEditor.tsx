@@ -16,6 +16,7 @@ import { SaveStatusIndicator } from "./SaveStatusIndicator";
 import { NexaNoteDragHandleMenu } from "./NexaNoteDragHandleMenu";
 import { PageWidthToggle } from "./PageWidthToggle";
 import { useUiStore } from "../../state/uiStore";
+import { useThemeStore } from "../../state/themeStore";
 import { PageIdProvider } from "../../lib/blocks/pageIdContext";
 import { useAttachmentRepository } from "../../app/RepositoryContext";
 import { importAttachmentFile } from "../../lib/attachments/attachmentService";
@@ -105,6 +106,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
   );
 
   const widthMode = useUiStore((s) => s.pageWidthModes.get(pageId) ?? "normal");
+  const resolvedTheme = useThemeStore((s) => s.resolved);
   const attachmentRepository = useAttachmentRepository();
 
   /**
@@ -167,7 +169,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
         <PageIdProvider pageId={pageId}>
           <BlockNoteView
             editor={editor}
-            theme="light"
+            theme={resolvedTheme}
             slashMenu={false}
             sideMenu={false}
             filePanel={false}

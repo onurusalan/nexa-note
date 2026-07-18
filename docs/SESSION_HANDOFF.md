@@ -4,30 +4,43 @@ This file tracks cross-session state for autonomous continuation. It must
 never contain secrets, database contents, page text, attachment paths, or
 other user content — only repository/process state.
 
-## Current status (2026-07-18, continuation session)
+## Current status (2026-07-19, voice-first continuation session)
 
 - **Branch:** `main` (no remote configured — local-only repository)
 - **Working tree:** clean immediately after each commit below
-- **Current phase:** Phase C, D.1, D.2 complete and committed. D.3
-  partially complete (table shipped; callout re-attempted and reverted
-  again; table of contents not yet done) and committed as its own slice.
-  D.4 (page metadata/navigation/shortcuts) not yet started. Phase E
-  (search/command palette) and Phase F (links/backlinks/properties) not
-  started.
-- **Commits from the prior session (context, not this one):**
+- **Starting HEAD this session:** `86c1314` ("Expand NexaNote essential
+  editor blocks") — verified against real `git log`, not trusted from
+  the previous handoff's summary text alone (that summary undercounted
+  its own commit list by one in prose, though the git history itself
+  was correct — worth independently checking `git log`, not just a
+  prior session's self-report, every time).
+- **Current phase:** Phase C, D.1, D.2, D.3(partial) complete. Phase G
+  (local audio notes) now complete — see below. Transcription/live
+  dictation (Phase E/F of the voice-first brief) investigated and
+  explicitly deferred, not implemented (see
+  docs/AUDIO_NOTES_ARCHITECTURE.md "Transcription and Dictation
+  Status"). D.3.13 (table of contents), D.4, editor keyboard/layout
+  polish (Tab/indent/alignment/focus mode/find-replace), professional
+  table CSV import/export, and page metrics from the voice-first
+  brief's later phases are **not started** — this session prioritized
+  the audio slice per the brief's own stated top priority and ran out
+  of scope to reach the editor-experience phases.
+- **Commits from before this session (context):**
   1. "Add NexaNote version history and recovery" (Phase C)
   2. "Add NexaNote theme system" (Phase D.1)
-- **Commits from this continuation session, in order:**
   3. "Add NexaNote workspace preferences" (Phase D.2)
-  4. "Expand NexaNote essential editor blocks" (Phase D.3 — table added,
-     callout re-attempted/reverted; committed at the end of this session)
+  4. "Expand NexaNote essential editor blocks" (Phase D.3, table+callout)
+- **Commit from this session:**
+  5. "Add NexaNote local audio notes" (Phase G — see below; committed
+     at the end of this session)
 
 This session started by re-verifying repo state from scratch (per the
-brief's Phase 0 requirement) rather than trusting the previous handoff
-blindly: confirmed HEAD, clean tree, no remote, and ran the full baseline
-gate suite (typecheck/lint/cargo fmt+clippy+test/Vitest/Playwright/build)
-against the tree exactly as the prior session left it, before making any
-change.
+brief's Phase 0 requirement): confirmed HEAD, clean tree, no remote, no
+concurrent process modifying the repo (two `git status` snapshots taken
+apart, identical), and ran the full baseline gate suite
+(typecheck/lint/cargo fmt+clippy+test/Vitest/Playwright/build) against
+the tree exactly as the prior session left it before making any change —
+all green: 72 Rust, 538 Vitest, 74 Playwright.
 
 ## What happened this session
 
@@ -337,27 +350,115 @@ added), `npm run build`. Manually verified in a real browser: table
 insertion/typing/hover row-column-add handles all work correctly
 (screenshots reviewed).
 
+## Phase G — Local Audio Notes (completed this session)
+
+Full detail in `docs/AUDIO_NOTES_ARCHITECTURE.md` — this is a summary
+for handoff purposes.
+
+**Shipped**: recording (via `getUserMedia`/`MediaRecorder`, no native
+bridge needed), local file import (WAV/M4A — MP3 deliberately excluded,
+not validated), a custom `audioNote` BlockNote block (full player:
+play/pause/seek/skip±10s/mute/speed/caption/replace/reveal/open-
+externally/missing-state/**unsupported-audio-state**), migration
+`0006_audio_attachments` (audio kind + duration/codec/sample-rate/
+channel metadata, plus an empty forward-looking `audio_transcripts`
+table), `src-tauri/Info.plist` (new — `NSMicrophoneUsageDescription`
+only, verified present in a real built `.app`'s merged Info.plist via
+`npm run tauri build -- --debug`), and CSP/asset-protocol-scope updates
+for `<audio>` playback (`media-src` didn't exist in the CSP before this
+session at all — worth knowing if audio/video CSP issues come up again).
+
+**Two real bugs found and fixed during this session**, not just
+features added:
+1. **Block-type schema collision**: the custom audio block was
+   initially registered as `"audio"`, the same key BlockNote's own
+   stock `audio` block uses — this caused BlockNote's stock block to
+   render instead of the custom one on some insertions, non-
+   deterministically. Fixed by renaming to `"audioNote"`, mirroring the
+   existing `genericFile`-not-`file` precedent. **If any future custom
+   block is added, check whether BlockNote already ships a stock block
+   under the same type name first** — `defaultBlockSpecs` in
+   `@blocknote/core` lists them (`paragraph, heading, bulletListItem,
+   checkListItem, codeBlock, divider, file, heading, image,
+   numberedListItem, paragraph, quote, table, toggleListItem, video,
+   audio`).
+2. **Missing vs. unsupported audio conflation**: the `<audio>` element's
+   `onerror` handler was setting the same `"missing"` state as a failed
+   attachment lookup, so a file that resolved successfully but couldn't
+   be decoded/played looked identical to a genuinely absent file. Found
+   via a flaky Playwright test (a fake, non-decodable test blob's real
+   async decode-failure raced the successful attachment resolution).
+   Fixed with a distinct `"unsupported"` state — a real product
+   improvement, not just a test workaround. The test fixture was also
+   fixed to use genuinely valid, decodable WAV bytes.
+
+**Explicitly not implemented, per the brief's own fallback clause**:
+on-device transcription and live dictation (Phases E/F of the
+voice-first brief). This requires a genuine Swift/AVFoundation+Speech
+native bridge — real Xcode development, entitlements, and device-level
+permission/recognizer testing this environment cannot responsibly
+perform or verify. No transcription UI, no `/dictate` command, and no
+`NSSpeechRecognitionUsageDescription` exist anywhere in the shipped
+code. The `audio_transcripts` table exists (empty) purely so a future
+session implementing this doesn't need a schema migration to start.
+
+**Backup/version-history/recovery/trash integration required zero code
+changes** — all four were already written kind-agnostically (no `WHERE
+kind = ...` filters anywhere in the relevant Rust/TS code), proven with
+a new dedicated Rust test rather than just asserted.
+
+**Gates green after this slice**: typecheck, lint, cargo fmt/clippy,
+Rust 82 (up from 72 baseline), Vitest 567 (up from 538), Playwright 79
+(up from 74 — 5 new audio tests + 2 existing tests updated to expect
+"Audio" now appearing in the slash menu, no longer forbidden), `npm run
+build`, and a full `npm run tauri build -- --debug` producing a real
+`.app`/`.dmg` with the Info.plist merge independently verified via
+`plutil -p`.
+
+**Manual verification performed**: screenshots at every recorder stage
+(idle/ready/recording-with-live-timer/preview-with-native-transport-
+controls/saved-with-full-custom-player) captured via the real-browser
+Playwright harness and reviewed directly — not merely asserted by a
+test. **Not performed** (requires real macOS GUI interaction this
+environment cannot do): driving the packaged `.app` with a physical
+microphone through a real System Settings permission dialog. If you
+have terminal + GUI access to this Mac, the manual checklist worth
+running is: launch `src-tauri/target/debug/bundle/macos/NexaNote.app`
+(or `npm run tauri dev`), create a page, use the sidebar/slash-menu
+"Audio" command, click **Record audio note → Start recording**, confirm
+the real macOS microphone permission dialog appears (with the usage
+description text above), speak for a few seconds, **Stop → Save to
+page**, confirm the block plays back real audio, then **Replace** with
+an unimportant local `.wav`/`.m4a` file to confirm import too.
+
 ## Next immediate action
 
-Continue Phase D: D.3.13 (table of contents — a derived, read-only right-
-panel/inline component, not duplicated editor data; see the workspace
-preferences' `showTableOfContents` field, deliberately not yet added to
-the schema until this feature exists) or move to D.4 (page metadata,
-duplicate page, recent pages, keyboard shortcut registry) — either order
-is coherent since they're independent. No blockers.
+Continue the voice-first brief's later phases in order: H (context-aware
+Tab/indent), I (text alignment), J (centered layout/focus mode), K
+(find and replace), L (professional table CSV import/export — the table
+block itself already ships), M (table of contents — this is the same
+work item as the earlier D.3.13 note below), N (page metrics). Table of
+contents specifically: a derived, read-only right-panel/inline
+component, not duplicated editor data — see the workspace preferences'
+absence of a `showTableOfContents` field (deliberately not added until
+this feature exists). No blockers for any of these; they're independent
+of each other and of the now-complete audio slice.
 
 ## Safe resume command
 
 ```
 cd /Users/macbook/Desktop/Projects/Nexa-Note
 git status --short   # should be clean
-git log -5 --oneline
+git log -6 --oneline
 npm run typecheck && npm run lint && cargo test && npm run test -- --run && npx playwright test
 ```
 
 ## Last verified Git state
 
 - Toplevel: `/Users/macbook/Desktop/Projects/Nexa-Note` (confirmed via
-  `git rev-parse --show-toplevel` before any write)
+  `git rev-parse --show-toplevel` before any write, every session)
 - No git remote configured — nothing has been or will be pushed
 - No destructive git operations were used this session
+- `src-tauri/target/` contains a real debug build + `.app`/`.dmg` from
+  this session's `npm run tauri build -- --debug` verification run —
+  gitignored, not staged, harmless to leave or delete

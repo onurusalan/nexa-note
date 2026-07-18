@@ -348,6 +348,45 @@ phases build on earlier phases' schema and architecture.
   present) + 2 existing Playwright tests updated to expect "Table" in
   the slash menu.
 
+## Phase G — Local Audio Notes — **recording/import/playback complete; transcription and live dictation deferred**
+
+- **Goal**: record or import a voice note, keep it playable inside a
+  page, fully offline.
+- **Included**: `getUserMedia`/`MediaRecorder`-based local recording
+  (no native bridge needed for this part — see
+  [AUDIO_NOTES_ARCHITECTURE.md](AUDIO_NOTES_ARCHITECTURE.md) "Native
+  Bridge Decision"), local file import (WAV/M4A only — MP3 deliberately
+  excluded, not validated), a custom `audioNote` block (named to avoid
+  a real, reproducible collision with BlockNote's own stock `audio`
+  block type) with a full player (play/pause/seek/skip/mute/speed/
+  caption/replace/reveal/open-externally), migration `0006` (audio
+  attachment kind + metadata columns + an empty, forward-looking
+  `audio_transcripts` table), and zero required changes to backup/
+  version-history/recovery/trash (all were already kind-agnostic).
+- **Explicitly excluded this phase**: on-device transcription and live
+  dictation — investigated, requires a genuine Swift/Speech-framework
+  native bridge outside this session's verifiable scope; no
+  transcription UI or `/dictate` command exists anywhere in the shipped
+  code (no fake button). See
+  [AUDIO_NOTES_ARCHITECTURE.md](AUDIO_NOTES_ARCHITECTURE.md)
+  "Transcription and Dictation Status" for the full reasoning and what
+  a future attempt would need.
+- **Main files/modules**: `src-tauri/src/attachments.rs` (`store_audio`),
+  `src-tauri/Info.plist` (new — microphone usage description),
+  `src/lib/audio/{audioRecorder,audioPlaybackCoordinator}.ts`,
+  `src/hooks/useAudioRecorder.ts`, `src/lib/blocks/audioBlock.tsx`.
+- **Database changes**: migration `0006_audio_attachments`.
+- **Tests**: 12 new Rust attachment tests + 1 new Rust backup test (82
+  total), 9 new migration tests, ~30 new Vitest tests across audio
+  recorder/coordinator/block/repository, 5 new Playwright tests
+  (`e2e/audioBlock.spec.ts`) using a deterministic fake
+  `MediaRecorder`/`getUserMedia` (the real microphone is never used in
+  automated tests) — plus 2 existing Playwright tests updated to expect
+  "Audio" in the slash menu. A genuine flaky-test investigation during
+  this phase found and fixed a real bug (missing vs. unsupported/corrupt
+  audio were conflated into one state) — see the architecture doc's
+  "Testing Notes" for the full account.
+
 ## Phase 2C2 — Editor Extensions (Not Started)
 
 - **Goal**: everything still deferred from Phase 2B/2C1 above — a callout

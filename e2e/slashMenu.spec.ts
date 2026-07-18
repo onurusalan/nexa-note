@@ -119,9 +119,11 @@ test("does not open the menu for unsupported media/database commands", async ({ 
   // forbidden through Phase 2C1; Phase B added genuine local PDF/generic-
   // file support (see e2e/fileAttachments.spec.ts), so both are expected
   // here now. "Table" was forbidden through Phase D.2; Phase D.3 added
-  // genuine table support (see e2e/tableBlock.spec.ts), so it's expected
-  // here too now. Video/Audio remain unsupported.
-  for (const forbidden of ["Video", "Audio"]) {
+  // genuine table support (see e2e/tableBlock.spec.ts). "Audio" was
+  // forbidden here too until the voice-first session added genuine local
+  // audio recording/import support (see e2e/audioBlock.spec.ts), so it's
+  // expected here now as well. Video remains unsupported.
+  for (const forbidden of ["Video"]) {
     await expect(menu).not.toContainText(forbidden);
   }
 });

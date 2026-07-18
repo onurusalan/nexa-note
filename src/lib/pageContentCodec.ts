@@ -144,7 +144,7 @@ function sanitizeAttachmentBlockProps(props: unknown): unknown {
   return props;
 }
 
-const ATTACHMENT_BLOCK_TYPES = new Set(["image", "pdf", "genericFile"]);
+const ATTACHMENT_BLOCK_TYPES = new Set(["image", "pdf", "genericFile", "audioNote"]);
 
 /** A `pdf` block's `displayMode` must be `"card"` or `"embedded"` — any other stored value (corrupted content, a future rollback) falls back to `"card"`, the safer/lighter-weight default, rather than being trusted as-is. */
 function sanitizePdfBlockProps(props: unknown): unknown {
@@ -306,14 +306,19 @@ export function extractPlainText(blocks: EditorBlock[]): string {
       if (typeof b.props?.caption === "string" && b.props.caption.length > 0) {
         lines.push(b.props.caption);
       }
-    } else if (b.type === "pdf" || b.type === "genericFile") {
+    } else if (b.type === "pdf" || b.type === "genericFile" || b.type === "audioNote") {
       const name = typeof b.props?.name === "string" && b.props.name.length > 0 ? b.props.name : null;
       const caption = typeof b.props?.caption === "string" && b.props.caption.length > 0 ? b.props.caption : null;
       if (name || caption) {
-        const label = b.type === "pdf" ? "PDF" : "File";
+        const label = b.type === "pdf" ? "PDF" : b.type === "audioNote" ? "Audio" : "File";
         const body = [name, caption].filter((part): part is string => part !== null).join(" — ");
         lines.push(`[${label}: ${body}]`);
       }
+      // No approved-transcript line yet — transcription isn't implemented
+      // this session (see docs/AUDIO_NOTES_ARCHITECTURE.md "Transcription
+      // Status"). When it ships, an approved transcript's text is
+      // appended as a second line here, exactly like this comment's
+      // sibling case — never a partial/failed/discarded transcript.
     } else if (b.type === "table") {
       const text = extractTableText(b.content);
       if (text.length > 0) lines.push(text);

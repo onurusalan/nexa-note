@@ -5,15 +5,19 @@ import {
   AttachmentDatabaseFailureError,
   AttachmentPermissionFailureError,
   AttachmentWriteFailureError,
+  AudioTooLargeError,
   FileTooLargeError,
   ImageTooLargeError,
+  InvalidAudioError,
   InvalidImageError,
   InvalidPdfError,
   PdfTooLargeError,
+  UnsupportedAudioTypeError,
   UnsupportedFileTypeError,
   UnsupportedImageTypeError,
 } from "../../domain/errors";
 import {
+  MAX_AUDIO_SIZE_BYTES,
   MAX_GENERIC_FILE_SIZE_BYTES,
   MAX_IMAGE_SIZE_BYTES,
   MAX_PDF_SIZE_BYTES,
@@ -22,7 +26,7 @@ import {
   type AttachmentKind,
 } from "../../domain/attachment";
 
-/** Matches `AttachmentImportResult` in `src-tauri/src/attachments.rs` (serde `camelCase`). `kind` mirrors `AttachmentKind`'s `#[serde(rename_all = "snake_case")]` output (`"image" | "pdf" | "generic_file"`). */
+/** Matches `AttachmentImportResult` in `src-tauri/src/attachments.rs` (serde `camelCase`). `kind` mirrors `AttachmentKind`'s `#[serde(rename_all = "snake_case")]` output (`"image" | "pdf" | "generic_file" | "audio"`). */
 interface RustAttachmentImportResult {
   kind: AttachmentKind;
   relativePath: string;
@@ -31,6 +35,10 @@ interface RustAttachmentImportResult {
   sha256: string;
   width: number | null;
   height: number | null;
+  durationMs: number | null;
+  audioCodec: string | null;
+  sampleRateHz: number | null;
+  channelCount: number | null;
   originalName?: string | null;
 }
 
@@ -46,15 +54,15 @@ export interface ImportedAttachment {
  * reject anyway. Rust re-validates every one of these independently (real
  * content sniffing decides the actual `kind`, not this guess) and is the
  * true authority; this only avoids a slow round-trip for the common case
- * of an obviously-oversized file. Uses the largest of the three limits
- * (`MAX_PDF_SIZE_BYTES`) since the *real* kind isn't known client-side yet.
+ * of an obviously-oversized file. Uses the largest of the four limits
+ * (`MAX_AUDIO_SIZE_BYTES`) since the *real* kind isn't known client-side yet.
  */
 function assertNotObviouslyOversized(file: File): void {
   if (file.size === 0) {
     throw new UnsupportedFileTypeError("file is empty");
   }
-  if (file.size > MAX_PDF_SIZE_BYTES) {
-    throw new FileTooLargeError(file.size, MAX_PDF_SIZE_BYTES);
+  if (file.size > MAX_AUDIO_SIZE_BYTES) {
+    throw new FileTooLargeError(file.size, MAX_AUDIO_SIZE_BYTES);
   }
 }
 
@@ -76,6 +84,12 @@ function mapImportError(raw: unknown, fileSizeBytes: number): Error {
       return new FileTooLargeError(fileSizeBytes, MAX_GENERIC_FILE_SIZE_BYTES);
     case "unsupported_file_type":
       return new UnsupportedFileTypeError("file content is not a supported type");
+    case "audio_too_large":
+      return new AudioTooLargeError(fileSizeBytes, MAX_AUDIO_SIZE_BYTES);
+    case "unsupported_audio_type":
+      return new UnsupportedAudioTypeError("file content is not a supported audio format");
+    case "invalid_audio":
+      return new InvalidAudioError("file could not be validated as audio");
     case "invalid_file":
       return new UnsupportedFileTypeError("file is empty or could not be read");
     case "attachment_permission_failure":
@@ -132,6 +146,10 @@ export async function importAttachmentFile(
       width: imported.width,
       height: imported.height,
       pageCount: null,
+      durationMs: imported.durationMs,
+      audioCodec: imported.audioCodec,
+      sampleRateHz: imported.sampleRateHz,
+      channelCount: imported.channelCount,
     });
     return { attachment, uri: createAttachmentUri(attachment.id) };
   } catch (error) {

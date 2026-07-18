@@ -538,8 +538,14 @@ did not happen.
 file blocks (txt/md/csv/json/zip/docx/xlsx/pptx) are no longer deferred —
 see [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md).
 
-Still deferred: audio, video, remote image/URL insertion, remote embeds,
-image editing/cropping/filters, HEIC/SVG/TIFF/BMP/ICO support, attachment
+**Superseded**: audio is no longer deferred — a fourth attachment kind
+(`kind = 'audio'`, migration `0006_audio_attachments`) reuses this exact
+hash-sharded/deduplicated/staged-then-finalized pipeline unchanged in
+shape, at `attachments/audio/<hash[0:2]>/<hash[2:4]>/<hash>.<wav|m4a>` —
+see [AUDIO_NOTES_ARCHITECTURE.md](AUDIO_NOTES_ARCHITECTURE.md).
+
+Still deferred: video, remote image/URL insertion, remote embeds, image
+editing/cropping/filters, HEIC/SVG/TIFF/BMP/ICO support, attachment
 encryption/compression, thumbnail generation, automatic orphan cleanup.
 
 **Superseded by Phase C**: page version history is no longer deferred — see

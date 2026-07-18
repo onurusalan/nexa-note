@@ -58,6 +58,12 @@ export function toUserMessage(error: unknown): string {
         return "This file type is not supported.";
       case "FILE_TOO_LARGE":
         return "This file is too large.";
+      case "UNSUPPORTED_AUDIO_TYPE":
+        return "This audio type is not supported.";
+      case "AUDIO_TOO_LARGE":
+        return "This audio file is too large.";
+      case "INVALID_AUDIO":
+        return "This audio could not be imported.";
       case "VERSION_NOT_FOUND":
         return "This version could not be found.";
       case "VERSION_INVALID":

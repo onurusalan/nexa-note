@@ -14,7 +14,12 @@ generic-file rows — see [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md)).
 **As of Phase C, `page_versions`, `page_recovery_drafts`, and
 `backup_records` are also implemented** (migration `0005_page_versions` —
 see below, [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md),
-and [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md)).
+and [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md)). **`attachments` was
+generalized again** (migration `0006_audio_attachments`) to add
+`kind = 'audio'` and nullable `duration_ms`/`audio_codec`/
+`sample_rate_hz`/`channel_count` columns, and a new, currently-empty
+`audio_transcripts` table was created additively — see
+[AUDIO_NOTES_ARCHITECTURE.md](AUDIO_NOTES_ARCHITECTURE.md).
 `application_settings` and `search_index` remain design-only, not yet
 created by any migration.
 

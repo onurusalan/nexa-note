@@ -26,10 +26,24 @@ export const ALLOWED_GENERIC_FILE_MIME_TYPES = [
 ] as const;
 export type AllowedGenericFileMimeType = (typeof ALLOWED_GENERIC_FILE_MIME_TYPES)[number];
 
+/**
+ * Real, container-signature-verified audio MIME types NexaNote accepts —
+ * see docs/AUDIO_NOTES_ARCHITECTURE.md "Supported Audio Formats". MP3 is
+ * deliberately excluded: unlike WAV (trivial RIFF header parse) and M4A
+ * (macOS's own native recording/playback format, `ftyp` box signature),
+ * validating an MP3 frame stream correctly would need a real frame-sync
+ * parser, and this session had no way to verify decode/playback in a
+ * packaged macOS build — the conservative choice per the architecture
+ * doc's own "only enable formats actually validated" guidance.
+ */
+export const ALLOWED_AUDIO_MIME_TYPES = ["audio/mp4", "audio/wav"] as const;
+export type AllowedAudioMimeType = (typeof ALLOWED_AUDIO_MIME_TYPES)[number];
+
 export const ALLOWED_ATTACHMENT_MIME_TYPES = [
   ...ALLOWED_IMAGE_MIME_TYPES,
   PDF_MIME_TYPE,
   ...ALLOWED_GENERIC_FILE_MIME_TYPES,
+  ...ALLOWED_AUDIO_MIME_TYPES,
 ] as const;
 export type AllowedAttachmentMimeType = (typeof ALLOWED_ATTACHMENT_MIME_TYPES)[number];
 
@@ -44,9 +58,13 @@ export const MAX_IMAGE_TOTAL_PIXELS = 100_000_000;
 export const MAX_PDF_SIZE_BYTES = 150 * 1024 * 1024;
 /** 100 MB. Mirrors `MAX_GENERIC_FILE_SIZE_BYTES` in `src-tauri/src/attachments.rs`. See docs/PDF_ARCHITECTURE.md "Size Limits". */
 export const MAX_GENERIC_FILE_SIZE_BYTES = 100 * 1024 * 1024;
+/** 500 MB. Mirrors `MAX_AUDIO_SIZE_BYTES` in `src-tauri/src/attachments.rs`. See docs/AUDIO_NOTES_ARCHITECTURE.md "Recording and Import Limits". */
+export const MAX_AUDIO_SIZE_BYTES = 500 * 1024 * 1024;
+/** Four hours — the recorder UI's own hard stop; the import size limit above is what the Rust layer actually enforces for any audio file regardless of source. */
+export const MAX_RECORDING_DURATION_MS = 4 * 60 * 60 * 1000;
 
-/** Mirrors `AttachmentKind` in `src-tauri/src/attachments.rs` and the `kind` CHECK constraint added by migration 0004. */
-export const ATTACHMENT_KINDS = ["image", "pdf", "generic_file"] as const;
+/** Mirrors `AttachmentKind` in `src-tauri/src/attachments.rs` and the `kind` CHECK constraint added by migration 0006. */
+export const ATTACHMENT_KINDS = ["image", "pdf", "generic_file", "audio"] as const;
 export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 export const attachmentKindSchema = z.enum(ATTACHMENT_KINDS);
 
@@ -66,6 +84,11 @@ export interface Attachment {
   height: number | null;
   /** PDF page count. Never populated by the import pipeline in this phase — see docs/PDF_ARCHITECTURE.md "Page Count". Reserved for a future backfill. */
   pageCount: number | null;
+  /** Present only when `kind === "audio"`, and even then only when reliably known — see migration 0006's doc comment. */
+  durationMs: number | null;
+  audioCodec: string | null;
+  sampleRateHz: number | null;
+  channelCount: number | null;
   createdAt: string;
   updatedAt: string;
   detachedAt: string | null;
@@ -82,9 +105,13 @@ export interface CreateAttachmentInput {
   width: number | null;
   height: number | null;
   pageCount: number | null;
+  durationMs: number | null;
+  audioCodec: string | null;
+  sampleRateHz: number | null;
+  channelCount: number | null;
 }
 
-/** Raw `attachments` row shape as returned by the SQL driver, matching migration 0004's schema. */
+/** Raw `attachments` row shape as returned by the SQL driver, matching migration 0006's schema. */
 export const attachmentRowSchema = z.object({
   id: uuidSchema,
   page_id: uuidSchema,
@@ -97,6 +124,10 @@ export const attachmentRowSchema = z.object({
   width: z.number().int().positive().nullable(),
   height: z.number().int().positive().nullable(),
   page_count: z.number().int().positive().nullable(),
+  duration_ms: z.number().int().nonnegative().nullable(),
+  audio_codec: z.string().nullable(),
+  sample_rate_hz: z.number().int().positive().nullable(),
+  channel_count: z.number().int().positive().nullable(),
   created_at: isoTimestampSchema,
   updated_at: isoTimestampSchema,
   detached_at: isoTimestampSchema.nullable(),
@@ -116,6 +147,10 @@ export function rowToAttachment(row: AttachmentRow): Attachment {
     width: row.width,
     height: row.height,
     pageCount: row.page_count,
+    durationMs: row.duration_ms,
+    audioCodec: row.audio_codec,
+    sampleRateHz: row.sample_rate_hz,
+    channelCount: row.channel_count,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     detachedAt: row.detached_at,

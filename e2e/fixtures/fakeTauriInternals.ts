@@ -75,6 +75,70 @@ function decodeImageDimensions(blob: Blob): Promise<{ width: number; height: num
 const MAX_IMAGE_SIZE_BYTES = 25 * 1024 * 1024;
 const MAX_PDF_SIZE_BYTES = 150 * 1024 * 1024;
 const MAX_GENERIC_FILE_SIZE_BYTES = 100 * 1024 * 1024;
+const MAX_AUDIO_SIZE_BYTES = 500 * 1024 * 1024;
+
+interface AudioSniffResult {
+  mimeType: string;
+  ext: string;
+  audioCodec: string | null;
+  sampleRateHz: number | null;
+  channelCount: number | null;
+  durationMs: number | null;
+}
+
+/** Mirrors `store_audio` in `src-tauri/src/attachments.rs`: RIFF/WAVE signature (with an exact WAV `fmt ` chunk parse for metadata) or an MP4/M4A `ftyp` box at byte offset 4. */
+function sniffAudio(bytes: Uint8Array): AudioSniffResult | null {
+  const ascii = (start: number, len: number) =>
+    bytes.length >= start + len
+      ? String.fromCharCode(...Array.from(bytes.slice(start, start + len)))
+      : "";
+
+  if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WAVE") {
+    let sampleRateHz: number | null = null;
+    let channelCount: number | null = null;
+    let durationMs: number | null = null;
+    let byteRate: number | null = null;
+    let dataSize: number | null = null;
+    let offset = 12;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    while (offset + 8 <= bytes.length) {
+      const chunkId = ascii(offset, 4);
+      const chunkSize = view.getUint32(offset + 4, true);
+      if (chunkId === "fmt " && offset + 8 + 16 <= bytes.length) {
+        channelCount = view.getUint16(offset + 10, true);
+        sampleRateHz = view.getUint32(offset + 12, true);
+        byteRate = view.getUint32(offset + 16, true);
+      } else if (chunkId === "data") {
+        dataSize = chunkSize;
+      }
+      offset += 8 + chunkSize + (chunkSize % 2);
+    }
+    if (byteRate && byteRate > 0 && dataSize !== null) {
+      durationMs = Math.round((dataSize / byteRate) * 1000);
+    }
+    return {
+      mimeType: "audio/wav",
+      ext: "wav",
+      audioCodec: "pcm",
+      sampleRateHz,
+      channelCount,
+      durationMs,
+    };
+  }
+
+  if (ascii(4, 4) === "ftyp") {
+    return {
+      mimeType: "audio/mp4",
+      ext: "m4a",
+      audioCodec: null,
+      sampleRateHz: null,
+      channelCount: null,
+      durationMs: null,
+    };
+  }
+
+  return null;
+}
 
 const GENERIC_TEXT_EXTENSIONS: Record<string, string> = {
   txt: "text/plain",
@@ -95,7 +159,7 @@ function looksLikeText(bytes: Uint8Array): boolean {
 
 async function finalizeBytes(
   bytes: Uint8Array,
-  kindDir: "images" | "pdf" | "files",
+  kindDir: "images" | "pdf" | "files" | "audio",
   ext: string,
   mimeType: string,
 ): Promise<string> {
@@ -139,6 +203,10 @@ async function importAttachmentFromBytes(args: {
       sha256: hash,
       width: dims.width,
       height: dims.height,
+      durationMs: null,
+      audioCodec: null,
+      sampleRateHz: null,
+      channelCount: null,
       originalName: args.originalName ?? null,
     };
   }
@@ -156,6 +224,36 @@ async function importAttachmentFromBytes(args: {
       sha256: hash,
       width: null,
       height: null,
+      durationMs: null,
+      audioCodec: null,
+      sampleRateHz: null,
+      channelCount: null,
+      originalName: args.originalName ?? null,
+    };
+  }
+
+  // Audio branch — RIFF/WAVE and MP4/M4A (`ftyp` box) signature checks,
+  // mirroring `store_audio` in `src-tauri/src/attachments.rs`. WAV
+  // duration/sample-rate/channel-count are read straight out of the
+  // standard 44-byte `fmt ` header, the same fields Rust computes; M4A's
+  // container isn't parsed here (or in Rust) so those stay `null`.
+  const audioSniff = sniffAudio(bytes);
+  if (audioSniff) {
+    if (bytes.length > MAX_AUDIO_SIZE_BYTES) throw "audio_too_large";
+    const relativePath = await finalizeBytes(bytes, "audio", audioSniff.ext, audioSniff.mimeType);
+    const hash = await sha256Hex(bytes);
+    return {
+      kind: "audio",
+      relativePath,
+      mimeType: audioSniff.mimeType,
+      sizeBytes: bytes.length,
+      sha256: hash,
+      width: null,
+      height: null,
+      durationMs: audioSniff.durationMs,
+      audioCodec: audioSniff.audioCodec,
+      sampleRateHz: audioSniff.sampleRateHz,
+      channelCount: audioSniff.channelCount,
       originalName: args.originalName ?? null,
     };
   }
@@ -177,6 +275,10 @@ async function importAttachmentFromBytes(args: {
     sha256: hash,
     width: null,
     height: null,
+    durationMs: null,
+    audioCodec: null,
+    sampleRateHz: null,
+    channelCount: null,
     originalName: args.originalName ?? null,
   };
 }

@@ -17,6 +17,10 @@ function makeInput(pageId: string, overrides: Partial<CreateAttachmentInput> = {
     width: 800,
     height: 600,
     pageCount: null,
+    durationMs: null,
+    audioCodec: null,
+    sampleRateHz: null,
+    channelCount: null,
     ...overrides,
   };
 }
@@ -133,6 +137,10 @@ describe("attachmentRepository", () => {
         width: null,
         height: null,
         pageCount: 5,
+        durationMs: null,
+        audioCodec: null,
+        sampleRateHz: null,
+        channelCount: null,
       }),
     );
     expect(attachment.kind).toBe("pdf");
@@ -152,10 +160,60 @@ describe("attachmentRepository", () => {
         width: null,
         height: null,
         pageCount: null,
+        durationMs: null,
+        audioCodec: null,
+        sampleRateHz: null,
+        channelCount: null,
       }),
     );
     expect(attachment.kind).toBe("generic_file");
     expect(attachment.pageCount).toBeNull();
+  });
+
+  it("creates an audio attachment with duration/codec/sample-rate/channel metadata", async () => {
+    const page = await pages.createPage({ title: "Doc" });
+    const attachment = await attachments.createAttachment(
+      makeInput(page.id, {
+        kind: "audio",
+        originalName: "note.wav",
+        relativePath: "attachments/audio/aa/bb/hash.wav",
+        mimeType: "audio/wav",
+        width: null,
+        height: null,
+        pageCount: null,
+        durationMs: 4200,
+        audioCodec: "pcm",
+        sampleRateHz: 44_100,
+        channelCount: 1,
+      }),
+    );
+    expect(attachment.kind).toBe("audio");
+    expect(attachment.width).toBeNull();
+    expect(attachment.durationMs).toBe(4200);
+    expect(attachment.audioCodec).toBe("pcm");
+    expect(attachment.sampleRateHz).toBe(44_100);
+    expect(attachment.channelCount).toBe(1);
+  });
+
+  it("creates an M4A audio attachment with null metadata (duration/codec unknown for this container)", async () => {
+    const page = await pages.createPage({ title: "Doc" });
+    const attachment = await attachments.createAttachment(
+      makeInput(page.id, {
+        kind: "audio",
+        originalName: "voice.m4a",
+        relativePath: "attachments/audio/cc/dd/hash.m4a",
+        mimeType: "audio/mp4",
+        width: null,
+        height: null,
+        pageCount: null,
+        durationMs: null,
+        audioCodec: null,
+        sampleRateHz: null,
+        channelCount: null,
+      }),
+    );
+    expect(attachment.kind).toBe("audio");
+    expect(attachment.durationMs).toBeNull();
   });
 
   it("survives repository reinitialization against the same database file", async () => {

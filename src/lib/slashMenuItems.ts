@@ -6,7 +6,7 @@ import {
   getDefaultReactSlashMenuItems,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
-import { FileText, Paperclip } from "lucide-react";
+import { FileText, Mic, Paperclip } from "lucide-react";
 import { createElement } from "react";
 import type { NexaNoteEditor } from "./blockNoteSchema";
 
@@ -119,6 +119,15 @@ function buildFileCommandItems(editor: NexaNoteEditor): DefaultReactSuggestionIt
       icon: createElement(Paperclip, { size: 18 }),
       onItemClick: () => {
         insertOrUpdateBlockForSlashMenu(editor, { type: "genericFile" } as never);
+      },
+    },
+    {
+      title: "Audio",
+      group: SLASH_MENU_GROUPS.media,
+      aliases: ["audio", "voice", "recording", "record", "ses", "ses kaydı", "sesli not"],
+      icon: createElement(Mic, { size: 18 }),
+      onItemClick: () => {
+        insertOrUpdateBlockForSlashMenu(editor, { type: "audioNote" } as never);
       },
     },
   ];

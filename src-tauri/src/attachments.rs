@@ -33,6 +33,8 @@ const MAX_TOTAL_PIXELS: u64 = 100_000_000;
 const MAX_PDF_SIZE_BYTES: u64 = 150 * 1024 * 1024;
 /// 100 MB — see docs/PDF_ARCHITECTURE.md "Size Limits".
 const MAX_GENERIC_FILE_SIZE_BYTES: u64 = 100 * 1024 * 1024;
+/// 500 MB — see docs/AUDIO_NOTES_ARCHITECTURE.md "Recording and Import Limits".
+const MAX_AUDIO_SIZE_BYTES: u64 = 500 * 1024 * 1024;
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +42,7 @@ pub enum AttachmentKind {
     Image,
     Pdf,
     GenericFile,
+    Audio,
 }
 
 #[derive(Serialize, Debug)]
@@ -50,10 +53,17 @@ pub struct AttachmentImportResult {
     pub mime_type: String,
     pub size_bytes: u64,
     pub sha256: String,
-    /// Populated only for `kind: "image"`; `null` for PDFs and generic files.
+    /// Populated only for `kind: "image"`; `null` for every other kind.
     pub width: Option<u32>,
-    /// Populated only for `kind: "image"`; `null` for PDFs and generic files.
+    /// Populated only for `kind: "image"`; `null` for every other kind.
     pub height: Option<u32>,
+    /// Populated only for `kind: "audio"`, and even then only when reliably
+    /// known (exact for WAV via its header, `null` for M4A — see
+    /// `store_audio`'s doc comment).
+    pub duration_ms: Option<u64>,
+    pub audio_codec: Option<String>,
+    pub sample_rate_hz: Option<u32>,
+    pub channel_count: Option<u32>,
     pub original_name: Option<String>,
 }
 
@@ -176,6 +186,10 @@ fn store_image(
         sha256: hash_hex,
         width: Some(width),
         height: Some(height),
+        duration_ms: None,
+        audio_codec: None,
+        sample_rate_hz: None,
+        channel_count: None,
         original_name,
     })
 }
@@ -210,6 +224,10 @@ fn store_pdf(
         sha256: hash_hex,
         width: None,
         height: None,
+        duration_ms: None,
+        audio_codec: None,
+        sample_rate_hz: None,
+        channel_count: None,
         original_name,
     })
 }
@@ -340,6 +358,123 @@ fn store_generic_file(
         sha256: hash_hex,
         width: None,
         height: None,
+        duration_ms: None,
+        audio_codec: None,
+        sample_rate_hz: None,
+        channel_count: None,
+        original_name,
+    })
+}
+
+/// WAV `fmt ` chunk metadata, read by walking RIFF sub-chunks starting at
+/// byte 12 (right after the 12-byte `RIFF....WAVE` header) — see
+/// `store_audio`'s doc comment for why only WAV gets this and M4A doesn't.
+struct WavMetadata {
+    channel_count: u16,
+    sample_rate_hz: u32,
+    byte_rate: u32,
+    data_size: Option<u32>,
+}
+
+fn parse_wav_metadata(bytes: &[u8]) -> Option<WavMetadata> {
+    let mut channel_count = None;
+    let mut sample_rate_hz = None;
+    let mut byte_rate = None;
+    let mut data_size = None;
+
+    let mut offset = 12usize;
+    while offset + 8 <= bytes.len() {
+        let chunk_id = &bytes[offset..offset + 4];
+        let chunk_size = u32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().ok()?);
+        if chunk_id == b"fmt " && offset + 8 + 16 <= bytes.len() {
+            channel_count = Some(u16::from_le_bytes(
+                bytes[offset + 10..offset + 12].try_into().ok()?,
+            ));
+            sample_rate_hz = Some(u32::from_le_bytes(
+                bytes[offset + 12..offset + 16].try_into().ok()?,
+            ));
+            byte_rate = Some(u32::from_le_bytes(
+                bytes[offset + 16..offset + 20].try_into().ok()?,
+            ));
+        } else if chunk_id == b"data" {
+            data_size = Some(chunk_size);
+        }
+        // RIFF chunks are word-aligned: an odd-sized chunk has one pad byte.
+        offset += 8 + chunk_size as usize + (chunk_size as usize % 2);
+    }
+
+    Some(WavMetadata {
+        channel_count: channel_count?,
+        sample_rate_hz: sample_rate_hz?,
+        byte_rate: byte_rate?,
+        data_size,
+    })
+}
+
+/// Validates a WAV (`RIFF....WAVE`) or M4A/MP4 (`....ftyp`, `.` = any 4
+/// bytes — the box-size field) audio container signature and size limit.
+/// See docs/AUDIO_NOTES_ARCHITECTURE.md "Supported Audio Formats" for why
+/// MP3 is not accepted.
+///
+/// WAV's `fmt ` chunk gives exact `sample_rate_hz`/`channel_count`, and
+/// combined with the `data` chunk's byte size and the header's own byte
+/// rate, an exact `duration_ms` — all read directly from the
+/// uncompressed-PCM header with no external dependency. M4A's actual
+/// audio parameters live inside nested MPEG-4 boxes (`moov`/`trak`/
+/// `mdia`/`mdhd`, etc.) that would need a real parser to read reliably;
+/// rather than approximate or guess, every M4A metadata field is left
+/// `null` — see the module-level "Known Limitations" note in
+/// docs/AUDIO_NOTES_ARCHITECTURE.md.
+fn store_audio(
+    root: &Path,
+    bytes: &[u8],
+    original_name: Option<String>,
+) -> Result<AttachmentImportResult, String> {
+    if bytes.len() as u64 > MAX_AUDIO_SIZE_BYTES {
+        return Err("audio_too_large".to_string());
+    }
+
+    let is_wav = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE";
+    let is_m4a = bytes.len() >= 8 && &bytes[4..8] == b"ftyp";
+    if !is_wav && !is_m4a {
+        return Err("unsupported_audio_type".to_string());
+    }
+
+    let (mime_type, ext, audio_codec, sample_rate_hz, channel_count, duration_ms) = if is_wav {
+        let meta = parse_wav_metadata(bytes).ok_or_else(|| "invalid_audio".to_string())?;
+        let duration_ms = match meta.data_size {
+            Some(data_size) if meta.byte_rate > 0 => {
+                Some((data_size as u64 * 1000) / meta.byte_rate as u64)
+            }
+            _ => None,
+        };
+        (
+            "audio/wav",
+            "wav",
+            Some("pcm".to_string()),
+            Some(meta.sample_rate_hz),
+            Some(meta.channel_count as u32),
+            duration_ms,
+        )
+    } else {
+        ("audio/mp4", "m4a", None, None, None, None)
+    };
+
+    let hash_hex = sha256_hex(bytes);
+    let relative_path = finalize_into(root, "audio", &hash_hex, ext, bytes)?;
+
+    Ok(AttachmentImportResult {
+        kind: AttachmentKind::Audio,
+        relative_path,
+        mime_type: mime_type.to_string(),
+        size_bytes: bytes.len() as u64,
+        sha256: hash_hex,
+        width: None,
+        height: None,
+        duration_ms,
+        audio_codec,
+        sample_rate_hz,
+        channel_count,
         original_name,
     })
 }
@@ -364,6 +499,11 @@ fn store_attachment_bytes_in(
     }
     if bytes.starts_with(b"%PDF-") {
         return store_pdf(attachments_root, &bytes, original_name);
+    }
+    let is_wav = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE";
+    let is_m4a = bytes.len() >= 8 && &bytes[4..8] == b"ftyp";
+    if is_wav || is_m4a {
+        return store_audio(attachments_root, &bytes, original_name);
     }
     store_generic_file(attachments_root, &bytes, original_name)
 }
@@ -998,5 +1138,159 @@ mod tests {
         let b = store_attachment_bytes_in(root.path(), b"content B".to_vec(), Some("b.txt".into()))
             .unwrap();
         assert_ne!(a.relative_path, b.relative_path);
+    }
+
+    /// A minimal, real, decodable 16-bit PCM mono WAV file: exactly the
+    /// standard 44-byte header (RIFF/WAVE + `fmt ` + `data`) followed by
+    /// `sample_count` zeroed samples — enough for `parse_wav_metadata` to
+    /// read real sample-rate/channel/duration values, not a hand-waved fake.
+    fn minimal_wav_bytes(sample_rate_hz: u32, channels: u16, sample_count: u32) -> Vec<u8> {
+        let bits_per_sample: u16 = 16;
+        let block_align = channels * (bits_per_sample / 8);
+        let byte_rate = sample_rate_hz * block_align as u32;
+        let data_size = sample_count * block_align as u32;
+        let riff_size = 36 + data_size;
+
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&riff_size.to_le_bytes());
+        bytes.extend_from_slice(b"WAVE");
+        bytes.extend_from_slice(b"fmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes()); // fmt chunk size (PCM)
+        bytes.extend_from_slice(&1u16.to_le_bytes()); // audio format = PCM
+        bytes.extend_from_slice(&channels.to_le_bytes());
+        bytes.extend_from_slice(&sample_rate_hz.to_le_bytes());
+        bytes.extend_from_slice(&byte_rate.to_le_bytes());
+        bytes.extend_from_slice(&block_align.to_le_bytes());
+        bytes.extend_from_slice(&bits_per_sample.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_size.to_le_bytes());
+        bytes.extend(std::iter::repeat_n(0u8, data_size as usize));
+        bytes
+    }
+
+    /// A minimal M4A/MP4 container signature: a 12-byte `ftyp` box (8-byte
+    /// box header + a 4-byte major-brand payload) — enough to pass the
+    /// `is_m4a` signature check `store_audio` actually uses. Real M4A files
+    /// have much more after this; `store_audio` deliberately never parses
+    /// further (see its doc comment), so this minimal box is a faithful
+    /// test of exactly what the import path checks.
+    fn minimal_m4a_bytes() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&12u32.to_be_bytes()); // box size
+        bytes.extend_from_slice(b"ftyp");
+        bytes.extend_from_slice(b"M4A "); // major brand
+        bytes
+    }
+
+    #[test]
+    fn imports_a_valid_wav_with_exact_duration_and_metadata() {
+        let root = TempRoot::new();
+        // 44100 Hz, mono, 1 second of audio -> exactly 44100 samples.
+        let bytes = minimal_wav_bytes(44_100, 1, 44_100);
+        let result =
+            store_attachment_bytes_in(root.path(), bytes, Some("note.wav".into())).unwrap();
+        assert_eq!(result.kind, AttachmentKind::Audio);
+        assert_eq!(result.mime_type, "audio/wav");
+        assert_eq!(result.sample_rate_hz, Some(44_100));
+        assert_eq!(result.channel_count, Some(1));
+        assert_eq!(result.duration_ms, Some(1000));
+        assert_eq!(result.audio_codec, Some("pcm".to_string()));
+        assert!(root
+            .path()
+            .join(result.relative_path.replace("attachments/", ""))
+            .exists());
+    }
+
+    #[test]
+    fn imports_a_valid_stereo_wav() {
+        let root = TempRoot::new();
+        let bytes = minimal_wav_bytes(22_050, 2, 11_025); // 0.5s stereo
+        let result = store_attachment_bytes_in(root.path(), bytes, None).unwrap();
+        assert_eq!(result.channel_count, Some(2));
+        assert_eq!(result.duration_ms, Some(500));
+    }
+
+    #[test]
+    fn imports_a_valid_m4a_with_null_metadata() {
+        let root = TempRoot::new();
+        let result =
+            store_attachment_bytes_in(root.path(), minimal_m4a_bytes(), Some("voice.m4a".into()))
+                .unwrap();
+        assert_eq!(result.kind, AttachmentKind::Audio);
+        assert_eq!(result.mime_type, "audio/mp4");
+        // Deliberately null — see `store_audio`'s doc comment.
+        assert_eq!(result.duration_ms, None);
+        assert_eq!(result.sample_rate_hz, None);
+        assert_eq!(result.channel_count, None);
+        assert_eq!(result.audio_codec, None);
+    }
+
+    #[test]
+    fn rejects_audio_with_a_riff_header_but_no_wave_signature() {
+        let root = TempRoot::new();
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(b"AVI "); // not WAVE
+        let err = store_attachment_bytes_in(root.path(), bytes, None).unwrap_err();
+        assert_eq!(err, "unsupported_file_type"); // falls through to the generic-file path, which also rejects it
+    }
+
+    #[test]
+    fn rejects_a_wav_with_a_truncated_fmt_chunk() {
+        let root = TempRoot::new();
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&20u32.to_le_bytes());
+        bytes.extend_from_slice(b"WAVE");
+        bytes.extend_from_slice(b"fmt "); // chunk id present but no chunk body follows
+        let err = store_attachment_bytes_in(root.path(), bytes, None).unwrap_err();
+        assert_eq!(err, "invalid_audio");
+    }
+
+    #[test]
+    fn rejects_an_oversized_audio_file() {
+        let root = TempRoot::new();
+        // A real WAV signature/header so the size check (not the signature
+        // check) is what's actually being exercised.
+        let mut bytes = minimal_wav_bytes(8_000, 1, 1);
+        bytes.resize((MAX_AUDIO_SIZE_BYTES + 1) as usize, 0);
+        let err = store_attachment_bytes_in(root.path(), bytes, None).unwrap_err();
+        assert_eq!(err, "audio_too_large");
+    }
+
+    #[test]
+    fn duplicate_wav_bytes_are_deduplicated() {
+        let root = TempRoot::new();
+        let bytes = minimal_wav_bytes(16_000, 1, 16_000);
+        let a =
+            store_attachment_bytes_in(root.path(), bytes.clone(), Some("a.wav".into())).unwrap();
+        let b = store_attachment_bytes_in(root.path(), bytes, Some("b.wav".into())).unwrap();
+        assert_eq!(a.relative_path, b.relative_path);
+        assert_eq!(a.sha256, b.sha256);
+    }
+
+    #[test]
+    fn different_audio_files_produce_different_relative_paths() {
+        let root = TempRoot::new();
+        let a = store_attachment_bytes_in(root.path(), minimal_wav_bytes(8_000, 1, 8_000), None)
+            .unwrap();
+        let b = store_attachment_bytes_in(root.path(), minimal_wav_bytes(8_000, 1, 16_000), None)
+            .unwrap();
+        assert_ne!(a.relative_path, b.relative_path);
+    }
+
+    #[test]
+    fn audio_relative_path_is_hash_sharded_and_contains_no_original_filename() {
+        let root = TempRoot::new();
+        let result = store_attachment_bytes_in(
+            root.path(),
+            minimal_wav_bytes(8_000, 1, 8_000),
+            Some("my secret recording.wav".into()),
+        )
+        .unwrap();
+        assert!(result.relative_path.starts_with("attachments/audio/"));
+        assert!(!result.relative_path.contains("secret"));
     }
 }

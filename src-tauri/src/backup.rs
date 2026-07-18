@@ -783,6 +783,88 @@ mod tests {
         assert!(verify_archive(&archive_path, &database_sha256, Some(&archive_sha256)).is_ok());
     }
 
+    /// Backup creation/verification (`create_backup_inner`'s attachment
+    /// scan, `verify_archive`'s entry-prefix allow-list) never filters by
+    /// `kind` — the same `SELECT relative_path FROM attachments` query and
+    /// the same `attachments/` prefix check cover images, PDFs, generic
+    /// files, and audio identically, so audio attachments needed no
+    /// backup-specific code at all (see docs/AUDIO_NOTES_ARCHITECTURE.md
+    /// "Backup Integration"). This test proves it directly: an audio row
+    /// alongside an image row, both archived and verified together.
+    #[test]
+    fn backup_includes_and_verifies_audio_attachments_alongside_other_kinds() {
+        let env = TempEnv::new();
+        fs::create_dir_all(env.attachments_root().join("images/ab/cd")).unwrap();
+        fs::write(
+            env.attachments_root().join("images/ab/cd/hash.png"),
+            b"fake-png-bytes",
+        )
+        .unwrap();
+        fs::create_dir_all(env.attachments_root().join("audio/ef/01")).unwrap();
+        fs::write(
+            env.attachments_root().join("audio/ef/01/hash.wav"),
+            b"fake-wav-bytes",
+        )
+        .unwrap();
+
+        let conn = open_schema(&env.db_path());
+        insert_page(&conn, "11111111-1111-4111-8111-111111111111");
+        conn.execute(
+            "INSERT INTO attachments (id, page_id, kind, original_name, relative_path, mime_type, size_bytes, sha256, width, height, page_count, created_at, updated_at, detached_at)
+             VALUES ('a1', '11111111-1111-4111-8111-111111111111', 'image', 'photo.png', 'attachments/images/ab/cd/hash.png', 'image/png', 14, 'x', 1, 1, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', NULL)",
+            [],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO attachments (id, page_id, kind, original_name, relative_path, mime_type, size_bytes, sha256, width, height, page_count, created_at, updated_at, detached_at)
+             VALUES ('a2', '11111111-1111-4111-8111-111111111111', 'audio', 'note.wav', 'attachments/audio/ef/01/hash.wav', 'audio/wav', 14, 'y', NULL, NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', NULL)",
+            [],
+        ).unwrap();
+
+        let snapshot_path = env.dir.join("snapshot.db");
+        snapshot_database(&conn, &snapshot_path).unwrap();
+        let db_bytes = fs::read(&snapshot_path).unwrap();
+        let database_sha256 = sha256_hex(&db_bytes);
+
+        let manifest = BackupManifest {
+            format_version: BACKUP_FORMAT_VERSION,
+            app_version: "0.1.0".to_string(),
+            database_schema_version: 6,
+            created_at: now_iso(),
+            backup_id: "b2".to_string(),
+            database_sha256: database_sha256.clone(),
+            page_count: 1,
+            version_count: 0,
+            attachment_metadata_count: 2,
+            physical_attachment_count: 2,
+            total_attachment_bytes: 28,
+        };
+        let manifest_json = serde_json::to_string(&manifest).unwrap();
+
+        let archive_path = env.dir.join("test-audio.nexabackup");
+        {
+            let file = fs::File::create(&archive_path).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zip.start_file("manifest.json", options).unwrap();
+            zip.write_all(manifest_json.as_bytes()).unwrap();
+            zip.start_file("database/nexanote.db", options).unwrap();
+            zip.write_all(&db_bytes).unwrap();
+            zip.start_file("attachments/images/ab/cd/hash.png", options)
+                .unwrap();
+            zip.write_all(b"fake-png-bytes").unwrap();
+            zip.start_file("attachments/audio/ef/01/hash.wav", options)
+                .unwrap();
+            zip.write_all(b"fake-wav-bytes").unwrap();
+            zip.finish().unwrap();
+        }
+
+        let archive_bytes = fs::read(&archive_path).unwrap();
+        let archive_sha256 = sha256_hex(&archive_bytes);
+
+        assert!(verify_archive(&archive_path, &database_sha256, Some(&archive_sha256)).is_ok());
+    }
+
     #[test]
     fn a_traversal_entry_is_rejected() {
         let env = TempEnv::new();

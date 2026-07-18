@@ -25,6 +25,9 @@ export type AppErrorCode =
   | "PDF_INCORRECT_PASSWORD"
   | "UNSUPPORTED_FILE_TYPE"
   | "FILE_TOO_LARGE"
+  | "UNSUPPORTED_AUDIO_TYPE"
+  | "AUDIO_TOO_LARGE"
+  | "INVALID_AUDIO"
   | "VERSION_NOT_FOUND"
   | "VERSION_INVALID"
   | "RECOVERY_NOT_FOUND"
@@ -265,6 +268,30 @@ export class FileTooLargeError extends AppError {
   constructor(sizeBytes: number, maxBytes: number) {
     super("FILE_TOO_LARGE", `This file (${sizeBytes} bytes) exceeds the maximum of ${maxBytes} bytes`);
     this.name = "FileTooLargeError";
+  }
+}
+
+/** A file's real content did not match any supported audio container/signature (M4A/MP4, WAV, MP3). */
+export class UnsupportedAudioTypeError extends AppError {
+  constructor(reason: string) {
+    super("UNSUPPORTED_AUDIO_TYPE", `Unsupported audio type: ${reason}`);
+    this.name = "UnsupportedAudioTypeError";
+  }
+}
+
+/** An audio file exceeds the maximum allowed byte size before any bytes are permanently stored. */
+export class AudioTooLargeError extends AppError {
+  constructor(sizeBytes: number, maxBytes: number) {
+    super("AUDIO_TOO_LARGE", `This audio (${sizeBytes} bytes) exceeds the maximum of ${maxBytes} bytes`);
+    this.name = "AudioTooLargeError";
+  }
+}
+
+/** The audio container passed its signature check but failed a structural sanity check (e.g. a WAV `fmt ` chunk that doesn't parse). */
+export class InvalidAudioError extends AppError {
+  constructor(reason: string, options?: { cause?: unknown }) {
+    super("INVALID_AUDIO", `This audio could not be imported: ${reason}`, options);
+    this.name = "InvalidAudioError";
   }
 }
 

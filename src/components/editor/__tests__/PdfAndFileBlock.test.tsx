@@ -83,7 +83,7 @@ function renderEditor(attachmentRepository: AttachmentRepository, editorReadyCb:
   const pageRepository = createStubRepository();
   return render(
     <RepositoryProvider repository={pageRepository} attachmentRepository={attachmentRepository}>
-      <BlockNoteEditor pageId={PAGE_ID} initialBlocks={[]} onEditorReady={editorReadyCb} />
+      <BlockNoteEditor pageId={PAGE_ID} title="Test Page" initialBlocks={[]} onEditorReady={editorReadyCb} />
     </RepositoryProvider>,
   );
 }

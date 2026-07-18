@@ -11,8 +11,12 @@ local images only — see below and
 in Phase B** (migration `0004_generalize_attachments`, adding `kind`/
 `page_count` and nullable `width`/`height` to also support PDF and
 generic-file rows — see [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md)).
-`page_versions`, `application_settings`, and `search_index` remain
-design-only, not yet created by any migration.
+**As of Phase C, `page_versions`, `page_recovery_drafts`, and
+`backup_records` are also implemented** (migration `0005_page_versions` —
+see below, [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md),
+and [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md)).
+`application_settings` and `search_index` remain design-only, not yet
+created by any migration.
 
 All tables use `TEXT` UUID primary keys (see [ARCHITECTURE.md](ARCHITECTURE.md)
 rule: application entities use UUIDs), `TEXT` ISO-8601 timestamps
@@ -195,22 +199,71 @@ stored as versioned JSON; searchable text stored separately).
   Concurrency and Atomicity" for why this specific trigger exists despite
   the general "prefer repository-layer sync over triggers" guidance.
 
-### `page_versions`
+### `page_versions` — **implemented (migration 0005, Phase C)**
 
-**Purpose**: Append-only history of `page_contents`, enabling "versioned
-JSON" at the history level (undo / recovery), not just current-state
-versioning.
+**Purpose**: Immutable historical snapshots of a page's title+content —
+automatic (post-save, deduped/cooldown-gated), manual ("Save version"),
+`before_restore` (safety snapshot taken immediately before any restore), and
+`recovered` (promoted recovery-draft content). See
+[VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md) for the
+full design — automatic snapshot policy, hashing/dedup, retention, restore
+transaction, undo-via-`before_restore`.
 
 - **Primary key**: `id TEXT PRIMARY KEY` (UUID).
-- **Important columns**: `page_id`, `content_json`, `schema_version`, `created_at`.
+- **Columns**: `page_id`, `title`, `content_json`, `content_schema_version`,
+  `content_hash` (SHA-256, `CHECK (length(content_hash) = 64)`), `source`
+  (`CHECK IN ('automatic', 'manual', 'before_restore', 'recovered')`),
+  `label` (nullable, `CHECK (length(label) <= 120)`), `created_at`,
+  `created_by_action` (nullable, e.g. `"restore_page_version"`).
 - **Foreign keys**: `page_id REFERENCES pages(id) ON DELETE CASCADE`.
-- **Indexes**: `idx_page_versions_page_id (page_id, created_at)`.
-- **Delete behavior**: cascades with parent page purge. A retention policy
-  (e.g. cap versions per page, or time-box them) is a future decision (ADR).
-- **Migration considerations**: written on debounced autosave commits, not
-  every keystroke — exact snapshot cadence is a Phase 2B design detail.
-  **Not implemented in Phase 2A**: `savePageContent` (Phase 2A) writes
-  only to `page_contents`; no `page_versions` row is created yet.
+- **Indexes**: `idx_page_versions_page_id_created_at (page_id, created_at)`,
+  `idx_page_versions_page_id_source (page_id, source)`.
+- **Delete behavior**: cascades with parent page purge. Retention: the
+  newest 100 `automatic` versions per page are kept; older automatic
+  versions are pruned after each new automatic insert. `manual`/
+  `before_restore`/`recovered` versions are never pruned.
+- **Immutability**: never `UPDATE`d after insertion — restoring a version
+  writes new canonical state, never mutates the row restored from.
+
+### `page_recovery_drafts` — **implemented (migration 0005, Phase C)**
+
+**Purpose**: One mutable row per page holding the most recent unsaved
+editor content, for crash/interrupted-session recovery. See
+[BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#recovery-drafts).
+
+- **Primary key**: `page_id TEXT PRIMARY KEY` (one row per page — upserted,
+  never appended).
+- **Columns**: `title`, `content_json`, `content_schema_version`,
+  `content_hash` (`CHECK (length(content_hash) = 64)`), `editor_session_id`,
+  `updated_at`, `base_saved_hash` (nullable).
+- **Foreign keys**: `page_id REFERENCES pages(id) ON DELETE CASCADE`.
+- **Delete behavior**: cascades with parent page purge; also deleted
+  explicitly on successful canonical save (same editor session), explicit
+  discard, or successful restore-to-canonical.
+
+### `backup_records` — **implemented (migration 0005, Phase C)**
+
+**Purpose**: Metadata for local `.nexabackup` archives stored under the
+internal `$APPDATA/backups/` directory (never inside this table, never in
+the project repository). See
+[BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#verified-local-backups).
+
+- **Primary key**: `id TEXT PRIMARY KEY` (UUID).
+- **Columns**: `relative_path` (internal-only, never returned to the
+  frontend), `status` (`CHECK IN ('creating', 'ready', 'invalid', 'failed',
+  'restored')`), `database_sha256`/`archive_sha256` (nullable, 64-hex),
+  `size_bytes` (`CHECK (>= 0)`), `schema_version`, `page_count`/
+  `attachment_count` (`CHECK (>= 0)`), `created_at`, `verified_at`
+  (nullable), `failure_reason_code` (nullable), `trigger` (`CHECK IN
+  ('manual', 'automatic', 'before_restore')`).
+- **Foreign keys**: none — a backup is a whole-application snapshot, not
+  scoped to one page.
+- **Indexes**: `idx_backup_records_created_at (created_at)`,
+  `idx_backup_records_status (status)`.
+- **Note**: `trigger: 'automatic'`/`status: 'restored'` are schema values
+  reserved for a future phase — this phase's code only ever produces
+  `trigger: 'manual'` rows and never sets `status: 'restored'` (no restore
+  path exists yet).
 
 ### `attachments` — **implemented (migration 0003, Phase 2C1); generalized (migration 0004, Phase B) to images, PDFs, and generic files**
 

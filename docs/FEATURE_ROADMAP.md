@@ -243,6 +243,52 @@ phases build on earlier phases' schema and architecture.
   execution against real generated-and-verified PDF fixtures).
 - **Full detail**: [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md).
 
+## Phase C — Version History, Crash Recovery, and Backups — **complete (backup restore deferred)**
+
+- **Goal**: local page version history, crash/interrupted-session recovery,
+  and verified local backups, without weakening the existing persistence/
+  attachment/transaction/security architecture.
+- **Included**: migration `0005_page_versions` (adds `page_versions`,
+  `page_recovery_drafts`, `backup_records` — purely additive); automatic
+  (deduped, 5-minute-cooldown) and manual page version snapshots with a
+  guarded restore flow and an automatic `before_restore` undo-safety
+  snapshot; a fast-debounced (1500ms) recovery draft per page, detected on
+  load and restorable/discardable via a non-blocking banner; manual,
+  on-demand `.nexabackup` archive creation via SQLite's own online backup
+  API (a consistent snapshot, not a naive file copy) plus every referenced
+  attachment file; re-runnable structural/integrity backup verification
+  (hash comparison, `PRAGMA integrity_check`, archive-entry traversal/
+  symlink rejection); a Backups view (list/create/verify/reveal/delete).
+- **Explicitly excluded from Phase C**: backup restore (see "Known
+  limitations"), automatic/scheduled backups, backup retention policy,
+  dark mode, global workspace search, page mentions/backlinks, database
+  tables, AI, cloud sync, collaboration, authentication, audio/video, OCR,
+  attachment/backup encryption.
+- **Known limitations**: **backup restore is not implemented** — creation
+  and verification are the complete, safe subset shipped; safely swapping
+  the live database/attachment tree under a running application needed
+  more design/validation time than this phase had, and was deliberately
+  not shipped unsafely or partially-tested. No `restore_backup` command, no
+  `BackupRepository.restoreBackup` method, no restore button anywhere.
+  `page_contents.plain_text` is not recomputed on restore (a future-only,
+  currently-unused column). Version preview is plain-text, not a rich
+  block-tree renderer. See
+  [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md) and
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md) "Known Limitations" for
+  the full list and rationale.
+- **Main files/modules**: `src-tauri/src/db.rs` (versioning/recovery
+  commands), `src-tauri/src/backup.rs` (new), `src/db/versionRecoveryOperations.ts`,
+  `src/repositories/{versionRepository,recoveryRepository,backupRepository}.ts`,
+  `src/hooks/{useVersionHistory,useRecoveryDetection,useRecoveryDraftAutosave,useBackups}.ts`,
+  `src/components/versionHistory/**`, `src/components/recovery/**`,
+  `src/views/BackupsView.tsx`, `e2e/versionHistoryAndBackups.spec.ts`.
+- **Database changes**: three new tables (migration 0005) — see
+  [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md). No existing table modified.
+- **Tests**: 72 Rust tests total (13 new), 13 new migration tests, 54 new
+  Vitest tests, 15 new Playwright/WebKit tests.
+- **Full detail**: [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md),
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md).
+
 ## Phase 2C2 — Editor Extensions (Not Started)
 
 - **Goal**: everything still deferred from Phase 2B/2C1 above — a callout
@@ -352,21 +398,30 @@ this phase's goal became.
   instances and a local reminder fires.
 - **Risks**: macOS local notification permissions/APIs via Tauri.
 
-## Phase 9 — Import, Export, Backup and Restore
+## Phase 9 — Import, Export, and Backup Restore
 
 - **Goal**: Data portability and disaster recovery.
-- **Included**: Markdown/HTML export, backup/restore UI implementing the
-  process in [FILE_STORAGE.md](FILE_STORAGE.md).
+- **Status**: backup **creation and verification** were implemented ahead
+  of schedule in Phase C — see
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md). This phase's remaining
+  scope is **backup restore** (the piece Phase C explicitly deferred — see
+  that document's "Known Limitations") plus Markdown/HTML export.
+- **Included**: Markdown/HTML export; backup restore UI/command completing
+  the process `BACKUP_AND_RECOVERY.md` documents but does not implement
+  (atomic live-database/attachment-tree swap, with the previous state
+  moved aside rather than deleted so a failed restore can roll back).
 - **Excluded**: Notion import (explicitly excluded per project scope).
-- **Main files/modules**: `src/services/backupService.ts`,
-  `src/services/exportService.ts`.
-- **Database changes**: none (uses existing schema).
-- **Tests required**: backup/restore integration tests (see
-  [TESTING_STRATEGY.md](TESTING_STRATEGY.md)).
+- **Main files/modules**: `src-tauri/src/backup.rs` (extend with
+  `restore_backup`), `src/repositories/backupRepository.ts` (add
+  `restoreBackup`), `src/services/exportService.ts` (new).
+- **Database changes**: none (uses the Phase C `backup_records` schema).
+- **Tests required**: backup restore integration tests (see
+  [TESTING_STRATEGY.md](TESTING_STRATEGY.md) "Backup and Restore Testing").
 - **Completion criteria**: a backup can be restored to reproduce identical
   application state.
 - **Risks**: restore safety (must never silently destroy live data on a
-  failed restore).
+  failed restore) — this is precisely the risk Phase C judged not yet
+  solved carefully enough to ship.
 
 ## Phase 10 — Security and Application Lock
 

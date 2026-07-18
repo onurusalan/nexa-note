@@ -7,7 +7,13 @@ docs/ARCHITECTURE.md for the app-wide picture). Phase 2A sections cover
 the original basic editor; the "Phase 2B" heading below covers the
 keyboard-bug fix and the polish/interaction work built on top of it. It
 does not cover attachments, PDF, databases, calendar, AI, or any other
-Phase 2C+ feature — none of those exist yet.
+Phase 2C+ feature — none of those exist yet, except where a Phase C note
+below explicitly says otherwise. Attachments/PDF: see
+[ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md)/
+[PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md). Version history and crash
+recovery (Phase C, built directly on this document's autosave pipeline):
+see [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md) and
+[BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md).
 
 ## Packages and Licensing
 
@@ -145,7 +151,25 @@ on failure. Rules:
   awaited from a synchronous unmount. This is an honestly-documented,
   intentionally small remaining data-loss window; closing the window
   through a blocking "are you sure" confirmation was judged out of scope
-  for Phase 2A (see docs/FEATURE_ROADMAP.md).
+  for Phase 2A (see docs/FEATURE_ROADMAP.md). **Phase C narrows this
+  window further** without closing it: a second, independent, faster
+  (1500ms) controller (`useRecoveryDraftAutosave`) writes a recovery draft
+  on the same `onChange` — if the application is killed before the
+  canonical 600ms save lands, the 1500ms draft write may still have landed
+  moments earlier, and is detected/recoverable on the next page load. See
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#recovery-drafts).
+
+**Phase C**: `usePageContentAutosave`'s `save` call was changed from
+`repository.savePageContent({ pageId, blocks })` to
+`versionRepository.savePageContentVersioned({ pageId, contentJson,
+contentSchemaVersion, plainText, editorSessionId })` — the debounce/dedup/
+concurrency machinery documented above is completely unchanged; only the
+underlying repository call moved, to the atomic command that may also
+insert an automatic version snapshot and clear the current editor
+session's recovery draft. See
+[VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md#atomic-save-architecture).
+`pageRepository.savePageContent` itself still exists and is still used
+directly by tests/seed data — only the live autosave call site changed.
 
 ## Editor Lifecycle
 

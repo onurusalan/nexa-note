@@ -540,5 +540,15 @@ see [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md).
 
 Still deferred: audio, video, remote image/URL insertion, remote embeds,
 image editing/cropping/filters, HEIC/SVG/TIFF/BMP/ICO support, attachment
-encryption/compression, thumbnail generation, automatic orphan cleanup,
-page version history.
+encryption/compression, thumbnail generation, automatic orphan cleanup.
+
+**Superseded by Phase C**: page version history is no longer deferred — see
+[VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md). Note
+that version history captures a page's *title+content JSON* (including the
+stable `nexanote://attachment/<uuid>` references it contains), never
+attachment bytes themselves — restoring an old version can reference an
+attachment that has since been replaced/detached, in which case it renders
+the existing "missing file" state this document already covers, not a
+special version-history-specific error path. Verified local backups
+(`.nexabackup`, also Phase C) *do* include full attachment bytes — see
+[BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#attachment-backup).

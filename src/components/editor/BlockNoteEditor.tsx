@@ -11,6 +11,7 @@ import { nexaNoteBlockSchema, type NexaNoteEditor } from "../../lib/blockNoteSch
 import { toInitialBlocks } from "../../lib/pageContentCodec";
 import { filterSuggestionItems, getNexaNoteSlashMenuItems } from "../../lib/slashMenuItems";
 import { usePageContentAutosave } from "../../hooks/usePageContentAutosave";
+import { useRecoveryDraftAutosave } from "../../hooks/useRecoveryDraftAutosave";
 import { SaveStatusIndicator } from "./SaveStatusIndicator";
 import { NexaNoteDragHandleMenu } from "./NexaNoteDragHandleMenu";
 import { PageWidthToggle } from "./PageWidthToggle";
@@ -42,6 +43,8 @@ function blockTypeForKind(kind: AttachmentKind): "image" | "pdf" | "genericFile"
 
 export interface BlockNoteEditorProps {
   pageId: string;
+  /** Current page title, used only to label recovery drafts (Phase C) — never edited from here. */
+  title: string;
   initialBlocks: EditorBlock[];
   /**
    * Test-only seam: hands the created editor instance to the caller.
@@ -64,12 +67,17 @@ export interface BlockNoteEditorProps {
  * already-loaded `initialBlocks`, so a duplicate mount cannot desync from
  * what's on screen).
  */
-export function BlockNoteEditor({ pageId, initialBlocks, onEditorReady }: BlockNoteEditorProps) {
+export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }: BlockNoteEditorProps) {
   const editor = useCreateBlockNote({
     schema: nexaNoteBlockSchema,
     initialContent: toInitialBlocks(initialBlocks),
   });
   const { status, errorMessage, notifyChange } = usePageContentAutosave(pageId, initialBlocks);
+  const { notifyChange: notifyRecoveryDraftChange } = useRecoveryDraftAutosave(
+    pageId,
+    title,
+    initialBlocks,
+  );
 
   useEffect(() => {
     onEditorReady?.(editor);
@@ -85,6 +93,8 @@ export function BlockNoteEditor({ pageId, initialBlocks, onEditorReady }: BlockN
   // without re-subscribing the editor's change listener on every render.
   const notifyChangeRef = useRef(notifyChange);
   notifyChangeRef.current = notifyChange;
+  const notifyRecoveryDraftChangeRef = useRef(notifyRecoveryDraftChange);
+  notifyRecoveryDraftChangeRef.current = notifyRecoveryDraftChange;
 
   // Stable identity across renders (BlockNote re-queries items on every
   // keystroke; a fresh function per render would work but stays cleaner
@@ -161,7 +171,11 @@ export function BlockNoteEditor({ pageId, initialBlocks, onEditorReady }: BlockN
             slashMenu={false}
             sideMenu={false}
             filePanel={false}
-            onChange={() => notifyChangeRef.current([...editor.document])}
+            onChange={() => {
+              const blocks = [...editor.document];
+              notifyChangeRef.current(blocks);
+              notifyRecoveryDraftChangeRef.current(blocks);
+            }}
             onDrop={(event) => {
               const files = Array.from(event.dataTransfer?.files ?? []);
               if (files.length === 0) return; // let BlockNote's own block-reorder drag handling proceed

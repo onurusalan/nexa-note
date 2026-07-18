@@ -78,6 +78,28 @@ of Phase A, and the decision for each:
 | `savePageContent` | `page_contents` (`pages.updated_at` follows via migration 0002's trigger, not a second app statement) | 1 `UPDATE` | No | Unchanged |
 | `runMigrations` (`src/db/migrationRunner.ts`) | `schema_migrations` + whatever a given migration's DDL touches | N statements per migration | Yes, but only ever runs once per migration, at bootstrap, before any other DB activity — no concurrent access is possible at that point | Unchanged (already effectively safe by timing, not by structure) |
 
+Phase C additions (`src/db/versionRecoveryOperations.ts`,
+`src-tauri/src/db.rs`) — see
+[VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md) and
+[BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md) for the full designs:
+
+| Operation | Tables written | Genuinely multi-write? | Decision |
+|---|---|---|---|
+| `savePageContentVersioned` | `page_contents`, conditionally `page_versions` (insert + retention prune), `page_recovery_drafts` (delete) | **Yes** | Moved to Rust (`save_page_content_versioned`) — this is the new call site normal autosave uses instead of `savePageContent` |
+| `createManualVersion` | `page_versions` (read latest + insert) | Arguably single-table, but the read-then-conditional-insert must be atomic against a concurrent automatic save from the same page — kept on the Rust boundary for that guarantee | Moved to Rust (`create_manual_version`) |
+| `restorePageVersion` | `pages`, `page_contents`, `page_versions` (before_restore insert), `page_recovery_drafts` (delete) | **Yes** | Moved to Rust (`restore_page_version`) |
+| `restoreRecoveryDraft` | `pages`, `page_contents`, `page_versions` (before_restore + recovered inserts), `page_recovery_drafts` (delete) | **Yes** | Moved to Rust (`restore_recovery_draft`) |
+| `getDraft`/`upsertDraft`/`discardDraft` | `page_recovery_drafts` only | No — single upsert/delete statement | Unchanged (SQL plugin) |
+| `listVersions` | read-only | N/A | Unchanged (SQL plugin) |
+| Backup creation/verification (`src-tauri/src/backup.rs`) | `backup_records` (+ filesystem: SQLite online-backup snapshot, ZIP archive write) | Single-row inserts/updates around a much larger non-database operation (the snapshot+archive), not itself a multi-table SQL transaction | Rust command, but for filesystem/operation-locking reasons, not the pool-affinity reason this document otherwise covers — see [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#operation-locking) |
+
+`src/db/versionRecoveryOperations.ts` mirrors `atomicPageOperations.ts`'s
+exact shape: a `VersionRecoveryOperations` interface,
+`createTauriVersionRecoveryOperations()` (production), and
+`createSqlDriverVersionRecoveryOperations(driver)` (test fallback and
+`createVersionRepository`'s default argument) — same pattern, same
+rationale, applied to a second family of operations.
+
 A lone statement is atomic on whichever connection it lands on regardless
 of pool behavior — there is nothing for a second statement to disagree
 with. The pool-affinity gap only matters when a caller depends on *two or

@@ -84,6 +84,16 @@ Out of scope: network attackers, multi-user access control, remote exploits
   already used — no shell/opener capability was granted for either. See
   [PDF_ARCHITECTURE.md](PDF_ARCHITECTURE.md) "Capability Changes" and
   "CSP Changes".
+- **Phase C added no new capability entry and no CSP change.**
+  `save_page_content_versioned`/`create_manual_version`/
+  `restore_page_version`/`restore_recovery_draft` use the existing `DbState`
+  connection, same as Phase A's commands. The new backup commands
+  (`create_backup`, `list_backups`, `verify_backup`,
+  `reveal_backup_in_finder`, `delete_backup` — `src-tauri/src/backup.rs`)
+  use the same `std::process::Command`-based reveal mechanism and do their
+  own filesystem I/O entirely server-side, exactly like the attachment
+  commands — no `fs:*`/`dialog:*`/`shell:*` capability was granted. See
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#capability-changes).
 
 ## Path Traversal Prevention
 
@@ -201,16 +211,37 @@ Out of scope: network attackers, multi-user access control, remote exploits
   entire transaction, with no IPC round-trip between `BEGIN` and `COMMIT`.
   Both commands accept only typed, validated input; neither exposes
   arbitrary SQL, and no generic `execute_sql` command exists.
+- **Phase C** extends this same dedicated-connection-transaction pattern to
+  four more genuinely multi-table operations: `save_page_content_versioned`,
+  `create_manual_version`, `restore_page_version`, `restore_recovery_draft`
+  (`src-tauri/src/db.rs`) — see
+  [VERSION_HISTORY_ARCHITECTURE.md#atomic-save-architecture](VERSION_HISTORY_ARCHITECTURE.md#atomic-save-architecture).
+  Same guarantee, same "typed input only, no generic SQL" rule.
 
-## Backup Protection
+## Backup Protection — **implemented Phase C (creation/verification only)**
 
-- Backups (see [FILE_STORAGE.md](FILE_STORAGE.md)) live inside the app data
-  directory by default, inheriting the same OS-level file permissions as
-  the live database — no separate, weaker-permissioned location.
-- Restore requires explicit user action and an integrity check
-  (`PRAGMA integrity_check`) on the candidate backup before it replaces
-  live data; a failed check blocks the restore rather than silently
-  proceeding.
+- Backups (see [FILE_STORAGE.md](FILE_STORAGE.md) and
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md)) live inside the app data
+  directory by default (`backups/<uuid>.nexabackup`), inheriting the same
+  OS-level file permissions as the live database — no separate,
+  weaker-permissioned location, and never inside the project repository.
+- `backup_records.relative_path` (and the database/archive SHA-256 hashes)
+  are validated with the same canonicalize-and-`starts_with` path check
+  used for attachments (`verify_path_within_root`) before any filesystem
+  access, and are **never returned to the frontend** — `BackupRecordDto`
+  (the shape that actually crosses the IPC boundary) has no path/hash
+  fields at all.
+- Verification (`PRAGMA integrity_check` + `pragma_foreign_key_check` on
+  the archived database, plus archive-entry traversal/symlink rejection and
+  hash comparison) can be re-run at any time via the "Verify" action; an
+  invalid backup is clearly marked and cannot be acted on further beyond
+  reveal/delete.
+- **Restore requiring explicit user action and a pre-restore integrity
+  check is the target design (still accurate for a future restore
+  feature) but is not implemented in this phase** — no restore code path
+  exists at all, so there is currently nothing that could replace live
+  data from a backup, safely or otherwise. See
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#known-limitations).
 
 ## Optional Application Lock
 

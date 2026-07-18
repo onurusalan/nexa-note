@@ -69,7 +69,7 @@ const EMPTY_PAGE_CONTENT_JSON: &str = "[]";
 
 pub struct DbState(pub Mutex<Connection>);
 
-fn db_path(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn db_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_data_dir()
@@ -99,7 +99,7 @@ pub fn open_connection(app: &AppHandle) -> Result<Connection, String> {
     Ok(conn)
 }
 
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     // `SecondsFormat::Millis` + `use_z = true` matches `Date.prototype.toISOString()`
     // exactly (`YYYY-MM-DDTHH:mm:ss.sssZ`), satisfying `isoTimestampSchema`
     // (`z.string().datetime()`) on the TS side.
@@ -288,6 +288,590 @@ pub fn restore_page_cascade(
     Ok(result)
 }
 
+// ---------------------------------------------------------------------
+// Phase C: version history and crash/interrupted-session recovery.
+//
+// Every operation below that touches more than one table (a canonical
+// save that may also insert a version row and clear a stale recovery
+// draft; a restore that snapshots current state, applies historical
+// state, and clears a draft) goes through this module for the exact same
+// reason page creation/restore do — see this file's top-level doc
+// comment. Single-table, single-statement operations (recovery draft
+// upsert/discard, reading version/draft lists) stay on the existing
+// `@tauri-apps/plugin-sql` path in `src/repositories/*.ts`.
+// ---------------------------------------------------------------------
+
+/// Content-hash canonicalization shared with `src/lib/versionHash.ts` —
+/// both must independently produce the same hash for the same logical
+/// `(title, contentJson, contentSchemaVersion)` triple. Mirrors
+/// `JSON.stringify({ title, contentJson, contentSchemaVersion })` byte for
+/// byte: `serde_json::to_string` escapes a Rust `&str` the same way V8's
+/// `JSON.stringify` escapes a JS string for the standard JSON escape set
+/// (quote, backslash, control characters), and the key order/absence of
+/// whitespace is fixed here rather than derived from a `HashMap`, so there
+/// is no ambiguity to keep in sync.
+fn compute_version_hash(title: &str, content_json: &str, content_schema_version: i64) -> String {
+    let canonical = format!(
+        "{{\"title\":{},\"contentJson\":{},\"contentSchemaVersion\":{}}}",
+        serde_json::to_string(title).unwrap_or_default(),
+        serde_json::to_string(content_json).unwrap_or_default(),
+        content_schema_version
+    );
+    crate::attachments::sha256_hex(canonical.as_bytes())
+}
+
+/// Minimum time between two *automatic* version snapshots for the same
+/// page — see docs/VERSION_HISTORY_ARCHITECTURE.md "Automatic Snapshot
+/// Policy" for why 5 minutes was chosen (long enough that normal typing
+/// bursts never produce more than one snapshot, short enough that a real
+/// editing session still accumulates a few historical checkpoints).
+const AUTOMATIC_VERSION_COOLDOWN_SECONDS: i64 = 5 * 60;
+/// Automatic versions beyond the most recent 100 for a page are pruned
+/// after each new automatic snapshot — manual/before_restore/recovered
+/// versions are never pruned. See docs/VERSION_HISTORY_ARCHITECTURE.md
+/// "Version Retention".
+const MAX_AUTOMATIC_VERSIONS_PER_PAGE: i64 = 100;
+
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PageVersionRowDto {
+    pub id: String,
+    pub page_id: String,
+    pub title: String,
+    pub content_json: String,
+    pub content_schema_version: i64,
+    pub content_hash: String,
+    pub source: String,
+    pub label: Option<String>,
+    pub created_at: String,
+    pub created_by_action: Option<String>,
+}
+
+fn row_to_version_dto(row: &rusqlite::Row) -> rusqlite::Result<PageVersionRowDto> {
+    Ok(PageVersionRowDto {
+        id: row.get("id")?,
+        page_id: row.get("page_id")?,
+        title: row.get("title")?,
+        content_json: row.get("content_json")?,
+        content_schema_version: row.get("content_schema_version")?,
+        content_hash: row.get("content_hash")?,
+        source: row.get("source")?,
+        label: row.get("label")?,
+        created_at: row.get("created_at")?,
+        created_by_action: row.get("created_by_action")?,
+    })
+}
+
+struct CurrentPageState {
+    title: String,
+    content_json: String,
+    content_schema_version: i64,
+    is_trashed: i64,
+}
+
+fn fetch_current_state(
+    tx: &Transaction,
+    page_id: &str,
+) -> Result<Option<CurrentPageState>, String> {
+    tx.query_row(
+        "SELECT p.title, c.content_json, c.schema_version, p.is_trashed
+         FROM pages p JOIN page_contents c ON c.page_id = p.id
+         WHERE p.id = ?1",
+        params![page_id],
+        |row| {
+            Ok(CurrentPageState {
+                title: row.get(0)?,
+                content_json: row.get(1)?,
+                content_schema_version: row.get(2)?,
+                is_trashed: row.get(3)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|_| "database_query_failure".to_string())
+}
+
+fn fetch_latest_version(
+    tx: &Transaction,
+    page_id: &str,
+) -> Result<Option<PageVersionRowDto>, String> {
+    tx.query_row(
+        "SELECT * FROM page_versions WHERE page_id = ?1 ORDER BY created_at DESC, id DESC LIMIT 1",
+        params![page_id],
+        row_to_version_dto,
+    )
+    .optional()
+    .map_err(|_| "database_query_failure".to_string())
+}
+
+fn seconds_between(earlier_iso: &str, later_iso: &str) -> i64 {
+    let earlier = chrono::DateTime::parse_from_rfc3339(earlier_iso);
+    let later = chrono::DateTime::parse_from_rfc3339(later_iso);
+    match (earlier, later) {
+        (Ok(e), Ok(l)) => (l - e).num_seconds(),
+        // Unparseable timestamps (should not happen — both are written by
+        // `now_iso()`) are treated as "cooldown elapsed" so a snapshot is
+        // still produced rather than silently, permanently suppressed.
+        _ => AUTOMATIC_VERSION_COOLDOWN_SECONDS + 1,
+    }
+}
+
+/// Bundles `insert_version`'s arguments — clippy's `too_many_arguments`
+/// lint (7 max) would otherwise flag the 9 independent fields a
+/// `page_versions` row needs beyond its generated `id`/`created_at`.
+struct NewVersion<'a> {
+    page_id: &'a str,
+    title: &'a str,
+    content_json: &'a str,
+    content_schema_version: i64,
+    content_hash: &'a str,
+    source: &'a str,
+    label: Option<&'a str>,
+    created_by_action: Option<&'a str>,
+}
+
+fn insert_version(tx: &Transaction, new_version: NewVersion) -> Result<String, String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let now = now_iso();
+    tx.execute(
+        "INSERT INTO page_versions (id, page_id, title, content_json, content_schema_version, content_hash, source, label, created_at, created_by_action)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            id,
+            new_version.page_id,
+            new_version.title,
+            new_version.content_json,
+            new_version.content_schema_version,
+            new_version.content_hash,
+            new_version.source,
+            new_version.label,
+            now,
+            new_version.created_by_action
+        ],
+    )
+    .map_err(|_| "database_write_failure".to_string())?;
+    Ok(id)
+}
+
+/// Deletes automatic versions for `page_id` beyond the newest
+/// `MAX_AUTOMATIC_VERSIONS_PER_PAGE` — never touches manual/
+/// before_restore/recovered rows, and never touches the page currently
+/// being saved (this always runs after an insert, so there is always at
+/// least one automatic version left when there was one before).
+fn prune_automatic_versions(tx: &Transaction, page_id: &str) -> Result<(), String> {
+    tx.execute(
+        "DELETE FROM page_versions
+         WHERE page_id = ?1 AND source = 'automatic'
+         AND id NOT IN (
+           SELECT id FROM page_versions
+           WHERE page_id = ?1 AND source = 'automatic'
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?2
+         )",
+        params![page_id, MAX_AUTOMATIC_VERSIONS_PER_PAGE],
+    )
+    .map_err(|_| "database_write_failure".to_string())?;
+    Ok(())
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SavePageContentVersionedInput {
+    pub page_id: String,
+    pub content_json: String,
+    pub content_schema_version: i64,
+    /// Derived from `blocks` on the TS side via `extractPlainText` (the
+    /// same call `savePageContentImpl` makes) and passed through here —
+    /// Rust has no BlockNote block-tree walker of its own, so this can't
+    /// be recomputed server-side the way `content_hash` is.
+    pub plain_text: String,
+    pub editor_session_id: String,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SavePageContentVersionedResult {
+    pub page_id: String,
+    pub updated_at: String,
+    pub version_created: bool,
+    pub version_id: Option<String>,
+}
+
+/// The single atomic entry point normal autosave goes through (see
+/// `src/hooks/usePageContentAutosave.ts`). In one transaction: validates
+/// the page exists and isn't trashed, updates canonical `page_contents`,
+/// decides whether an automatic version snapshot is due (content actually
+/// changed since the last version, and the 5-minute cooldown has
+/// elapsed), inserts one when due, prunes old automatic versions, and
+/// clears any recovery draft belonging to the same editor session (this
+/// save just persisted that session's latest content canonically, so its
+/// draft — if any — is now redundant; an *older* session's draft for the
+/// same page, if one somehow existed, is left alone rather than silently
+/// discarded). See docs/VERSION_HISTORY_ARCHITECTURE.md "Automatic
+/// Snapshot Policy" and docs/BACKUP_AND_RECOVERY.md "Recovery Cleanup
+/// Policy".
+#[tauri::command]
+pub fn save_page_content_versioned(
+    state: tauri::State<DbState>,
+    input: SavePageContentVersionedInput,
+) -> Result<SavePageContentVersionedResult, String> {
+    let mut conn = state
+        .0
+        .lock()
+        .map_err(|_| "database_lock_failure".to_string())?;
+    let tx = conn
+        .transaction()
+        .map_err(|_| "database_transaction_failure".to_string())?;
+
+    let current =
+        fetch_current_state(&tx, &input.page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+    if current.is_trashed != 0 {
+        return Err("page_trashed".to_string());
+    }
+
+    let now = now_iso();
+    tx.execute(
+        "UPDATE page_contents SET schema_version = ?1, content_json = ?2, plain_text = ?3, updated_at = ?4 WHERE page_id = ?5",
+        params![
+            input.content_schema_version,
+            input.content_json,
+            input.plain_text,
+            now,
+            input.page_id
+        ],
+    )
+    .map_err(|_| "database_write_failure".to_string())?;
+
+    let content_hash = compute_version_hash(
+        &current.title,
+        &input.content_json,
+        input.content_schema_version,
+    );
+    let latest = fetch_latest_version(&tx, &input.page_id)?;
+    let is_duplicate = latest
+        .as_ref()
+        .is_some_and(|v| v.content_hash == content_hash && v.title == current.title);
+    let cooldown_active = latest
+        .as_ref()
+        .is_some_and(|v| seconds_between(&v.created_at, &now) < AUTOMATIC_VERSION_COOLDOWN_SECONDS);
+
+    let mut version_id: Option<String> = None;
+    if !is_duplicate && !cooldown_active {
+        let id = insert_version(
+            &tx,
+            NewVersion {
+                page_id: &input.page_id,
+                title: &current.title,
+                content_json: &input.content_json,
+                content_schema_version: input.content_schema_version,
+                content_hash: &content_hash,
+                source: "automatic",
+                label: None,
+                created_by_action: None,
+            },
+        )?;
+        prune_automatic_versions(&tx, &input.page_id)?;
+        version_id = Some(id);
+    }
+
+    tx.execute(
+        "DELETE FROM page_recovery_drafts WHERE page_id = ?1 AND editor_session_id = ?2",
+        params![input.page_id, input.editor_session_id],
+    )
+    .map_err(|_| "database_write_failure".to_string())?;
+
+    tx.commit()
+        .map_err(|_| "database_transaction_failure".to_string())?;
+
+    Ok(SavePageContentVersionedResult {
+        page_id: input.page_id,
+        updated_at: now,
+        version_created: version_id.is_some(),
+        version_id,
+    })
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateManualVersionInput {
+    pub page_id: String,
+    pub label: Option<String>,
+}
+
+/// Snapshots a page's *current* canonical title+content as an immutable
+/// manual version, independent of the automatic cooldown. Skips inserting
+/// a duplicate only when the content is unchanged from the immediately
+/// preceding version AND no label was given — an identical-content
+/// snapshot with a meaningful label (e.g. "Before restructuring" applied
+/// right after an automatic snapshot already captured the same bytes) is
+/// still worth keeping as a named bookmark. See
+/// docs/VERSION_HISTORY_ARCHITECTURE.md "Manual Snapshot Policy".
+#[tauri::command]
+pub fn create_manual_version(
+    state: tauri::State<DbState>,
+    input: CreateManualVersionInput,
+) -> Result<PageVersionRowDto, String> {
+    let mut conn = state
+        .0
+        .lock()
+        .map_err(|_| "database_lock_failure".to_string())?;
+    let tx = conn
+        .transaction()
+        .map_err(|_| "database_transaction_failure".to_string())?;
+
+    let current =
+        fetch_current_state(&tx, &input.page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+
+    let label = input
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(l) = label {
+        if l.chars().count() > 120 {
+            return Err("version_invalid".to_string());
+        }
+    }
+
+    let content_hash = compute_version_hash(
+        &current.title,
+        &current.content_json,
+        current.content_schema_version,
+    );
+    let latest = fetch_latest_version(&tx, &input.page_id)?;
+    let is_duplicate = latest
+        .as_ref()
+        .is_some_and(|v| v.content_hash == content_hash && v.title == current.title);
+
+    if is_duplicate && label.is_none() {
+        let existing = latest.expect("is_duplicate implies latest is Some");
+        tx.commit()
+            .map_err(|_| "database_transaction_failure".to_string())?;
+        return Ok(existing);
+    }
+
+    let id = insert_version(
+        &tx,
+        NewVersion {
+            page_id: &input.page_id,
+            title: &current.title,
+            content_json: &current.content_json,
+            content_schema_version: current.content_schema_version,
+            content_hash: &content_hash,
+            source: "manual",
+            label,
+            created_by_action: None,
+        },
+    )?;
+    let row = tx
+        .query_row(
+            "SELECT * FROM page_versions WHERE id = ?1",
+            params![id],
+            row_to_version_dto,
+        )
+        .map_err(|_| "database_query_failure".to_string())?;
+    tx.commit()
+        .map_err(|_| "database_transaction_failure".to_string())?;
+    Ok(row)
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreResult {
+    pub page: PageRowDto,
+    pub content_json: String,
+    pub content_schema_version: i64,
+    pub restored_version_id: String,
+    pub before_restore_version_id: String,
+}
+
+/// Restores a page to a previously-saved historical version. Atomically:
+/// snapshots current canonical state as an immutable `before_restore`
+/// version (the undo-safety net — restoring *that* version reverses this
+/// operation), applies the historical title+content as the new canonical
+/// state, and clears any recovery draft for the page (it now refers to a
+/// stale base). The selected historical version row itself is never
+/// modified. See docs/VERSION_HISTORY_ARCHITECTURE.md "Restore Flow".
+#[tauri::command]
+pub fn restore_page_version(
+    state: tauri::State<DbState>,
+    page_id: String,
+    version_id: String,
+) -> Result<RestoreResult, String> {
+    let mut conn = state
+        .0
+        .lock()
+        .map_err(|_| "database_lock_failure".to_string())?;
+    let tx = conn
+        .transaction()
+        .map_err(|_| "database_transaction_failure".to_string())?;
+
+    let target = tx
+        .query_row(
+            "SELECT * FROM page_versions WHERE id = ?1 AND page_id = ?2",
+            params![version_id, page_id],
+            row_to_version_dto,
+        )
+        .optional()
+        .map_err(|_| "database_query_failure".to_string())?
+        .ok_or_else(|| "version_not_found".to_string())?;
+
+    let current =
+        fetch_current_state(&tx, &page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+
+    let before_hash = compute_version_hash(
+        &current.title,
+        &current.content_json,
+        current.content_schema_version,
+    );
+    let before_restore_id = insert_version(
+        &tx,
+        NewVersion {
+            page_id: &page_id,
+            title: &current.title,
+            content_json: &current.content_json,
+            content_schema_version: current.content_schema_version,
+            content_hash: &before_hash,
+            source: "before_restore",
+            label: None,
+            created_by_action: Some("restore_page_version"),
+        },
+    )?;
+
+    let now = now_iso();
+    tx.execute(
+        "UPDATE pages SET title = ?1, updated_at = ?2 WHERE id = ?3",
+        params![target.title, now, page_id],
+    )
+    .map_err(|_| "database_write_failure".to_string())?;
+    tx.execute(
+        "UPDATE page_contents SET content_json = ?1, schema_version = ?2, updated_at = ?3 WHERE page_id = ?4",
+        params![target.content_json, target.content_schema_version, now, page_id],
+    )
+    .map_err(|_| "database_write_failure".to_string())?;
+    tx.execute(
+        "DELETE FROM page_recovery_drafts WHERE page_id = ?1",
+        params![page_id],
+    )
+    .map_err(|_| "database_write_failure".to_string())?;
+
+    let page = fetch_page(&tx, &page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+    tx.commit()
+        .map_err(|_| "database_transaction_failure".to_string())?;
+
+    Ok(RestoreResult {
+        page,
+        content_json: target.content_json,
+        content_schema_version: target.content_schema_version,
+        restored_version_id: target.id,
+        before_restore_version_id: before_restore_id,
+    })
+}
+
+/// Promotes a page's recovery draft (crash/interrupted-session recovery)
+/// to canonical state, atomically: snapshots current canonical state as
+/// `before_restore`, applies the draft's title+content as canonical,
+/// records a `recovered` version for the newly-canonical state, and
+/// deletes the draft row. See docs/BACKUP_AND_RECOVERY.md "Recovery
+/// Restore".
+#[tauri::command]
+pub fn restore_recovery_draft(
+    state: tauri::State<DbState>,
+    page_id: String,
+) -> Result<RestoreResult, String> {
+    let mut conn = state
+        .0
+        .lock()
+        .map_err(|_| "database_lock_failure".to_string())?;
+    let tx = conn
+        .transaction()
+        .map_err(|_| "database_transaction_failure".to_string())?;
+
+    let draft = tx
+        .query_row(
+            "SELECT title, content_json, content_schema_version, content_hash FROM page_recovery_drafts WHERE page_id = ?1",
+            params![page_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|_| "database_query_failure".to_string())?
+        .ok_or_else(|| "recovery_not_found".to_string())?;
+    let (draft_title, draft_content_json, draft_schema_version, draft_hash) = draft;
+
+    let current =
+        fetch_current_state(&tx, &page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+
+    let before_hash = compute_version_hash(
+        &current.title,
+        &current.content_json,
+        current.content_schema_version,
+    );
+    let before_restore_id = insert_version(
+        &tx,
+        NewVersion {
+            page_id: &page_id,
+            title: &current.title,
+            content_json: &current.content_json,
+            content_schema_version: current.content_schema_version,
+            content_hash: &before_hash,
+            source: "before_restore",
+            label: None,
+            created_by_action: Some("restore_recovery_draft"),
+        },
+    )?;
+
+    let now = now_iso();
+    tx.execute(
+        "UPDATE pages SET title = ?1, updated_at = ?2 WHERE id = ?3",
+        params![draft_title, now, page_id],
+    )
+    .map_err(|_| "database_write_failure".to_string())?;
+    tx.execute(
+        "UPDATE page_contents SET content_json = ?1, schema_version = ?2, updated_at = ?3 WHERE page_id = ?4",
+        params![draft_content_json, draft_schema_version, now, page_id],
+    )
+    .map_err(|_| "database_write_failure".to_string())?;
+
+    let recovered_id = insert_version(
+        &tx,
+        NewVersion {
+            page_id: &page_id,
+            title: &draft_title,
+            content_json: &draft_content_json,
+            content_schema_version: draft_schema_version,
+            content_hash: &draft_hash,
+            source: "recovered",
+            label: None,
+            created_by_action: Some("restore_recovery_draft"),
+        },
+    )?;
+
+    tx.execute(
+        "DELETE FROM page_recovery_drafts WHERE page_id = ?1",
+        params![page_id],
+    )
+    .map_err(|_| "database_write_failure".to_string())?;
+
+    let page = fetch_page(&tx, &page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+    tx.commit()
+        .map_err(|_| "database_transaction_failure".to_string())?;
+
+    Ok(RestoreResult {
+        page,
+        content_json: draft_content_json,
+        content_schema_version: draft_schema_version,
+        restored_version_id: recovered_id,
+        before_restore_version_id: before_restore_id,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +907,28 @@ mod tests {
                     content_json TEXT NOT NULL,
                     plain_text TEXT NOT NULL DEFAULT '',
                     updated_at TEXT NOT NULL
+                );
+                CREATE TABLE page_versions (
+                    id TEXT PRIMARY KEY,
+                    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    content_json TEXT NOT NULL,
+                    content_schema_version INTEGER NOT NULL,
+                    content_hash TEXT NOT NULL CHECK (length(content_hash) = 64),
+                    source TEXT NOT NULL CHECK (source IN ('automatic', 'manual', 'before_restore', 'recovered')),
+                    label TEXT NULL CHECK (label IS NULL OR length(label) <= 120),
+                    created_at TEXT NOT NULL,
+                    created_by_action TEXT NULL
+                );
+                CREATE TABLE page_recovery_drafts (
+                    page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    content_json TEXT NOT NULL,
+                    content_schema_version INTEGER NOT NULL,
+                    content_hash TEXT NOT NULL CHECK (length(content_hash) = 64),
+                    editor_session_id TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    base_saved_hash TEXT NULL
                 );",
             )
             .unwrap();
@@ -718,6 +1324,637 @@ mod tests {
             .unwrap();
         assert_eq!(result, "ok");
 
+        let fk_violations: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(fk_violations, 0);
+    }
+
+    // -------------------------------------------------------------
+    // Phase C: version history and recovery. Mirrors the file's own
+    // `create`/`restore` test-helper convention above — these wrap the
+    // same shared private helpers (`fetch_current_state`,
+    // `insert_version`, `prune_automatic_versions`, ...) the real
+    // `#[tauri::command]` functions use, since a bare `Connection` (no
+    // running `AppHandle`) can't construct a `tauri::State`.
+    // -------------------------------------------------------------
+
+    fn save_versioned(
+        conn: &mut Connection,
+        page_id: &str,
+        content_json: &str,
+        schema_version: i64,
+        editor_session_id: &str,
+    ) -> Result<SavePageContentVersionedResult, String> {
+        let tx = conn.transaction().unwrap();
+        let result = (|| -> Result<SavePageContentVersionedResult, String> {
+            let current =
+                fetch_current_state(&tx, page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+            if current.is_trashed != 0 {
+                return Err("page_trashed".to_string());
+            }
+            let now = now_iso();
+            tx.execute(
+                "UPDATE page_contents SET schema_version = ?1, content_json = ?2, updated_at = ?3 WHERE page_id = ?4",
+                params![schema_version, content_json, now, page_id],
+            )
+            .map_err(|_| "database_write_failure".to_string())?;
+            let content_hash = compute_version_hash(&current.title, content_json, schema_version);
+            let latest = fetch_latest_version(&tx, page_id)?;
+            let is_duplicate = latest
+                .as_ref()
+                .is_some_and(|v| v.content_hash == content_hash && v.title == current.title);
+            let cooldown_active = latest.as_ref().is_some_and(|v| {
+                seconds_between(&v.created_at, &now) < AUTOMATIC_VERSION_COOLDOWN_SECONDS
+            });
+            let mut version_id = None;
+            if !is_duplicate && !cooldown_active {
+                let id = insert_version(
+                    &tx,
+                    NewVersion {
+                        page_id,
+                        title: &current.title,
+                        content_json,
+                        content_schema_version: schema_version,
+                        content_hash: &content_hash,
+                        source: "automatic",
+                        label: None,
+                        created_by_action: None,
+                    },
+                )?;
+                prune_automatic_versions(&tx, page_id)?;
+                version_id = Some(id);
+            }
+            tx.execute(
+                "DELETE FROM page_recovery_drafts WHERE page_id = ?1 AND editor_session_id = ?2",
+                params![page_id, editor_session_id],
+            )
+            .map_err(|_| "database_write_failure".to_string())?;
+            Ok(SavePageContentVersionedResult {
+                page_id: page_id.to_string(),
+                updated_at: now,
+                version_created: version_id.is_some(),
+                version_id,
+            })
+        })();
+        match result {
+            Ok(r) => {
+                tx.commit().unwrap();
+                Ok(r)
+            }
+            Err(e) => {
+                let _ = tx.rollback();
+                Err(e)
+            }
+        }
+    }
+
+    /// Backdates the most recent version's `created_at` so cooldown-based
+    /// tests don't need to sleep for 5 real minutes.
+    fn backdate_latest_version(conn: &Connection, page_id: &str, seconds_ago: i64) {
+        let ts = (chrono::Utc::now() - chrono::Duration::seconds(seconds_ago))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        conn.execute(
+            "UPDATE page_versions SET created_at = ?1 WHERE id = (
+               SELECT id FROM page_versions WHERE page_id = ?2 ORDER BY created_at DESC, id DESC LIMIT 1
+             )",
+            params![ts, page_id],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn first_save_creates_an_automatic_version() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        let result = save_versioned(&mut conn, &page.id, "[\"a\"]", 1, "session-1").unwrap();
+        assert!(result.version_created);
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_versions WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn saving_identical_content_again_does_not_create_a_duplicate_version() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        save_versioned(&mut conn, &page.id, "[\"a\"]", 1, "session-1").unwrap();
+        backdate_latest_version(&conn, &page.id, 1000); // clear cooldown so dedup (not cooldown) is what's tested
+        let second = save_versioned(&mut conn, &page.id, "[\"a\"]", 1, "session-1").unwrap();
+        assert!(!second.version_created);
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_versions WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn a_second_distinct_save_within_the_cooldown_window_does_not_create_a_version() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        save_versioned(&mut conn, &page.id, "[\"a\"]", 1, "session-1").unwrap();
+        // No backdate: the first version is "just now", well inside cooldown.
+        let second = save_versioned(&mut conn, &page.id, "[\"b\"]", 1, "session-1").unwrap();
+        assert!(
+            !second.version_created,
+            "distinct content within cooldown must still be suppressed"
+        );
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_versions WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+        // But the canonical content itself was still updated.
+        let stored: String = conn
+            .query_row(
+                "SELECT content_json FROM page_contents WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, "[\"b\"]");
+    }
+
+    #[test]
+    fn distinct_content_after_the_cooldown_elapses_creates_a_second_version() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        save_versioned(&mut conn, &page.id, "[\"a\"]", 1, "session-1").unwrap();
+        backdate_latest_version(&conn, &page.id, AUTOMATIC_VERSION_COOLDOWN_SECONDS + 10);
+        let second = save_versioned(&mut conn, &page.id, "[\"b\"]", 1, "session-1").unwrap();
+        assert!(second.version_created);
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_versions WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn saving_a_trashed_page_is_rejected() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        trash_cascade(&conn, &page.id);
+        let err = save_versioned(&mut conn, &page.id, "[\"a\"]", 1, "session-1").unwrap_err();
+        assert_eq!(err, "page_trashed");
+    }
+
+    #[test]
+    fn a_matching_editor_session_recovery_draft_is_cleared_after_save() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        conn.execute(
+            "INSERT INTO page_recovery_drafts (page_id, title, content_json, content_schema_version, content_hash, editor_session_id, updated_at, base_saved_hash)
+             VALUES (?1, 'Page', '[\"draft\"]', 1, ?2, 'session-1', ?3, NULL)",
+            params![page.id, "a".repeat(64), now_iso()],
+        )
+        .unwrap();
+        save_versioned(&mut conn, &page.id, "[\"a\"]", 1, "session-1").unwrap();
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_recovery_drafts WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn an_older_editor_sessions_recovery_draft_is_not_cleared_by_a_newer_sessions_save() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        conn.execute(
+            "INSERT INTO page_recovery_drafts (page_id, title, content_json, content_schema_version, content_hash, editor_session_id, updated_at, base_saved_hash)
+             VALUES (?1, 'Page', '[\"draft\"]', 1, ?2, 'session-OLD', ?3, NULL)",
+            params![page.id, "a".repeat(64), now_iso()],
+        )
+        .unwrap();
+        save_versioned(&mut conn, &page.id, "[\"a\"]", 1, "session-NEW").unwrap();
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_recovery_drafts WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1, "a different session's draft must survive");
+    }
+
+    #[test]
+    fn automatic_versions_beyond_the_retention_limit_are_pruned_but_manual_versions_are_kept() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+
+        // Insert one manual version directly (outside cooldown/dedup logic).
+        {
+            let tx = conn.transaction().unwrap();
+            insert_version(
+                &tx,
+                NewVersion {
+                    page_id: &page.id,
+                    title: "Page",
+                    content_json: "[\"manual\"]",
+                    content_schema_version: 1,
+                    content_hash: &"m".repeat(64),
+                    source: "manual",
+                    label: Some("Keep me"),
+                    created_by_action: None,
+                },
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        }
+
+        // Simulate MAX_AUTOMATIC_VERSIONS_PER_PAGE + 5 automatic versions,
+        // each already past cooldown relative to the last, by inserting
+        // and backdating directly (bypassing the real 5-minute wait).
+        for i in 0..(MAX_AUTOMATIC_VERSIONS_PER_PAGE + 5) {
+            let tx = conn.transaction().unwrap();
+            let hash = format!("{:064x}", i);
+            insert_version(
+                &tx,
+                NewVersion {
+                    page_id: &page.id,
+                    title: "Page",
+                    content_json: &format!("[\"{i}\"]"),
+                    content_schema_version: 1,
+                    content_hash: &hash,
+                    source: "automatic",
+                    label: None,
+                    created_by_action: None,
+                },
+            )
+            .unwrap();
+            prune_automatic_versions(&tx, &page.id).unwrap();
+            tx.commit().unwrap();
+        }
+
+        let automatic_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_versions WHERE page_id = ?1 AND source = 'automatic'",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(automatic_count, MAX_AUTOMATIC_VERSIONS_PER_PAGE);
+
+        let manual_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_versions WHERE page_id = ?1 AND source = 'manual'",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(manual_count, 1, "manual version must never be pruned");
+    }
+
+    fn restore_version(
+        conn: &mut Connection,
+        page_id: &str,
+        version_id: &str,
+    ) -> Result<RestoreResult, String> {
+        let tx = conn.transaction().unwrap();
+        let result = (|| -> Result<RestoreResult, String> {
+            let target = tx
+                .query_row(
+                    "SELECT * FROM page_versions WHERE id = ?1 AND page_id = ?2",
+                    params![version_id, page_id],
+                    row_to_version_dto,
+                )
+                .optional()
+                .map_err(|_| "database_query_failure".to_string())?
+                .ok_or_else(|| "version_not_found".to_string())?;
+            let current =
+                fetch_current_state(&tx, page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+            let before_hash = compute_version_hash(
+                &current.title,
+                &current.content_json,
+                current.content_schema_version,
+            );
+            let before_restore_id = insert_version(
+                &tx,
+                NewVersion {
+                    page_id,
+                    title: &current.title,
+                    content_json: &current.content_json,
+                    content_schema_version: current.content_schema_version,
+                    content_hash: &before_hash,
+                    source: "before_restore",
+                    label: None,
+                    created_by_action: Some("restore_page_version"),
+                },
+            )?;
+            let now = now_iso();
+            tx.execute(
+                "UPDATE pages SET title = ?1, updated_at = ?2 WHERE id = ?3",
+                params![target.title, now, page_id],
+            )
+            .unwrap();
+            tx.execute(
+                "UPDATE page_contents SET content_json = ?1, schema_version = ?2, updated_at = ?3 WHERE page_id = ?4",
+                params![target.content_json, target.content_schema_version, now, page_id],
+            ).unwrap();
+            tx.execute(
+                "DELETE FROM page_recovery_drafts WHERE page_id = ?1",
+                params![page_id],
+            )
+            .unwrap();
+            let page = fetch_page(&tx, page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+            Ok(RestoreResult {
+                page,
+                content_json: target.content_json,
+                content_schema_version: target.content_schema_version,
+                restored_version_id: target.id,
+                before_restore_version_id: before_restore_id,
+            })
+        })();
+        match result {
+            Ok(r) => {
+                tx.commit().unwrap();
+                Ok(r)
+            }
+            Err(e) => {
+                let _ = tx.rollback();
+                Err(e)
+            }
+        }
+    }
+
+    #[test]
+    fn restoring_a_version_applies_its_content_and_creates_a_before_restore_snapshot() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Original Title").unwrap();
+        save_versioned(&mut conn, &page.id, "[\"first\"]", 1, "s1").unwrap();
+        let first_version_id: String = conn
+            .query_row(
+                "SELECT id FROM page_versions WHERE page_id = ?1 ORDER BY created_at DESC LIMIT 1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        backdate_latest_version(&conn, &page.id, AUTOMATIC_VERSION_COOLDOWN_SECONDS + 10);
+        save_versioned(&mut conn, &page.id, "[\"second\"]", 1, "s1").unwrap();
+
+        let result = restore_version(&mut conn, &page.id, &first_version_id).unwrap();
+        assert_eq!(result.content_json, "[\"first\"]");
+
+        let stored: String = conn
+            .query_row(
+                "SELECT content_json FROM page_contents WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            stored, "[\"first\"]",
+            "canonical content must now match the restored version"
+        );
+
+        let before_restore_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_versions WHERE page_id = ?1 AND source = 'before_restore'",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(before_restore_count, 1);
+
+        // The restored-from version row itself is untouched.
+        let original_still_intact: String = conn
+            .query_row(
+                "SELECT content_json FROM page_versions WHERE id = ?1",
+                params![first_version_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(original_still_intact, "[\"first\"]");
+    }
+
+    #[test]
+    fn restoring_an_unknown_version_id_fails_and_leaves_canonical_content_untouched() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        save_versioned(&mut conn, &page.id, "[\"a\"]", 1, "s1").unwrap();
+
+        let err = restore_version(&mut conn, &page.id, "does-not-exist").unwrap_err();
+        assert_eq!(err, "version_not_found");
+
+        let stored: String = conn
+            .query_row(
+                "SELECT content_json FROM page_contents WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            stored, "[\"a\"]",
+            "a failed restore must not change canonical content"
+        );
+
+        let version_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_versions WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            version_count, 1,
+            "a failed restore must not have inserted a before_restore row"
+        );
+    }
+
+    fn restore_draft(conn: &mut Connection, page_id: &str) -> Result<RestoreResult, String> {
+        let tx = conn.transaction().unwrap();
+        let result = (|| -> Result<RestoreResult, String> {
+            let (draft_title, draft_content_json, draft_schema_version, draft_hash): (String, String, i64, String) = tx
+                .query_row(
+                    "SELECT title, content_json, content_schema_version, content_hash FROM page_recovery_drafts WHERE page_id = ?1",
+                    params![page_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .optional()
+                .map_err(|_| "database_query_failure".to_string())?
+                .ok_or_else(|| "recovery_not_found".to_string())?;
+            let current =
+                fetch_current_state(&tx, page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+            let before_hash = compute_version_hash(
+                &current.title,
+                &current.content_json,
+                current.content_schema_version,
+            );
+            let before_restore_id = insert_version(
+                &tx,
+                NewVersion {
+                    page_id,
+                    title: &current.title,
+                    content_json: &current.content_json,
+                    content_schema_version: current.content_schema_version,
+                    content_hash: &before_hash,
+                    source: "before_restore",
+                    label: None,
+                    created_by_action: Some("restore_recovery_draft"),
+                },
+            )?;
+            let now = now_iso();
+            tx.execute(
+                "UPDATE pages SET title = ?1, updated_at = ?2 WHERE id = ?3",
+                params![draft_title, now, page_id],
+            )
+            .unwrap();
+            tx.execute(
+                "UPDATE page_contents SET content_json = ?1, schema_version = ?2, updated_at = ?3 WHERE page_id = ?4",
+                params![draft_content_json, draft_schema_version, now, page_id],
+            ).unwrap();
+            let recovered_id = insert_version(
+                &tx,
+                NewVersion {
+                    page_id,
+                    title: &draft_title,
+                    content_json: &draft_content_json,
+                    content_schema_version: draft_schema_version,
+                    content_hash: &draft_hash,
+                    source: "recovered",
+                    label: None,
+                    created_by_action: Some("restore_recovery_draft"),
+                },
+            )?;
+            tx.execute(
+                "DELETE FROM page_recovery_drafts WHERE page_id = ?1",
+                params![page_id],
+            )
+            .unwrap();
+            let page = fetch_page(&tx, page_id)?.ok_or_else(|| "page_not_found".to_string())?;
+            Ok(RestoreResult {
+                page,
+                content_json: draft_content_json,
+                content_schema_version: draft_schema_version,
+                restored_version_id: recovered_id,
+                before_restore_version_id: before_restore_id,
+            })
+        })();
+        match result {
+            Ok(r) => {
+                tx.commit().unwrap();
+                Ok(r)
+            }
+            Err(e) => {
+                let _ = tx.rollback();
+                Err(e)
+            }
+        }
+    }
+
+    #[test]
+    fn restoring_a_recovery_draft_promotes_it_to_canonical_and_deletes_the_draft() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        conn.execute(
+            "INSERT INTO page_recovery_drafts (page_id, title, content_json, content_schema_version, content_hash, editor_session_id, updated_at, base_saved_hash)
+             VALUES (?1, 'Recovered Title', '[\"recovered-content\"]', 1, ?2, 'session-1', ?3, NULL)",
+            params![page.id, "d".repeat(64), now_iso()],
+        )
+        .unwrap();
+
+        let result = restore_draft(&mut conn, &page.id).unwrap();
+        assert_eq!(result.content_json, "[\"recovered-content\"]");
+        assert_eq!(result.page.title, "Recovered Title");
+
+        let draft_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_recovery_drafts WHERE page_id = ?1",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(draft_count, 0);
+
+        let recovered_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM page_versions WHERE page_id = ?1 AND source = 'recovered'",
+                params![page.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(recovered_count, 1);
+    }
+
+    #[test]
+    fn restoring_a_missing_recovery_draft_fails_cleanly() {
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        let err = restore_draft(&mut conn, &page.id).unwrap_err();
+        assert_eq!(err, "recovery_not_found");
+    }
+
+    #[test]
+    fn concurrent_versioned_saves_never_corrupt_state_and_pass_integrity_check() {
+        use std::sync::Arc;
+        use std::thread;
+
+        let db = TempDb::new();
+        let mut conn = db.connect();
+        let page = create(&mut conn, None, "Page").unwrap();
+        let page_id = page.id.clone();
+        let shared = Arc::new(Mutex::new(conn));
+        let thread_count = 8;
+
+        let handles: Vec<_> = (0..thread_count)
+            .map(|i| {
+                let shared = Arc::clone(&shared);
+                let page_id = page_id.clone();
+                thread::spawn(move || {
+                    let mut conn = shared.lock().unwrap();
+                    save_versioned(
+                        &mut conn,
+                        &page_id,
+                        &format!("[\"{i}\"]"),
+                        1,
+                        &format!("session-{i}"),
+                    )
+                    .unwrap();
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+
+        let conn = shared.lock().unwrap();
+        let integrity: String = conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(integrity, "ok");
         let fk_violations: i64 = conn
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
                 r.get(0)

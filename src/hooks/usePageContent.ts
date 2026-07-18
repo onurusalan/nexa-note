@@ -25,8 +25,16 @@ export type PageContentLoadState =
  * Refetches only when `pageId` changes — a content save does not bump any
  * shared invalidation counter (see docs/EDITOR_ARCHITECTURE.md "Refresh and
  * Metadata Behavior"), so this hook does not re-fetch after its own saves.
+ *
+ * `reloadToken` (Phase C): an opaque caller-controlled value — bumping it
+ * forces a refetch without changing `pageId`. Used after a version-history
+ * or recovery restore, where canonical content changed underneath the
+ * currently-open page and the editor must be refreshed with the new
+ * content rather than continuing to autosave over it. Defaults to `0` so
+ * every existing caller that never passes it keeps refetching only on
+ * `pageId` change, unchanged.
  */
-export function usePageContent(pageId: string): PageContentLoadState {
+export function usePageContent(pageId: string, reloadToken: number = 0): PageContentLoadState {
   const repository = usePageRepository();
   const [state, setState] = useState<PageContentLoadState>({ status: "loading" });
 
@@ -58,7 +66,7 @@ export function usePageContent(pageId: string): PageContentLoadState {
     return () => {
       cancelled = true;
     };
-  }, [repository, pageId]);
+  }, [repository, pageId, reloadToken]);
 
   return state;
 }

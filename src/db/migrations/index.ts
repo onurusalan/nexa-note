@@ -3,6 +3,7 @@ import { migration0001Init } from "./0001_init";
 import { migration0002PageContentTouchTrigger } from "./0002_page_content_touch_trigger";
 import { migration0003Attachments } from "./0003_attachments";
 import { migration0004GeneralizeAttachments } from "./0004_generalize_attachments";
+import { migration0005PageVersions } from "./0005_page_versions";
 
 /**
  * All migrations, in the order they must be considered by the runner.
@@ -20,4 +21,5 @@ export const migrations: readonly Migration[] = [
   migration0002PageContentTouchTrigger,
   migration0003Attachments,
   migration0004GeneralizeAttachments,
+  migration0005PageVersions,
 ];

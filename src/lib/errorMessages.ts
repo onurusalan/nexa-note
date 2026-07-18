@@ -58,6 +58,34 @@ export function toUserMessage(error: unknown): string {
         return "This file type is not supported.";
       case "FILE_TOO_LARGE":
         return "This file is too large.";
+      case "VERSION_NOT_FOUND":
+        return "This version could not be found.";
+      case "VERSION_INVALID":
+        return "This version's content could not be read.";
+      case "RECOVERY_NOT_FOUND":
+        return "No recoverable changes were found.";
+      case "RECOVERY_STALE":
+        return "This recovery data is from an older session and is no longer available.";
+      case "BACKUP_IN_PROGRESS":
+        return "A backup is already in progress. Please wait for it to finish.";
+      case "RESTORE_IN_PROGRESS":
+        return "A restore is already in progress. Please wait for it to finish.";
+      case "BACKUP_CREATION_FAILED":
+        return "The backup could not be created.";
+      case "BACKUP_INVALID":
+        return "This backup is invalid and cannot be used.";
+      case "BACKUP_UNSUPPORTED":
+        return "This backup was created by an unsupported or newer version of NexaNote.";
+      case "BACKUP_MISSING_FILE":
+        return "This backup's file is missing.";
+      case "BACKUP_INTEGRITY_FAILED":
+        return "This backup failed integrity verification and cannot be used.";
+      case "BACKUP_SCHEMA_TOO_NEW":
+        return "This backup was created by a newer version of NexaNote and can't be restored here.";
+      case "BACKUP_RESTORE_FAILED":
+        return "The backup could not be restored. Your existing data was not changed.";
+      case "STORAGE_UNAVAILABLE":
+        return "Local storage is unavailable right now.";
       default:
         return "Something went wrong.";
     }

@@ -61,7 +61,7 @@ fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
         .map_err(|_| "attachment_permission_failure".to_string())
@@ -71,7 +71,7 @@ fn attachments_root(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app_data_dir(app)?.join("attachments"))
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -419,7 +419,7 @@ fn lookup_attachment_relative_path(state: &DbState, attachment_id: &str) -> Resu
 /// the actual security-relevant logic: a corrupted or maliciously crafted
 /// `relative_path` (e.g. containing `../..`) is rejected even though the
 /// only real producer (`store_attachment_bytes_in` above) never emits one.
-fn verify_path_within_root(
+pub(crate) fn verify_path_within_root(
     attachments_root: &Path,
     app_data_dir: &Path,
     relative_path: &str,

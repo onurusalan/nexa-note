@@ -251,12 +251,39 @@ docs/EDITOR_ARCHITECTURE.md "Known Limitations (Phase 2B)".
   duplicate-hash detection works, and orphan cleanup only touches expected
   files.
 
+## Version History and Recovery Testing — **implemented Phase C**
+
+See [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md)
+"Migration/Rust/Vitest/Playwright Tests" and
+[BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md) "Tests" for the full,
+current breakdown. Summary: `src/db/__tests__/migration0005.test.ts` (13),
+Rust unit tests in `src-tauri/src/db.rs` and `src-tauri/src/backup.rs`
+(automatic-version dedup/cooldown/retention with backdated timestamps
+rather than real 5-minute waits, restore atomicity/rollback, an 8-thread
+concurrent-saves test, SQLite online-backup + archive round-trip + traversal/
+corruption/format-version rejection), Vitest repository/hook tests against a
+real temp SQLite database, React integration tests for
+`VersionHistoryPanel`/`RecoveryBanner`/`BackupsView` with injected stub
+repositories, and a Playwright suite
+(`e2e/versionHistoryAndBackups.spec.ts`) using an in-memory fixture
+repository (`e2e/fixtures/inMemoryVersionRepository.ts`,
+`inMemoryRecoveryRepository.ts`, `inMemoryBackupRepository.ts`) with **no
+automatic-snapshot cooldown**, specifically so browser tests never need to
+wait out (or fake-clock around) the real 5-minute cooldown — that timing is
+verified at the Rust/Vitest layer only, where test timestamps can be
+controlled directly.
+
 ## Backup and Restore Testing
 
-- Backup/restore logic (Phase 9) is tested by: creating a populated temp
-  database + attachments tree, running backup, corrupting/deleting the
-  "live" copy, running restore, and asserting the restored state matches
-  the original (including `PRAGMA integrity_check` passing).
+- **Backup creation and verification are implemented and tested as of
+  Phase C** — see above and
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md). The original plan
+  below (creating a populated temp database + attachments tree, running
+  backup, corrupting/deleting the "live" copy, running restore, and
+  asserting the restored state matches the original) remains accurate for
+  a **future** restore feature — restore itself is not implemented in
+  Phase C, so that half of this plan has no code to test yet. See
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#known-limitations).
 
 ## Test Database Strategy
 

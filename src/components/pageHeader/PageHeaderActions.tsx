@@ -1,15 +1,21 @@
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { History, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useTrashPage } from "../../hooks/useTrashPage";
 import { FavoriteToggle } from "./FavoriteToggle";
 import { MoveToTrashDialog } from "./MoveToTrashDialog";
 import { IconButton } from "../ui/IconButton";
+import { VersionHistoryPanel } from "../versionHistory/VersionHistoryPanel";
 import type { Page } from "../../domain/page";
+import type { EditorBlock } from "../../domain/pageContent";
 
 export interface PageHeaderActionsProps {
   page: Page;
   hasChildren: boolean;
+  /** Current editor content, for the version-history diff summary — `null` while content is still loading. */
+  currentBlocks: EditorBlock[] | null;
+  /** Called after a version restore succeeds, so the caller can refresh the editor/page state. */
+  onContentRestored: () => void;
 }
 
 /**
@@ -20,10 +26,16 @@ export interface PageHeaderActionsProps {
  * docs/PHASE_1_PLAN.md — Phase 1C keeps full page management primarily in
  * the selected-page header.
  */
-export function PageHeaderActions({ page, hasChildren }: PageHeaderActionsProps) {
+export function PageHeaderActions({
+  page,
+  hasChildren,
+  currentBlocks,
+  onContentRestored,
+}: PageHeaderActionsProps) {
   const navigate = useNavigate();
   const { trashPage, isTrashing } = useTrashPage();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   async function handleConfirmTrash() {
     const success = await trashPage(page.id);
@@ -34,6 +46,13 @@ export function PageHeaderActions({ page, hasChildren }: PageHeaderActionsProps)
   return (
     <div className="flex items-center gap-1">
       <FavoriteToggle pageId={page.id} />
+      <IconButton
+        label="Version history"
+        onClick={() => setHistoryOpen(true)}
+        disabled={currentBlocks === null}
+      >
+        <History aria-hidden="true" size={16} />
+      </IconButton>
       <IconButton label="Move to Trash" onClick={() => setConfirmOpen(true)}>
         <Trash2 aria-hidden="true" size={16} />
       </IconButton>
@@ -45,6 +64,16 @@ export function PageHeaderActions({ page, hasChildren }: PageHeaderActionsProps)
         onConfirm={handleConfirmTrash}
         onCancel={() => setConfirmOpen(false)}
       />
+      {currentBlocks !== null && (
+        <VersionHistoryPanel
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          pageId={page.id}
+          currentTitle={page.title}
+          currentBlocks={currentBlocks}
+          onRestored={onContentRestored}
+        />
+      )}
     </div>
   );
 }

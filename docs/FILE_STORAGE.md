@@ -78,18 +78,25 @@ thumbnails/
 Generated lazily for image/PDF-preview attachments; safe to delete and
 regenerate entirely (not a source of truth).
 
-## Backup Directory
+## Backup Directory — **implemented Phase C (creation/verification only)**
 
 ```
 backups/
-└── <ISO-8601-timestamp>/
-    ├── nexanote.db
-    └── attachments/
+└── <uuid>.nexabackup     (a ZIP archive, Stored/uncompressed — not a directory)
 ```
 
-Each backup is a self-contained snapshot: a copy of the database file plus
-the attachments tree at that point in time, so a backup folder alone is
-sufficient to restore.
+Each `.nexabackup` file is a self-contained snapshot: `manifest.json`, a
+consistent SQLite snapshot (via `rusqlite`'s online backup API, not a naive
+file copy — see [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#consistent-sqlite-backup)),
+and every attachment file the database snapshot references, hash-sharded
+under `attachments/{images,pdf,files}/...` the same way the live attachment
+tree is. `relative_path` is validated against this root with the same
+`verify_path_within_root` check used for live attachment resolution before
+any filesystem access — see
+[BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md) for the full format,
+manifest fields, and verification checks. **A backup archive alone is not
+currently sufficient to restore** — no restore code path exists yet (see
+that document's "Known Limitations").
 
 ## Export Directory
 
@@ -161,17 +168,20 @@ entirely on startup if leftover files are found from a crash.
   `attachments/`/`thumbnails/` roots, matched by the expected
   `<uuid>.<ext>` naming pattern — never a heuristic path guess.
 
-## Backup and Restore Process
+## Backup and Restore Process — **backup implemented Phase C; restore deferred**
 
-- **Backup**: copy `nexanote.db` (via SQLite's backup API or a checkpoint +
-  file copy while holding a read lock) and the `attachments/` tree into a
-  new timestamped folder under `backups/`.
-- **Restore**: user selects a backup folder; the app verifies the backup's
-  `nexanote.db` opens cleanly and passes `PRAGMA integrity_check`, then
-  replaces the live database and attachments tree with the backup's
-  contents (with the previous live state itself first moved aside, not
-  deleted, so a failed restore can be rolled back).
-- Full backup/restore UI is out of scope for Phase 1 (see
-  [FEATURE_ROADMAP.md](FEATURE_ROADMAP.md), Phase 9); this document defines
-  the target directory layout and process so Phase 1's data directory
-  structure doesn't need to change later.
+- **Backup** (implemented): SQLite's own online backup API produces a
+  consistent snapshot of the live (possibly WAL-mode, possibly
+  concurrently-written) database; the snapshot plus every referenced
+  attachment file are archived into a single `.nexabackup` file under
+  `backups/` — see "Backup Directory" above and
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md).
+- **Restore** (deferred): the original plan of "verify integrity, then
+  atomically replace the live database and attachments tree, with the
+  previous state moved aside so a failed restore can roll back" was judged
+  to need more design/validation time than this phase had — safely
+  pausing all live database connections and autosave/recovery-draft writes
+  across the whole running application during the swap was not solved
+  here. No restore code path exists; see
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#known-limitations) for
+  the full reasoning and what a future phase would need to add.

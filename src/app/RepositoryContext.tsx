@@ -1,17 +1,31 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { getDb } from "../db/client";
 import { createTauriAtomicPageOperations } from "../db/atomicPageOperations";
+import { createTauriVersionRecoveryOperations } from "../db/versionRecoveryOperations";
 import { createPageRepository, type PageRepository } from "../repositories/pageRepository";
 import {
   createAttachmentRepository,
   type AttachmentRepository,
 } from "../repositories/attachmentRepository";
+import { createVersionRepository, type VersionRepository } from "../repositories/versionRepository";
+import { createRecoveryRepository, type RecoveryRepository } from "../repositories/recoveryRepository";
+import { createBackupRepository, type BackupRepository } from "../repositories/backupRepository";
 import { createStubAttachmentRepository } from "../testing/stubAttachmentRepository";
+import { createStubVersionRepository } from "../testing/stubVersionRepository";
+import { createStubRecoveryRepository } from "../testing/stubRecoveryRepository";
+import { createStubBackupRepository } from "../testing/stubBackupRepository";
 import { logDevError, toUserMessage } from "../lib/errorMessages";
 
 export type BootstrapState =
   | { status: "initializing" }
-  | { status: "ready"; repository: PageRepository; attachmentRepository: AttachmentRepository }
+  | {
+      status: "ready";
+      repository: PageRepository;
+      attachmentRepository: AttachmentRepository;
+      versionRepository: VersionRepository;
+      recoveryRepository: RecoveryRepository;
+      backupRepository: BackupRepository;
+    }
   | { status: "failed"; message: string };
 
 const RepositoryContext = createContext<BootstrapState | null>(null);
@@ -35,6 +49,12 @@ export interface RepositoryProviderProps {
    * unchanged, since none of them call `useAttachmentRepository()`.
    */
   attachmentRepository?: AttachmentRepository;
+  /** Test-only escape hatch mirroring `attachmentRepository`, added Phase C. */
+  versionRepository?: VersionRepository;
+  /** Test-only escape hatch mirroring `attachmentRepository`, added Phase C. */
+  recoveryRepository?: RecoveryRepository;
+  /** Test-only escape hatch mirroring `attachmentRepository`, added Phase C. */
+  backupRepository?: BackupRepository;
 }
 
 /**
@@ -49,6 +69,9 @@ export function RepositoryProvider({
   children,
   repository,
   attachmentRepository,
+  versionRepository,
+  recoveryRepository,
+  backupRepository,
 }: RepositoryProviderProps) {
   const [state, setState] = useState<BootstrapState>(
     repository
@@ -56,6 +79,9 @@ export function RepositoryProvider({
           status: "ready",
           repository,
           attachmentRepository: attachmentRepository ?? createStubAttachmentRepository(),
+          versionRepository: versionRepository ?? createStubVersionRepository(),
+          recoveryRepository: recoveryRepository ?? createStubRecoveryRepository(),
+          backupRepository: backupRepository ?? createStubBackupRepository(),
         }
       : { status: "initializing" },
   );
@@ -73,6 +99,11 @@ export function RepositoryProvider({
           status: "ready",
           repository: repository ?? createPageRepository(driver, createTauriAtomicPageOperations()),
           attachmentRepository: attachmentRepository ?? createAttachmentRepository(driver),
+          versionRepository:
+            versionRepository ?? createVersionRepository(driver, createTauriVersionRecoveryOperations()),
+          recoveryRepository:
+            recoveryRepository ?? createRecoveryRepository(driver, createTauriVersionRecoveryOperations()),
+          backupRepository: backupRepository ?? createBackupRepository(),
         });
       })
       .catch((error: unknown) => {
@@ -84,7 +115,13 @@ export function RepositoryProvider({
     return () => {
       cancelled = true;
     };
-  }, [repository, attachmentRepository]);
+  }, [
+    repository,
+    attachmentRepository,
+    versionRepository,
+    recoveryRepository,
+    backupRepository,
+  ]);
 
   return <RepositoryContext.Provider value={state}>{children}</RepositoryContext.Provider>;
 }
@@ -119,4 +156,31 @@ export function useAttachmentRepository(): AttachmentRepository {
     throw new Error("useAttachmentRepository called before the repository was ready");
   }
   return state.attachmentRepository;
+}
+
+/** The ready {@link VersionRepository} (Phase C). Same readiness contract as {@link usePageRepository}. */
+export function useVersionRepository(): VersionRepository {
+  const state = useBootstrapState();
+  if (state.status !== "ready") {
+    throw new Error("useVersionRepository called before the repository was ready");
+  }
+  return state.versionRepository;
+}
+
+/** The ready {@link RecoveryRepository} (Phase C). Same readiness contract as {@link usePageRepository}. */
+export function useRecoveryRepository(): RecoveryRepository {
+  const state = useBootstrapState();
+  if (state.status !== "ready") {
+    throw new Error("useRecoveryRepository called before the repository was ready");
+  }
+  return state.recoveryRepository;
+}
+
+/** The ready {@link BackupRepository} (Phase C). Same readiness contract as {@link usePageRepository}. */
+export function useBackupRepository(): BackupRepository {
+  const state = useBootstrapState();
+  if (state.status !== "ready") {
+    throw new Error("useBackupRepository called before the repository was ready");
+  }
+  return state.backupRepository;
 }

@@ -24,7 +24,21 @@ export type AppErrorCode =
   | "PDF_PASSWORD_REQUIRED"
   | "PDF_INCORRECT_PASSWORD"
   | "UNSUPPORTED_FILE_TYPE"
-  | "FILE_TOO_LARGE";
+  | "FILE_TOO_LARGE"
+  | "VERSION_NOT_FOUND"
+  | "VERSION_INVALID"
+  | "RECOVERY_NOT_FOUND"
+  | "RECOVERY_STALE"
+  | "BACKUP_IN_PROGRESS"
+  | "RESTORE_IN_PROGRESS"
+  | "BACKUP_CREATION_FAILED"
+  | "BACKUP_INVALID"
+  | "BACKUP_UNSUPPORTED"
+  | "BACKUP_MISSING_FILE"
+  | "BACKUP_INTEGRITY_FAILED"
+  | "BACKUP_SCHEMA_TOO_NEW"
+  | "BACKUP_RESTORE_FAILED"
+  | "STORAGE_UNAVAILABLE";
 
 /**
  * Base class for all domain/repository errors. UI code (once built) is
@@ -251,5 +265,117 @@ export class FileTooLargeError extends AppError {
   constructor(sizeBytes: number, maxBytes: number) {
     super("FILE_TOO_LARGE", `This file (${sizeBytes} bytes) exceeds the maximum of ${maxBytes} bytes`);
     this.name = "FileTooLargeError";
+  }
+}
+
+/** No `page_versions` row exists for the given id (or it doesn't belong to the given page). */
+export class VersionNotFoundError extends AppError {
+  constructor(versionId: string) {
+    super("VERSION_NOT_FOUND", `Version not found: ${versionId}`);
+    this.name = "VersionNotFoundError";
+  }
+}
+
+/** A `page_versions` row's stored content could not be parsed/validated (defensive; versions are written by the app itself). */
+export class VersionInvalidError extends AppError {
+  constructor(versionId: string, reason: string, options?: { cause?: unknown }) {
+    super("VERSION_INVALID", `Invalid version ${versionId}: ${reason}`, options);
+    this.name = "VersionInvalidError";
+  }
+}
+
+/** No `page_recovery_drafts` row exists for the given page. */
+export class RecoveryNotFoundError extends AppError {
+  constructor(pageId: string) {
+    super("RECOVERY_NOT_FOUND", `No recovery draft for page: ${pageId}`);
+    this.name = "RecoveryNotFoundError";
+  }
+}
+
+/** The recovery draft was written by an editor session older than the one now asking to restore/discard it. */
+export class RecoveryStaleError extends AppError {
+  constructor(pageId: string) {
+    super("RECOVERY_STALE", `Recovery draft for page ${pageId} is stale`);
+    this.name = "RecoveryStaleError";
+  }
+}
+
+/** A backup operation was requested while another backup is already in progress (see the Rust-side operation lock). */
+export class BackupInProgressError extends AppError {
+  constructor() {
+    super("BACKUP_IN_PROGRESS", "A backup is already in progress");
+    this.name = "BackupInProgressError";
+  }
+}
+
+/** A backup/restore operation was requested while a restore is already in progress. */
+export class RestoreInProgressError extends AppError {
+  constructor() {
+    super("RESTORE_IN_PROGRESS", "A restore is already in progress");
+    this.name = "RestoreInProgressError";
+  }
+}
+
+/** Backup archive creation failed (disk full, permission denied, I/O error, etc.). */
+export class BackupCreationFailedError extends AppError {
+  constructor(reason: string, options?: { cause?: unknown }) {
+    super("BACKUP_CREATION_FAILED", `Could not create backup: ${reason}`, options);
+    this.name = "BackupCreationFailedError";
+  }
+}
+
+/** Backup verification failed one or more structural/integrity checks. */
+export class BackupInvalidError extends AppError {
+  constructor(backupId: string, reason: string) {
+    super("BACKUP_INVALID", `Backup ${backupId} is invalid: ${reason}`);
+    this.name = "BackupInvalidError";
+  }
+}
+
+/** The backup archive's format version is not one this app build understands. */
+export class BackupUnsupportedError extends AppError {
+  constructor(reason: string) {
+    super("BACKUP_UNSUPPORTED", `Unsupported backup format: ${reason}`);
+    this.name = "BackupUnsupportedError";
+  }
+}
+
+/** No `backup_records` row exists for the given id, or its archive file is missing on disk. */
+export class BackupMissingFileError extends AppError {
+  constructor(backupId: string) {
+    super("BACKUP_MISSING_FILE", `Backup file missing: ${backupId}`);
+    this.name = "BackupMissingFileError";
+  }
+}
+
+/** A backup's SQLite snapshot failed `PRAGMA integrity_check`/`foreign_key_check`, or its stored hash does not match its actual bytes. */
+export class BackupIntegrityFailedError extends AppError {
+  constructor(backupId: string, reason: string) {
+    super("BACKUP_INTEGRITY_FAILED", `Backup ${backupId} failed integrity verification: ${reason}`);
+    this.name = "BackupIntegrityFailedError";
+  }
+}
+
+/** The backup's database schema version is newer than this app build supports restoring. */
+export class BackupSchemaTooNewError extends AppError {
+  constructor(backupId: string) {
+    super("BACKUP_SCHEMA_TOO_NEW", `Backup ${backupId} was created by a newer version of NexaNote`);
+    this.name = "BackupSchemaTooNewError";
+  }
+}
+
+/** Restoring from a backup failed. Active application data is guaranteed unchanged when this is thrown. */
+export class BackupRestoreFailedError extends AppError {
+  constructor(reason: string, options?: { cause?: unknown }) {
+    super("BACKUP_RESTORE_FAILED", `Could not restore backup: ${reason}`, options);
+    this.name = "BackupRestoreFailedError";
+  }
+}
+
+/** The application-data directory (backups root, attachments root) could not be accessed. */
+export class StorageUnavailableError extends AppError {
+  constructor(reason: string) {
+    super("STORAGE_UNAVAILABLE", `Storage unavailable: ${reason}`);
+    this.name = "StorageUnavailableError";
   }
 }

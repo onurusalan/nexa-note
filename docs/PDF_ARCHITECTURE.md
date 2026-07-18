@@ -767,15 +767,23 @@ environment can produce.
   applied once, not continuously re-applied as the block's container is
   resized (e.g. toggling the page-width mode after opening a PDF).
 
-## Explicit Phase C Deferral
+## Explicit Post-Phase-B Deferral
 
 Everything this document does not claim to implement — PDF annotation/
 form/signing/editing/page-deletion/rearrangement/merging/compression,
 audio, video, remote media/URLs, web embeds, camera capture, OCR, cloud
-sync, AI, global workspace search, page version history, backup/restore,
-mentions/backlinks/graph view, database tables, kanban, calendar,
-authentication, collaboration, attachment encryption — remains entirely
-out of scope for Phase B and was not started. Global search indexing of
-PDF body text (mentioned above under "Plain-Text Extraction") is
-specifically left for whichever future phase implements workspace-wide
-search, not assumed to be part of it automatically.
+sync, AI, global workspace search, mentions/backlinks/graph view, database
+tables, kanban, calendar, authentication, collaboration, attachment
+encryption — remains entirely out of scope for Phase B and was not
+started. Global search indexing of PDF body text (mentioned above under
+"Plain-Text Extraction") is specifically left for whichever future phase
+implements workspace-wide search, not assumed to be part of it
+automatically.
+
+**Page version history and backups were subsequently implemented in
+Phase C** — see [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md)
+and [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md). A page version
+snapshots the same stable `nexanote://attachment/<uuid>` PDF-block
+reference this document's blocks always use — never PDF bytes or extracted
+text — and a `.nexabackup` archive includes full PDF file bytes (see
+[BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#attachment-backup)).

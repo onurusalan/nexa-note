@@ -35,7 +35,12 @@ uuid = { version = "1", features = ["v4"] }
 # mutations, bypassing the sqlx connection pool used by tauri-plugin-sql
 # (see src/db.rs and docs/PERSISTENCE_ARCHITECTURE.md). `bundled` compiles
 # SQLite in directly so no system library dependency is introduced.
-rusqlite = { version = "0.32", features = ["bundled"] }
+# Phase C: `backup` enables rusqlite's binding to SQLite's own online
+# backup API (`sqlite3_backup_init`/`_step`/`_finish`), used to produce a
+# consistent snapshot of a live WAL-mode database for `.nexabackup`
+# archives instead of naively copying the `.db`/`-wal`/`-shm` files — see
+# docs/BACKUP_AND_RECOVERY.md "Consistent SQLite Backup".
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 # Formats timestamps identically to JS's `Date.prototype.toISOString()`
 # (millisecond precision, `Z` suffix) so Rust-written rows satisfy the same
 # `isoTimestampSchema` (`z.string().datetime()`) as TS-written rows.

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePageRepository } from "../app/RepositoryContext";
+import { useVersionRepository } from "../app/RepositoryContext";
 import { createAutosaveController, type AutosaveStatus } from "../lib/autosaveController";
-import { serializeBlocks } from "../lib/pageContentCodec";
+import { extractPlainText, serializeBlocks } from "../lib/pageContentCodec";
 import { logDevError, toUserMessage } from "../lib/errorMessages";
+import { getEditorSessionId } from "../lib/editorSession";
+import { PAGE_CONTENT_SCHEMA_VERSION } from "../domain/page";
 import type { EditorBlock } from "../domain/pageContent";
 
 /**
@@ -44,7 +46,7 @@ export function usePageContentAutosave(
   pageId: string,
   initialBlocks: EditorBlock[],
 ): UsePageContentAutosaveResult {
-  const repository = usePageRepository();
+  const versionRepository = useVersionRepository();
   const [status, setStatus] = useState<AutosaveStatus>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const controllerRef = useRef<ReturnType<typeof createAutosaveController<EditorBlock[]>> | null>(
@@ -58,7 +60,20 @@ export function usePageContentAutosave(
       serialize: serializeBlocks,
       save: async (blocks) => {
         try {
-          await repository.savePageContent({ pageId, blocks });
+          // Phase C: canonical save now goes through the versioned atomic
+          // command (`save_page_content_versioned`), which may also
+          // insert an automatic version snapshot and clears this editor
+          // session's recovery draft — see docs/VERSION_HISTORY_ARCHITECTURE.md
+          // "Atomic Save Architecture". The debounce/dedup/concurrency
+          // machinery above is unchanged; only the underlying save call
+          // moved.
+          await versionRepository.savePageContentVersioned({
+            pageId,
+            contentJson: serializeBlocks(blocks),
+            contentSchemaVersion: PAGE_CONTENT_SCHEMA_VERSION,
+            plainText: extractPlainText(blocks),
+            editorSessionId: getEditorSessionId(),
+          });
         } catch (error) {
           logDevError("usePageContentAutosave", error);
           throw new Error(toUserMessage(error));
@@ -80,7 +95,7 @@ export function usePageContentAutosave(
     };
     // initialBlocks is intentionally excluded: it's read once, as the
     // hydration baseline for this pageId's controller, not on every render.
-  }, [repository, pageId]);
+  }, [versionRepository, pageId]);
 
   const notifyChange = useCallback((blocks: EditorBlock[]) => {
     controllerRef.current?.notifyChange(blocks);

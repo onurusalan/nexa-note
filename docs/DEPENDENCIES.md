@@ -73,6 +73,29 @@ for why it turned out to be unnecessary (BlockNote's own upload UI
 already uses a plain `<input type="file">`, which WKWebView delegates to
 the real native picker with no extra Tauri permission needed).
 
+**Rust (`src-tauri/Cargo.toml`), added Phase C**:
+
+| Package/feature | Use | License |
+|---|---|---|
+| `rusqlite` `backup` feature (existing dependency, new feature flag) | Binds SQLite's own online backup API (`sqlite3_backup_*`) for a consistent snapshot of the live WAL-mode database — see docs/BACKUP_AND_RECOVERY.md "Consistent SQLite Backup" | MIT (no change to `rusqlite`'s own license; enabling an existing crate's feature) |
+
+**No new Cargo dependency was added for `.nexabackup` archive writing** —
+the existing `zip` dependency (installed Phase B, read-only until now)
+already supports writing with the `Stored` (uncompressed) compression
+method without any additional feature flag, since `Stored` requires no
+compression codec. See docs/BACKUP_AND_RECOVERY.md "Backup Package Format"
+for why uncompressed archives were an acceptable, dependency-minimizing
+choice for this phase.
+
+**No new npm dependency was added in Phase C.** Version history, recovery
+drafts, and backups are built entirely on already-installed infrastructure:
+Zod (schema validation), the existing `SqlDriver`/`AtomicPageOperations`
+pattern, and the Web Crypto API (`crypto.subtle.digest`, built into every
+JS runtime this project targets — Tauri's WebView and Node's test
+environment both provide it) for `src/lib/versionHash.ts`'s SHA-256
+hashing, mirroring the same formula implemented independently in Rust via
+the already-installed `sha2` crate.
+
 **Note on `node:sqlite`**: the test-only SQLite driver
 (`src/db/testing/nodeSqliteDriver.ts`) uses Node's **built-in**
 `node:sqlite` module — not an npm package, so it has no separate license

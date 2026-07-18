@@ -208,15 +208,32 @@ CTEs, transactions), not a mock — see docs/TESTING_STRATEGY.md.
 
 ## Backup and Recovery Approach
 
-- Manual, on-demand local backup: copy the SQLite database file and the
-  attachments directory into a timestamped folder under a `backups/`
-  directory inside the app data directory (see [FILE_STORAGE.md](FILE_STORAGE.md)).
-- Restore reverses this: replace the live database and attachments with a
-  chosen backup, after validating the backup's integrity.
-- Trash (soft delete) is the first line of recovery for accidental deletes;
-  full backup/restore is the second line for catastrophic issues. Trash is
-  in scope for Phase 1; full backup/restore tooling is a later phase (see
-  [FEATURE_ROADMAP.md](FEATURE_ROADMAP.md)).
+**Implemented as of Phase C** — see
+[BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md) and
+[VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md) for the
+full designs. Summary:
+
+- **Page-level version history**: automatic and manual snapshots of a
+  page's title+content, with a guarded restore flow and an automatic
+  `before_restore` undo-safety snapshot.
+- **Crash/interrupted-session recovery**: a fast-debounced, single-row
+  draft per page, detected on next load and restorable/discardable via a
+  non-blocking banner.
+- **Manual, on-demand local backup**: a single-file `.nexabackup` archive
+  (ZIP, `Stored`/uncompressed) containing a consistent SQLite snapshot (via
+  SQLite's own online backup API, not a naive file copy) and every
+  referenced attachment file, stored under `backups/` inside the app data
+  directory (see [FILE_STORAGE.md](FILE_STORAGE.md)). Structurally and
+  cryptographically verifiable (`PRAGMA integrity_check`, hash comparison,
+  archive-entry traversal/symlink rejection) via a re-runnable "Verify"
+  action.
+- **Backup restore is not implemented** — creation and verification are the
+  complete, safe subset shipped in this phase; see
+  [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md#known-limitations) for
+  why.
+- Trash (soft delete) remains the first line of recovery for accidental
+  deletes; version history/recovery drafts/backups are the second and
+  third lines for content-level and catastrophic issues respectively.
 
 ## Application Data Directory Structure
 
@@ -229,7 +246,7 @@ CTEs, transactions), not a mock — see docs/TESTING_STRATEGY.md.
 │   └── <uuid-prefixed subdirs>/...
 ├── thumbnails/
 ├── backups/
-│   └── <timestamp>/
+│   └── <uuid>.nexabackup       (Phase C — see BACKUP_AND_RECOVERY.md)
 ├── exports/
 ├── tmp/
 └── logs/
@@ -436,6 +453,7 @@ triggers the refetches it actually affects:
 | movePageToTrash | ✓ | ✓ | ✓ | ✓ | ✓ |
 | restorePage | ✓ | ✓ | ✓ | ✓ | ✓ |
 | recordRecentPage | | | ✓ | | |
+| restorePageVersion / restoreRecoveryDraft (Phase C) | ✓ | | | | ✓ |
 
 - `usePage` guards against calling `recordRecentPage` more than once per
   successful page load with a `useRef` (not just `isCreating`-style state),
@@ -445,6 +463,18 @@ triggers the refetches it actually affects:
   makes this safe at the SQL level; the ref avoids the redundant call in
   the first place). A `currentPageVersion`-triggered refetch of the same
   `pageId` correctly skips `recordRecentPage` again, for the same reason.
+- **Phase C addition — content-only refresh**: `usePageContent` gained an
+  optional `reloadToken` parameter (default `0`, so every pre-existing
+  caller is unaffected) — bumping it forces a refetch without a `pageId`
+  change. A version/recovery restore changes canonical `page_contents`
+  underneath the currently-open page without changing which page is open,
+  so `treeVersion`/`currentPageVersion` alone (which only refresh
+  title/tree, not body content) aren't sufficient; `PageView` also tracks a
+  local `contentRefreshToken`, included in `PageBody`'s React `key`, so a
+  restore forces a full remount (fresh content fetch, fresh
+  `BlockNoteEditor`, fresh autosave controller) rather than any live-patch
+  of the mounted editor. See
+  [VERSION_HISTORY_ARCHITECTURE.md#restore-flow](VERSION_HISTORY_ARCHITECTURE.md#restore-flow).
 - **Single fetch per page view**: `PageView` owns the one `usePage` call
   for the currently routed page and publishes the *full* load state
   (loading/ready/unavailable, not just the successful `Page`) into

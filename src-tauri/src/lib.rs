@@ -1,4 +1,5 @@
 mod attachments;
+mod backup;
 mod db;
 
 use std::sync::Mutex;
@@ -21,6 +22,7 @@ pub fn run() {
             // the SQL plugin's own connection pool.
             let conn = db::open_connection(app.handle())?;
             app.manage(db::DbState(Mutex::new(conn)));
+            app.manage(backup::BackupState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -30,6 +32,15 @@ pub fn run() {
             attachments::open_attachment_external,
             db::create_page_with_content,
             db::restore_page_cascade,
+            db::save_page_content_versioned,
+            db::create_manual_version,
+            db::restore_page_version,
+            db::restore_recovery_draft,
+            backup::create_backup,
+            backup::list_backups,
+            backup::verify_backup,
+            backup::reveal_backup_in_finder,
+            backup::delete_backup,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

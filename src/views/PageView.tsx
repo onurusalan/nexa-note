@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { usePage } from "../hooks/usePage";
 import { usePageTree } from "../hooks/usePageTree";
@@ -10,7 +10,12 @@ import { useCurrentPageContext } from "../app/CurrentPageContext";
 import { EditablePageTitle } from "../components/pageHeader/EditablePageTitle";
 import { PageHeaderActions } from "../components/pageHeader/PageHeaderActions";
 import { BlockNoteEditor } from "../components/editor/BlockNoteEditor";
+import { useDataVersionStore } from "../state/dataVersionStore";
+import { useRecoveryDetection } from "../hooks/useRecoveryDetection";
+import { RecoveryBanner } from "../components/recovery/RecoveryBanner";
+import { serializeBlocks } from "../lib/pageContentCodec";
 import type { Page } from "../domain/page";
+import type { EditorBlock } from "../domain/pageContent";
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -32,6 +37,26 @@ export function PageView() {
   const treeState = usePageTree();
   const { setCurrentPageState } = useCurrentPageContext();
   const navigate = useNavigate();
+  const bumpCurrentPageVersion = useDataVersionStore((s) => s.bumpCurrentPageVersion);
+  const bumpTreeVersion = useDataVersionStore((s) => s.bumpTreeVersion);
+  const [contentRefreshToken, setContentRefreshToken] = useState(0);
+  const [loadedBlocks, setLoadedBlocks] = useState<EditorBlock[] | null>(null);
+
+  const handleContentRestored = useCallback(() => {
+    // Phase C: a version/recovery restore changed canonical title/content
+    // underneath the currently-open page. Bumping these forces `usePage`
+    // to re-fetch the (possibly changed) title and the sidebar tree to
+    // reflect it; `contentRefreshToken` forces `PageBody` to remount with
+    // a fresh `usePageContent` fetch and a brand-new `BlockNoteEditor` +
+    // autosave controller — never a live update of the mounted editor —
+    // so there is no window where a stale in-flight autosave could
+    // overwrite the just-restored content. See
+    // docs/VERSION_HISTORY_ARCHITECTURE.md "Restore Flow".
+    setLoadedBlocks(null);
+    setContentRefreshToken((t) => t + 1);
+    bumpCurrentPageVersion();
+    bumpTreeVersion();
+  }, [bumpCurrentPageVersion, bumpTreeVersion]);
 
   useEffect(() => {
     if (state.status === "loading") {
@@ -89,14 +114,25 @@ export function PageView() {
 
       <div className="mb-1 flex items-center justify-between gap-2">
         <EditablePageTitle page={page} />
-        <PageHeaderActions page={page} hasChildren={hasChildren} />
+        <PageHeaderActions
+          page={page}
+          hasChildren={hasChildren}
+          currentBlocks={loadedBlocks}
+          onContentRestored={handleContentRestored}
+        />
       </div>
 
       <p className="mb-6 text-xs text-muted-foreground">
         Created {formatDate(page.createdAt)} · Updated {formatDate(page.updatedAt)}
       </p>
 
-      <PageBody key={page.id} page={page} />
+      <PageBody
+        key={`${page.id}:${contentRefreshToken}`}
+        page={page}
+        contentRefreshToken={contentRefreshToken}
+        onContentLoaded={setLoadedBlocks}
+        onContentRestored={handleContentRestored}
+      />
     </div>
   );
 }
@@ -114,8 +150,30 @@ export function PageView() {
  * `usePageContent` fetch, and once it resolves, a fresh `BlockNoteEditor`
  * instance — rather than trying to swap content into a live editor.
  */
-function PageBody({ page }: { page: Page }) {
-  const state = usePageContent(page.id);
+function PageBody({
+  page,
+  contentRefreshToken,
+  onContentLoaded,
+  onContentRestored,
+}: {
+  page: Page;
+  contentRefreshToken: number;
+  onContentLoaded: (blocks: EditorBlock[]) => void;
+  onContentRestored: () => void;
+}) {
+  const state = usePageContent(page.id, contentRefreshToken);
+  const [recoveryResolved, setRecoveryResolved] = useState(false);
+
+  useEffect(() => {
+    if (state.status === "success") onContentLoaded(state.data.blocks);
+    // onContentLoaded is a stable setState reference from the parent —
+    // intentionally excluded so this only re-fires when `state` itself
+    // changes (a real fetch/refetch), not on every parent render.
+  }, [state]);
+
+  const contentJson = state.status === "success" ? serializeBlocks(state.data.blocks) : "";
+  const schemaVersion = state.status === "success" ? state.data.schemaVersion : 1;
+  const recovery = useRecoveryDetection(page.id, page.title, contentJson, schemaVersion);
 
   if (state.status === "loading") {
     return (
@@ -137,5 +195,18 @@ function PageBody({ page }: { page: Page }) {
     );
   }
 
-  return <BlockNoteEditor pageId={page.id} initialBlocks={state.data.blocks} />;
+  return (
+    <>
+      {recovery.status === "found" && !recoveryResolved && (
+        <RecoveryBanner
+          draft={recovery.draft}
+          onResolved={(restored) => {
+            setRecoveryResolved(true);
+            if (restored) onContentRestored();
+          }}
+        />
+      )}
+      <BlockNoteEditor pageId={page.id} title={page.title} initialBlocks={state.data.blocks} />
+    </>
+  );
 }

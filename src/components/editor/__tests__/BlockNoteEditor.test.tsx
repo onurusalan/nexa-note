@@ -8,14 +8,26 @@ import { BlockNoteEditor } from "../BlockNoteEditor";
 import { createTestRepository, type TestRepository } from "../../../testing/createTestRepository";
 import { createTestDatabase, type TestDatabase } from "../../../db/testing/createTestDatabase";
 import { createPageRepository, type PageRepository } from "../../../repositories/pageRepository";
+import { createVersionRepository, type VersionRepository } from "../../../repositories/versionRepository";
+import { createRecoveryRepository, type RecoveryRepository } from "../../../repositories/recoveryRepository";
 import { DatabaseError } from "../../../domain/errors";
 import type { NexaNoteEditor } from "../../../lib/blockNoteSchema";
 import type { EditorBlock } from "../../../domain/pageContent";
 
-function renderPageView(repository: PageRepository, pageId: string) {
+interface RenderRepos {
+  repository: PageRepository;
+  versionRepository: VersionRepository;
+  recoveryRepository: RecoveryRepository;
+}
+
+function renderPageView(repos: RenderRepos, pageId: string) {
   return render(
     <MemoryRouter initialEntries={[`/page/${pageId}`]}>
-      <RepositoryProvider repository={repository}>
+      <RepositoryProvider
+        repository={repos.repository}
+        versionRepository={repos.versionRepository}
+        recoveryRepository={repos.recoveryRepository}
+      >
         <CurrentPageProvider>
           <Routes>
             <Route path="/page/:pageId" element={<PageView />} />
@@ -27,14 +39,23 @@ function renderPageView(repository: PageRepository, pageId: string) {
 }
 
 function renderEditorDirectly(
-  repository: PageRepository,
+  repos: RenderRepos,
   pageId: string,
   initialBlocks: EditorBlock[],
   onEditorReady: (editor: NexaNoteEditor) => void,
 ) {
   return render(
-    <RepositoryProvider repository={repository}>
-      <BlockNoteEditor pageId={pageId} initialBlocks={initialBlocks} onEditorReady={onEditorReady} />
+    <RepositoryProvider
+      repository={repos.repository}
+      versionRepository={repos.versionRepository}
+      recoveryRepository={repos.recoveryRepository}
+    >
+      <BlockNoteEditor
+        pageId={pageId}
+        title="Test Page"
+        initialBlocks={initialBlocks}
+        onEditorReady={onEditorReady}
+      />
     </RepositoryProvider>,
   );
 }
@@ -65,7 +86,7 @@ describe("BlockNoteEditor", () => {
       ],
     });
 
-    renderPageView(testRepo.repository, page.id);
+    renderPageView(testRepo, page.id);
 
     await waitFor(() => expect(screen.getByText("Existing saved content")).toBeInTheDocument());
   });
@@ -74,7 +95,7 @@ describe("BlockNoteEditor", () => {
     const page = await testRepo.repository.createPage({ title: "Doc" });
     let editor: NexaNoteEditor | undefined;
 
-    renderEditorDirectly(testRepo.repository, page.id, [], (e) => {
+    renderEditorDirectly(testRepo, page.id, [], (e) => {
       editor = e;
     });
 
@@ -105,7 +126,7 @@ describe("BlockNoteEditor", () => {
     const page = await testRepo.repository.createPage({ title: "Doc" });
     let editor: NexaNoteEditor | undefined;
 
-    renderEditorDirectly(testRepo.repository, page.id, [], (e) => {
+    renderEditorDirectly(testRepo, page.id, [], (e) => {
       editor = e;
     });
     await waitFor(() => expect(editor).toBeDefined());
@@ -131,15 +152,21 @@ describe("BlockNoteEditor", () => {
 
   it("shows a safe error status when saving fails, without discarding editor content", async () => {
     const page = await testRepo.repository.createPage({ title: "Doc" });
-    const failingRepo: PageRepository = {
-      ...testRepo.repository,
-      savePageContent: () => Promise.reject(new DatabaseError("simulated failure", { cause: "boom" })),
+    const failingVersionRepo: VersionRepository = {
+      ...testRepo.versionRepository,
+      savePageContentVersioned: () =>
+        Promise.reject(new DatabaseError("simulated failure", { cause: "boom" })),
     };
     let editor: NexaNoteEditor | undefined;
 
-    renderEditorDirectly(failingRepo, page.id, [], (e) => {
-      editor = e;
-    });
+    renderEditorDirectly(
+      { ...testRepo, versionRepository: failingVersionRepo },
+      page.id,
+      [],
+      (e) => {
+        editor = e;
+      },
+    );
     await waitFor(() => expect(editor).toBeDefined());
 
     editor!.insertBlocks(
@@ -173,11 +200,11 @@ describe("BlockNoteEditor", () => {
       ],
     });
 
-    const { unmount } = renderPageView(testRepo.repository, pageA.id);
+    const { unmount } = renderPageView(testRepo, pageA.id);
     await waitFor(() => expect(screen.getByText("Content only for page A")).toBeInTheDocument());
     unmount();
 
-    renderPageView(testRepo.repository, pageB.id);
+    renderPageView(testRepo, pageB.id);
     await waitFor(() => expect(document.querySelector("[contenteditable]")).toBeInTheDocument());
     expect(screen.queryByText("Content only for page A")).not.toBeInTheDocument();
   });
@@ -186,13 +213,15 @@ describe("BlockNoteEditor", () => {
     const db: TestDatabase = await createTestDatabase();
     try {
       const repository = createPageRepository(db.driver);
+      const versionRepository = createVersionRepository(db.driver);
+      const recoveryRepository = createRecoveryRepository(db.driver);
       const page = await repository.createPage({ title: "Corrupt" });
       await db.driver.execute("UPDATE page_contents SET content_json = ? WHERE page_id = ?", [
         "{not valid json",
         page.id,
       ]);
 
-      renderPageView(repository, page.id);
+      renderPageView({ repository, versionRepository, recoveryRepository }, page.id);
 
       await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
       expect(document.querySelector("[contenteditable]")).toBeNull();
@@ -205,7 +234,7 @@ describe("BlockNoteEditor", () => {
     const page = await testRepo.repository.createPage({ title: "Doomed" });
     await testRepo.repository.movePageToTrash(page.id);
 
-    renderPageView(testRepo.repository, page.id);
+    renderPageView(testRepo, page.id);
 
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
     expect(document.querySelector("[contenteditable]")).toBeNull();

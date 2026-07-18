@@ -133,17 +133,60 @@ phases build on earlier phases' schema and architecture.
   sanitization (codec).
 - **Full detail**: docs/EDITOR_ARCHITECTURE.md (Phase 2B section).
 
-## Phase 2C — Editor Extensions (Not Started)
+## Phase 2C1 — Local Image Attachments — **complete**
 
-- **Goal**: everything deferred from Phase 2B above — a callout block
-  (redone correctly this time), a math/equation block, a simple table
-  block, and `page_versions` history snapshots.
-- **Excluded from 2C too**: databases-as-blocks (Phase 5+), BlockNote XL
+- **Goal**: a secure, fully local attachment foundation and professional
+  image-block support — insert via slash menu/file picker/drag-drop/
+  clipboard paste, store permanently in the app data directory, display
+  fully offline, resize/align/caption/replace, reveal in Finder, survive
+  autosave/page-switch/restart, and recover safely from a missing file.
+- **Included**: migration `0003_attachments`; a hash-sharded,
+  deduplicating local storage tree (`src-tauri/src/attachments.rs`, no
+  new Tauri filesystem/dialog capability — see
+  [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md) "Filesystem
+  Access Model"); a stable `nexanote://attachment/<uuid>` reference
+  format, never a resolvable path, in page content; runtime-only asset-
+  protocol URL resolution (never persisted); a custom local image
+  BlockNote block with missing-file/replace/reveal-in-Finder handling
+  BlockNote's own stock image block doesn't provide; a new Media slash-
+  menu group; unified drag-and-drop/clipboard-paste/file-input import
+  through one Rust command and one frontend service.
+- **Explicitly excluded from Phase 2C1**: PDF import/viewing/text
+  extraction, generic file blocks, Word/Excel documents, audio, video,
+  remote image/URL insertion, remote embeds, image editing/cropping/
+  filters, HEIC/SVG/TIFF/BMP/ICO support, attachment encryption/
+  compression, thumbnail generation, automatic orphan cleanup, page
+  version history.
+- **Main files/modules**: `src-tauri/src/attachments.rs`,
+  `src/db/migrations/0003_attachments.ts`, `src/domain/attachment.ts`,
+  `src/lib/attachmentUri.ts`, `src/lib/attachmentResolver.ts`,
+  `src/lib/attachments/attachmentService.ts`,
+  `src/repositories/attachmentRepository.ts`,
+  `src/lib/blocks/imageBlock.tsx`, `e2e/imageAttachments.spec.ts`.
+- **Database changes**: new `attachments` table (migration 0003) — see
+  [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md). Verified to apply cleanly to
+  the real, pre-existing user database via an actual `tauri build`
+  launch.
+- **Tests**: 14 Rust unit tests (`cargo test`, real image encode/decode
+  against a real temp filesystem), 55 new Vitest tests (URI, repository,
+  codec, `ImageBlock` component), 9 new Playwright/WebKit tests (using a
+  logic-equivalent `window.__TAURI_INTERNALS__` simulation, not a
+  rubber-stamp mock — see [TESTING_STRATEGY.md](TESTING_STRATEGY.md)).
+- **Full detail**: [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md).
+
+## Phase 2C2 — Editor Extensions (Not Started)
+
+- **Goal**: everything deferred from Phase 2B and 2C1 above — a callout
+  block (redone correctly this time), a math/equation block, a simple
+  table block, `page_versions` history snapshots, and non-image
+  attachment types (PDF, generic files).
+- **Excluded from 2C2 too**: databases-as-blocks (Phase 5+), BlockNote XL
   packages (licensing — see [DEPENDENCIES.md](DEPENDENCIES.md)).
 - **Risks**: BlockNote schema evolution requiring `schema_version` bumps
   and migration/conversion logic for already-stored documents; a math
   block would need a new rendering dependency requiring its own license
-  review.
+  review; PDF support would need its own dependency (e.g. PDF.js) and
+  security review for untrusted-content rendering.
 
 ## Phase 3 — Attachments and PDF Support
 

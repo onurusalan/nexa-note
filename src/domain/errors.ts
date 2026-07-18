@@ -9,7 +9,16 @@ export type AppErrorCode =
   | "DATABASE_ERROR"
   | "CONTENT_NOT_FOUND"
   | "INVALID_CONTENT"
-  | "UNSUPPORTED_SCHEMA_VERSION";
+  | "UNSUPPORTED_SCHEMA_VERSION"
+  | "ATTACHMENT_NOT_FOUND"
+  | "ATTACHMENT_MISSING_ON_DISK"
+  | "UNSUPPORTED_IMAGE_TYPE"
+  | "IMAGE_TOO_LARGE"
+  | "INVALID_IMAGE"
+  | "INVALID_ATTACHMENT_URI"
+  | "ATTACHMENT_WRITE_FAILURE"
+  | "ATTACHMENT_DATABASE_FAILURE"
+  | "ATTACHMENT_PERMISSION_FAILURE";
 
 /**
  * Base class for all domain/repository errors. UI code (once built) is
@@ -116,5 +125,77 @@ export class UnsupportedSchemaVersionError extends AppError {
       `Page ${pageId} content schema version ${storedVersion} is newer than the supported version ${supportedVersion}`,
     );
     this.name = "UnsupportedSchemaVersionError";
+  }
+}
+
+/** No `attachments` row exists for the given id. */
+export class AttachmentNotFoundError extends AppError {
+  constructor(attachmentId: string) {
+    super("ATTACHMENT_NOT_FOUND", `Attachment not found: ${attachmentId}`);
+    this.name = "AttachmentNotFoundError";
+  }
+}
+
+/** An `attachments` row exists, but its `relative_path` does not resolve to a file on disk. */
+export class AttachmentMissingOnDiskError extends AppError {
+  constructor(attachmentId: string) {
+    super("ATTACHMENT_MISSING_ON_DISK", `Attachment file missing on disk: ${attachmentId}`);
+    this.name = "AttachmentMissingOnDiskError";
+  }
+}
+
+/** The imported file's real decoded content is not one of the allowed image MIME types. */
+export class UnsupportedImageTypeError extends AppError {
+  constructor(reason: string) {
+    super("UNSUPPORTED_IMAGE_TYPE", `Unsupported image type: ${reason}`);
+    this.name = "UnsupportedImageTypeError";
+  }
+}
+
+/** The file exceeds the maximum allowed byte size before any bytes are permanently stored. */
+export class ImageTooLargeError extends AppError {
+  constructor(sizeBytes: number, maxBytes: number) {
+    super("IMAGE_TOO_LARGE", `Image (${sizeBytes} bytes) exceeds the maximum of ${maxBytes} bytes`);
+    this.name = "ImageTooLargeError";
+  }
+}
+
+/** The file could not be decoded as a valid image, or its dimensions are invalid/excessive. */
+export class InvalidImageError extends AppError {
+  constructor(reason: string, options?: { cause?: unknown }) {
+    super("INVALID_IMAGE", `Invalid image: ${reason}`, options);
+    this.name = "InvalidImageError";
+  }
+}
+
+/** A value that was expected to be a `nexanote://attachment/<uuid>` URI is malformed. */
+export class InvalidAttachmentUriError extends AppError {
+  constructor(value: string) {
+    super("INVALID_ATTACHMENT_URI", `Invalid attachment URI: ${value}`);
+    this.name = "InvalidAttachmentUriError";
+  }
+}
+
+/** The Rust-side staging/finalize write failed (disk full, permission denied, etc.). */
+export class AttachmentWriteFailureError extends AppError {
+  constructor(reason: string, options?: { cause?: unknown }) {
+    super("ATTACHMENT_WRITE_FAILURE", `Could not store attachment: ${reason}`, options);
+    this.name = "AttachmentWriteFailureError";
+  }
+}
+
+/** The attachment file was written successfully but its metadata row could not be inserted. */
+export class AttachmentDatabaseFailureError extends AppError {
+  constructor(reason: string, options?: { cause?: unknown }) {
+    super("ATTACHMENT_DATABASE_FAILURE", `Could not save attachment metadata: ${reason}`, options);
+    this.name = "AttachmentDatabaseFailureError";
+  }
+}
+
+/** The OS denied access to a user-selected source file, or a Rust-side path/permission check failed. */
+export class AttachmentPermissionFailureError extends AppError {
+  constructor(reason: string) {
+    super("ATTACHMENT_PERMISSION_FAILURE", `Attachment permission failure: ${reason}`);
+    this.name = "AttachmentPermissionFailureError";
   }
 }

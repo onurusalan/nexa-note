@@ -23,19 +23,40 @@ Tauri itself may create (e.g. WebView cache), which are not user data.
 The database path is resolved at runtime through the app data directory
 API — never hardcoded as an absolute string in source.
 
-## Attachment Directory Structure
+## Attachment Directory Structure — **implemented Phase 2C1 (images only)**
 
 ```
 attachments/
-└── <first-2-chars-of-uuid>/
-    └── <attachment-uuid>.<ext>
+└── images/
+    ├── staging/                  # random-named in-progress writes
+    └── <hash[0:2]>/<hash[2:4]>/
+        └── <sha256>.<png|jpg|gif|webp>
 ```
 
-- Files are copied (not moved, not symlinked) into this tree on import.
-- The two-character UUID-prefix sharding avoids very large flat directories.
+- **Superseded from the original Step 1 sketch above** (UUID-prefix
+  sharding, no dedup): Phase 2C1 explicitly requires SHA-256-based
+  deduplication, so the on-disk filename is derived from content hash,
+  not the attachment's UUID — the UUID lives only in the `attachments.id`
+  database column. Two-level hash-prefix sharding (2 hex chars each)
+  still avoids unbounded flat directories, same rationale as the
+  original sketch.
+- Files are read into memory, validated (real content decode, not
+  extension/MIME), and written — never symlinked, never referenced from
+  their original location.
+- Written to `staging/` first (a random UUID-named temp file), then
+  `fs::rename`d into its final hash-sharded path — atomic on the same
+  filesystem, so a crash mid-write can never leave a partially-written
+  file at a path other code might treat as valid.
+- If the final path already exists (identical bytes previously imported),
+  the staging copy is discarded instead of overwriting — this is how
+  deduplication actually happens on disk.
 - `attachments.relative_path` in SQLite stores the path relative to the
-  `attachments/` root (e.g. `a3/a3f1...-....png`), never an absolute path —
-  per architecture rule #6/#7.
+  app data directory (e.g. `attachments/images/a3/f1/<sha256>.png`),
+  never an absolute path — validated as non-absolute and traversal-free
+  by the repository layer before insert.
+- Full design detail, the import pipeline, and the stable
+  `nexanote://attachment/<uuid>` reference stored in page content instead
+  of any resolvable path: [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md).
 
 ## Thumbnail Directory
 

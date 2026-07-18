@@ -433,3 +433,116 @@ describe("pageContentCodec: link safety", () => {
     expect(child.content.some((n: { type: string }) => n.type === "link")).toBe(false);
   });
 });
+
+const VALID_ATTACHMENT_UUID = "a3f1c2d4-5678-4abc-9def-0123456789ab";
+const VALID_ATTACHMENT_URI = `nexanote://attachment/${VALID_ATTACHMENT_UUID}`;
+
+function imageBlock(
+  overrides: { url?: string; caption?: string; previewWidth?: number; textAlignment?: string } = {},
+  id = "img1",
+): EditorBlock {
+  return {
+    id,
+    type: "image",
+    props: {
+      url: overrides.url ?? VALID_ATTACHMENT_URI,
+      name: "photo.png",
+      caption: overrides.caption ?? "",
+      previewWidth: overrides.previewWidth ?? 640,
+      textAlignment: overrides.textAlignment ?? "left",
+    },
+    content: undefined,
+    children: [],
+  } as unknown as EditorBlock;
+}
+
+describe("pageContentCodec: image block serialization", () => {
+  it("serializes and round-trips an image block", () => {
+    const blocks = [imageBlock()];
+    const parsed = parseStoredContent("page-1", serializeBlocks(blocks), PAGE_CONTENT_SCHEMA_VERSION);
+    expect((parsed[0] as unknown as { props: { url: string } }).props.url).toBe(
+      VALID_ATTACHMENT_URI,
+    );
+  });
+
+  it("preserves the attachment URI through a round trip", () => {
+    const blocks = [imageBlock()];
+    const json = serializeBlocks(blocks);
+    expect(JSON.parse(json)[0].props.url).toBe(VALID_ATTACHMENT_URI);
+  });
+
+  it("preserves caption through a round trip", () => {
+    const blocks = [imageBlock({ caption: "A scenic view" })];
+    const json = serializeBlocks(blocks);
+    expect(JSON.parse(json)[0].props.caption).toBe("A scenic view");
+  });
+
+  it("preserves previewWidth through a round trip", () => {
+    const blocks = [imageBlock({ previewWidth: 960 })];
+    const json = serializeBlocks(blocks);
+    expect(JSON.parse(json)[0].props.previewWidth).toBe(960);
+  });
+
+  it("preserves alignment through a round trip", () => {
+    const blocks = [imageBlock({ textAlignment: "center" })];
+    const json = serializeBlocks(blocks);
+    expect(JSON.parse(json)[0].props.textAlignment).toBe("center");
+  });
+
+  it("never serializes a resolved runtime asset URL", () => {
+    const json = serializeBlocks([imageBlock()]);
+    expect(json).not.toContain("asset:");
+    expect(json).not.toContain("asset.localhost");
+  });
+
+  it("rejects a remote https image URL, resetting it to empty", () => {
+    const json = serializeBlocks([imageBlock({ url: "https://example.com/image.png" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("rejects a remote http image URL", () => {
+    const json = serializeBlocks([imageBlock({ url: "http://example.com/image.png" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("rejects a data URL", () => {
+    const json = serializeBlocks([imageBlock({ url: "data:image/png;base64,aaaa" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("rejects a file URL", () => {
+    const json = serializeBlocks([imageBlock({ url: "file:///Users/someone/photo.png" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("rejects a malformed nexanote:// URI (invalid uuid)", () => {
+    const json = serializeBlocks([imageBlock({ url: "nexanote://attachment/not-a-uuid" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("allows an empty url (idle/unset image block)", () => {
+    const json = serializeBlocks([imageBlock({ url: "" })]);
+    expect(JSON.parse(json)[0].props.url).toBe("");
+  });
+
+  it("includes the caption in plain text", () => {
+    expect(extractPlainText([imageBlock({ caption: "A scenic view" })])).toBe("A scenic view");
+  });
+
+  it("contributes no plain text when there is no caption", () => {
+    expect(extractPlainText([imageBlock({ caption: "" })])).toBe("");
+  });
+
+  it("never includes the attachment id, path, hash, or asset URL in plain text", () => {
+    const result = extractPlainText([imageBlock({ caption: "My photo" })]);
+    expect(result).not.toContain(VALID_ATTACHMENT_UUID);
+    expect(result).not.toContain("attachments/images");
+    expect(result).not.toContain("asset:");
+  });
+
+  it("existing text-only documents remain valid after adding image support", () => {
+    const blocks = [paragraph("just text, no images")];
+    const parsed = parseStoredContent("page-1", serializeBlocks(blocks), PAGE_CONTENT_SCHEMA_VERSION);
+    expect(parsed).toEqual(blocks);
+  });
+});

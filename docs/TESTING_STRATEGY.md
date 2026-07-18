@@ -7,6 +7,23 @@
   utilities), and any framework-independent business logic.
 - Runs fully offline, no real SQLite file, no Tauri runtime needed.
 
+## Rust Unit Testing — **added Phase 2C1**
+
+- **Tool**: `cargo test` (`src-tauri/`), standard `#[cfg(test)] mod tests`.
+- Scope so far: `src-tauri/src/attachments.rs`'s core storage logic
+  (`store_image_bytes_in`). Deliberately factored to take a plain
+  `&Path` for its images root rather than an `AppHandle`, specifically so
+  it's testable against a real OS temp directory with **no Tauri runtime
+  mocking at all** — no fake `AppHandle`, no `tauri::test` harness. Tests
+  use the `image` crate itself to encode real PNG/JPEG/GIF/WebP fixtures
+  in-memory, then verify the same function real imports go through:
+  format/content validation, dimension limits, SHA-256 correctness,
+  hash-sharded path shape, deduplication (byte-identical imports reuse
+  the same physical file, no leftover staging files), and that unrelated
+  files in the same directory are left alone.
+- Run via `cargo test` from `src-tauri/` (or `cargo test --lib
+  attachments` to scope to this module only).
+
 ## Repository Testing
 
 - Repository modules (`pageRepository.ts`, etc.) are tested against a real,
@@ -140,6 +157,21 @@ SQLite, never the user's real database. This is a **permanent** fixture
 (unlike the ad-hoc diagnostic `.mjs` scripts used only during the initial
 bug investigation, which were deleted once their findings became
 permanent assertions in the `.spec.ts` files).
+
+**Phase 2C1 addition**: `e2e/fixtures/fakeTauriInternals.ts` simulates
+`window.__TAURI_INTERNALS__` for attachment tests — Playwright drives a
+plain WebKit browser, not an actual Tauri window, so `@tauri-apps/api`'s
+`invoke`/`convertFileSrc`/`appDataDir`/`join` calls would otherwise fail
+outright (there is no real IPC bridge to answer them). The simulation
+implements the *same logic* as the real Rust command
+(`src-tauri/src/attachments.rs`) using real Web APIs —
+`crypto.subtle.digest` for actual SHA-256, an `Image` element for real
+decode-based dimensions, magic-byte sniffing for format detection — so
+these tests exercise genuine content validation, not a rubber-stamped
+mock that would pass regardless of what bytes were sent. Paired with
+`e2e/fixtures/inMemoryAttachmentRepository.ts` (a real create/get/list
+implementation backed by a `Map`, mirroring the SQLite-backed repository's
+contract). Both files are test-only — the real app never imports them.
 
 **What this suite covers that Vitest/jsdom cannot**: real computed CSS
 (the slash-menu selection-visibility bug), real floating-ui overlay

@@ -18,7 +18,15 @@ import { AppRoutes } from "../../src/app/AppRoutes";
 import { RepositoryProvider } from "../../src/app/RepositoryContext";
 import { AppBootstrap } from "../../src/app/AppBootstrap";
 import { createStubRepository } from "../../src/testing/stubRepository";
+import { installFakeTauriInternals } from "./fakeTauriInternals";
+import { createInMemoryAttachmentRepository } from "./inMemoryAttachmentRepository";
 import "../../src/App.css";
+
+// Phase 2C1: simulates the Tauri IPC bridge the attachment code calls
+// through (see fakeTauriInternals.ts) — must run before anything renders,
+// since the editor may issue attachment resolution calls on first paint.
+installFakeTauriInternals();
+const attachmentRepository = createInMemoryAttachmentRepository();
 
 const pageId = "11111111-1111-4111-8111-111111111111";
 const now = new Date().toISOString();
@@ -50,7 +58,7 @@ window.location.hash = `#/page/${pageId}`;
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <RepositoryProvider repository={repository}>
+    <RepositoryProvider repository={repository} attachmentRepository={attachmentRepository}>
       <AppBootstrap>
         <HashRouter>
           <AppRoutes />

@@ -5,8 +5,11 @@ document (Step 1). **As of Phase 1A, `pages`, `page_contents`, `favorites`,
 `recent_pages`, and `schema_migrations` are implemented** via
 `src/db/migrations/0001_init.ts`, with three small, documented deviations
 from the original proposal — see "Phase 1A Implementation Notes" below.
-`attachments`, `page_versions`, `application_settings`, and `search_index`
-remain design-only, not yet created by any migration.
+**As of Phase 2C1, `attachments` is also implemented** (migration `0003`,
+local images only — see below and
+[ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md)). `page_versions`,
+`application_settings`, and `search_index` remain design-only, not yet
+created by any migration.
 
 All tables use `TEXT` UUID primary keys (see [ARCHITECTURE.md](ARCHITECTURE.md)
 rule: application entities use UUIDs), `TEXT` ISO-8601 timestamps
@@ -198,28 +201,59 @@ versioning.
   **Not implemented in Phase 2A**: `savePageContent` (Phase 2A) writes
   only to `page_contents`; no `page_versions` row is created yet.
 
-### `attachments`
+### `attachments` — **implemented (migration 0003, Phase 2C1); local images only**
 
-**Purpose**: Metadata for files copied into the app-managed attachments
-directory (requirement: absolute paths never stored; only relative paths).
+**Purpose**: Metadata for local image files copied into the app-managed,
+hash-sharded attachments directory. Full design rationale, the
+`nexanote://attachment/<uuid>` reference format stored in page content,
+and the import pipeline are in
+[ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md) — this section
+covers only the table shape.
 
 - **Primary key**: `id TEXT PRIMARY KEY` (UUID).
 - **Important columns**:
-  - `page_id TEXT NOT NULL`
-  - `relative_path TEXT NOT NULL` — relative to the app data directory's `attachments/` root.
-  - `original_filename TEXT NOT NULL`
-  - `mime_type TEXT NOT NULL`
-  - `size_bytes INTEGER NOT NULL`
-  - `content_hash TEXT NOT NULL` — for duplicate detection (see [FILE_STORAGE.md](FILE_STORAGE.md)).
-  - `created_at TEXT NOT NULL`
-- **Foreign keys**: `page_id REFERENCES pages(id) ON DELETE CASCADE`.
-- **Indexes**: `idx_attachments_page_id (page_id)`, `idx_attachments_content_hash (content_hash)`.
-- **Delete behavior**: DB row cascades on page purge; the repository layer
-  is responsible for deleting the underlying file from disk in the same
-  operation (not a raw FK concern — files aren't in SQLite).
-- **Migration considerations**: not implemented until Phase 3
-  (attachments/PDF); table is designed now so `pages` FK relationships are
-  stable from Phase 1 onward.
+  - `page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE`
+  - `original_name TEXT NOT NULL` — display-only metadata; never used to
+    construct the on-disk filename.
+  - `relative_path TEXT NOT NULL` — relative to the app data directory
+    (e.g. `attachments/images/ab/cd/<sha256>.png`), derived entirely from
+    the file's content hash. Validated as non-absolute and
+    traversal-free by the repository layer before insert (defense in
+    depth — the only real producer, `src-tauri/src/attachments.rs`,
+    already only emits well-formed values).
+  - `mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/jpeg', 'image/webp', 'image/gif'))`
+  - `size_bytes INTEGER NOT NULL CHECK (size_bytes > 0)`
+  - `sha256 TEXT NOT NULL CHECK (length(sha256) = 64)` — content hash;
+    identical bytes across different imports (even across different
+    pages) share the same `relative_path`, giving physical
+    deduplication without a separate blob/reference table.
+  - `width INTEGER NOT NULL CHECK (width > 0)`,
+    `height INTEGER NOT NULL CHECK (height > 0)` — from a real decode,
+    not the file header alone.
+  - `created_at TEXT NOT NULL`, `updated_at TEXT NOT NULL` — UTC ISO-8601,
+    matching every other table.
+  - `detached_at TEXT NULL` — reserved for a future garbage-collection
+    phase to mark a row as no longer referenced by any block; nothing
+    writes to it yet.
+- **Foreign keys**: `page_id REFERENCES pages(id) ON DELETE CASCADE`. Safe
+  for Trash: moving a page to Trash is a soft-delete
+  (`pages.is_trashed`), which never deletes the `pages` row, so this
+  cascade is never triggered by Trash/restore — attachment metadata
+  survives Trash and restore untouched. The cascade only matters for a
+  hard page delete (not implemented anywhere in NexaNote), and even then
+  only removes the metadata row, never the physical file (which may
+  still be referenced by other attachment rows via dedup).
+- **Indexes**: `idx_attachments_page_id (page_id)`,
+  `idx_attachments_sha256 (sha256)`,
+  `idx_attachments_relative_path (relative_path)`.
+- **Delete behavior**: no code path deletes an `attachments` row or its
+  physical file in Phase 2C1 — see
+  [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md) "Orphan
+  Policy".
+- **Migration considerations**: no PDF/audio/video-specific columns —
+  Phase 2C1 is images only. A future attachment type would likely need
+  its own table or a nullable `kind` discriminator column, decided when
+  that phase begins.
 
 ### `favorites` — **implemented (migration 0001)**
 
@@ -336,10 +370,13 @@ runner is idempotent and safe to run on every app start.
   `src/db/migrationRunner.ts` itself (`CREATE TABLE IF NOT EXISTS`, run
   before checking which migrations are pending), **not** by migration
   `0001` — see "Phase 1A Implementation Notes" above for why.
-- **Applied migrations as of Phase 2A**: `1_init`,
+- **Applied migrations as of Phase 2C1**: `1_init`,
   `2_page_content_touch_trigger` (see `page_contents`'s trigger note
-  above). Both apply cleanly to a pre-existing database with real pages —
-  migration 0002 only adds a trigger, no data is touched or migrated.
+  above), `3_attachments`. All three apply cleanly to a pre-existing
+  database with real pages — verified directly against the real user
+  database (which already had Phase 1/2A/2B content) via a real
+  `tauri build` launch; migration 0003 only adds a new table plus
+  indexes, no existing data is touched or migrated.
 
 ### `search_index` (SQLite FTS5)
 

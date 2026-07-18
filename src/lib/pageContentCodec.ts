@@ -5,6 +5,7 @@ import {
   type EditorBlock,
 } from "../domain/pageContent";
 import { InvalidContentError, UnsupportedSchemaVersionError } from "../domain/errors";
+import { isAttachmentUri } from "./attachmentUri";
 
 /**
  * Parses and structurally validates a raw `content_json` string into a
@@ -110,12 +111,34 @@ function sanitizeInlineContent(content: unknown): unknown {
   return result;
 }
 
+/**
+ * An `image` block's `url` prop must always be either empty or a valid
+ * `nexanote://attachment/<uuid>` reference — never an http(s)/data/blob/
+ * file/javascript URL. Applied at save time (mirrors link-scheme
+ * sanitization above) as defense in depth: BlockNote's own image block
+ * only ever gets a URL from `importAttachmentFile`'s return value (see
+ * `src/lib/attachments/attachmentService.ts`), so a rejected value here
+ * would mean tampered/corrupted state, not normal use. An image with a
+ * rejected URL is reset to the empty/"idle" state (matching how the
+ * custom image block already renders an empty `url`) rather than being
+ * dropped from the document entirely.
+ */
+function sanitizeImageBlockProps(props: unknown): unknown {
+  if (!props || typeof props !== "object") return props;
+  const p = props as { url?: unknown };
+  if (typeof p.url === "string" && p.url.length > 0 && !isAttachmentUri(p.url)) {
+    return { ...p, url: "", name: "" };
+  }
+  return props;
+}
+
 function sanitizeBlocks(blocks: EditorBlock[]): EditorBlock[] {
   return blocks.map((block) => {
-    const b = block as unknown as { content?: unknown; children?: unknown };
+    const b = block as unknown as { type?: unknown; content?: unknown; children?: unknown; props?: unknown };
     return {
       ...block,
       ...(b.content !== undefined ? { content: sanitizeInlineContent(b.content) } : {}),
+      ...(b.type === "image" ? { props: sanitizeImageBlockProps(b.props) } : {}),
       ...(Array.isArray(b.children)
         ? { children: sanitizeBlocks(b.children as EditorBlock[]) }
         : {}),
@@ -162,14 +185,31 @@ function extractInlineText(content: unknown): string {
  * separated by newlines; nested children are appended after their parent's
  * own text, also newline-separated. No BlockNote metadata (ids, types,
  * props, styles) or JSON is ever included in the output.
+ *
+ * Image blocks (`content: "none"` — no inline text at all) contribute
+ * their `caption`, when present, and nothing else: never the attachment
+ * UUID, relative path, hash, or resolved asset URL. An uncaptioned image
+ * contributes no plain text — see docs/EDITOR_ARCHITECTURE.md "Plain-Text
+ * Extraction (Images)".
  */
 export function extractPlainText(blocks: EditorBlock[]): string {
   const lines: string[] = [];
 
   const visit = (block: EditorBlock): void => {
-    const b = block as unknown as { content?: unknown; children?: unknown };
-    const text = extractInlineText(b.content);
-    if (text.length > 0) lines.push(text);
+    const b = block as unknown as {
+      type?: unknown;
+      content?: unknown;
+      children?: unknown;
+      props?: { caption?: unknown };
+    };
+    if (b.type === "image") {
+      if (typeof b.props?.caption === "string" && b.props.caption.length > 0) {
+        lines.push(b.props.caption);
+      }
+    } else {
+      const text = extractInlineText(b.content);
+      if (text.length > 0) lines.push(text);
+    }
     if (Array.isArray(b.children)) {
       for (const child of b.children as EditorBlock[]) visit(child);
     }

@@ -33,6 +33,20 @@ between versions. Nothing here is legal advice.
 | `@blocknote/shadcn` (installed `0.51.4`) | shadcn-styled `BlockNoteView` (chosen over `@blocknote/mantine` for visual consistency with the app's existing Tailwind/shadcn-style UI primitives, and over `@blocknote/ariakit` which is a newer/less-established option) | **MPL-2.0** | Yes | Installed in Phase 2A. Ships its own scoped CSS (`@blocknote/shadcn/style.css`); does not require adopting shadcn's full theming system — see docs/EDITOR_ARCHITECTURE.md "Visual Design". |
 | `@playwright/test` (installed `1.61.1`) | Browser-level (WebKit) test suite for editor keyboard/CSS/overlay behavior that jsdom cannot verify | Apache-2.0 | Yes | Installed in Phase 2B. WebKit browser binary downloaded via `npx playwright install webkit` (not committed to the repo; `~/Library/Caches/ms-playwright`, machine-local). WebKit chosen over Chromium/Firefox as the closest available engine to Tauri's macOS WKWebView — see docs/EDITOR_ARCHITECTURE.md "Browser Test Fixture and Playwright Suite". |
 
+**Rust (`src-tauri/Cargo.toml`), added Phase 2C1**:
+
+| Package | Use | License |
+|---|---|---|
+| `image` (`0.25`, default-features disabled, `png`/`jpeg`/`gif`/`webp` features only) | Real content-based image decode/validation, dimension extraction | MIT/Apache-2.0 |
+| `sha2` (`0.10`) | SHA-256 hashing for attachment deduplication | MIT/Apache-2.0 |
+| `uuid` (`1`, `v4` feature) | Random staging filenames | MIT/Apache-2.0 |
+
+`@tauri-apps/plugin-dialog` (JS) was installed, then **removed** during
+Phase 2C1 — see docs/ATTACHMENT_ARCHITECTURE.md "Filesystem Access Model"
+for why it turned out to be unnecessary (BlockNote's own upload UI
+already uses a plain `<input type="file">`, which WKWebView delegates to
+the real native picker with no extra Tauri permission needed).
+
 **Note on `node:sqlite`**: the test-only SQLite driver
 (`src/db/testing/nodeSqliteDriver.ts`) uses Node's **built-in**
 `node:sqlite` module — not an npm package, so it has no separate license

@@ -114,7 +114,10 @@ test("does not open the menu for unsupported media/database commands", async ({ 
   const menu = page.locator("#bn-suggestion-menu");
   await expect(menu).toBeVisible();
 
-  for (const forbidden of ["Image", "Video", "Audio", "File", "Table"]) {
+  // "Image" was forbidden through Phase 2B; Phase 2C1 added genuine local
+  // image support (see e2e/imageAttachments.spec.ts), so it's expected
+  // here now. Video/Audio/File/Table remain unsupported.
+  for (const forbidden of ["Video", "Audio", "File", "Table"]) {
     await expect(menu).not.toContainText(forbidden);
   }
 });

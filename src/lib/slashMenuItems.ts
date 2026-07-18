@@ -1,17 +1,21 @@
-import { filterSuggestionItems } from "@blocknote/core/extensions";
+import {
+  filterSuggestionItems,
+  insertOrUpdateBlockForSlashMenu,
+} from "@blocknote/core/extensions";
 import { getDefaultReactSlashMenuItems, type DefaultReactSuggestionItem } from "@blocknote/react";
 import type { NexaNoteEditor } from "./blockNoteSchema";
 
 /**
- * Command groups for the slash menu (Phase 2B). English labels — see
- * docs/EDITOR_ARCHITECTURE.md "Slash-Menu Language Policy" for why (the
- * rest of the UI is entirely English; a half-translated menu would be a
- * worse experience than a consistent one).
+ * Command groups for the slash menu (Phase 2B; Media added Phase 2C1).
+ * English labels — see docs/EDITOR_ARCHITECTURE.md "Slash-Menu Language
+ * Policy" for why (the rest of the UI is entirely English; a
+ * half-translated menu would be a worse experience than a consistent one).
  */
 export const SLASH_MENU_GROUPS = {
   basic: "Basic",
   structure: "Structure",
   technical: "Technical",
+  media: "Media",
 } as const;
 
 /**
@@ -33,11 +37,13 @@ const GROUP_BY_TITLE: Record<string, string> = {
   "Toggle List": SLASH_MENU_GROUPS.structure,
   Divider: SLASH_MENU_GROUPS.structure,
   "Code Block": SLASH_MENU_GROUPS.technical,
+  Image: SLASH_MENU_GROUPS.media,
 };
 
-/** Extra search aliases layered on top of BlockNote's own dictionary, for commands the task specifically calls out (e.g. "todo" for the checklist). */
+/** Extra search aliases layered on top of BlockNote's own dictionary, for commands the task specifically calls out (e.g. "todo" for the checklist, and Turkish terms for "Image" — see docs/EDITOR_ARCHITECTURE.md "Slash-Menu Language Policy": aliases are invisible search terms, not displayed labels, so adding non-English aliases doesn't create a half-translated UI). */
 const EXTRA_ALIASES: Record<string, string[]> = {
   "Check List": ["todo"],
+  Image: ["picture", "photo", "resim", "fotoğraf"],
 };
 
 /**
@@ -62,6 +68,14 @@ const EXTRA_ALIASES: Record<string, string[]> = {
  * No "Callout" entry: a custom callout block was attempted for Phase 2B
  * and deferred after a reproducible cursor-placement defect was found —
  * see docs/EDITOR_ARCHITECTURE.md "Deferred Blocks".
+ *
+ * The "Image" item's `onItemClick` is replaced (Phase 2C1): the default
+ * generated item inserts an image block and then tries to open BlockNote's
+ * own file panel, which `BlockNoteEditor.tsx` disables (`filePanel={false}`)
+ * since the custom image block (`src/lib/blocks/imageBlock.tsx`) has its
+ * own local-only upload UI. The override just inserts the block, landing
+ * on that block's own "click to upload" placeholder — no URL-insertion
+ * path exists anywhere in this flow.
  */
 export function getNexaNoteSlashMenuItems(
   editor: NexaNoteEditor,
@@ -72,6 +86,13 @@ export function getNexaNoteSlashMenuItems(
       ...item,
       group: GROUP_BY_TITLE[item.title],
       aliases: [...(item.aliases ?? []), ...(EXTRA_ALIASES[item.title] ?? [])],
+      ...(item.title === "Image"
+        ? {
+            onItemClick: () => {
+              insertOrUpdateBlockForSlashMenu(editor, { type: "image" } as never);
+            },
+          }
+        : {}),
     }));
 }
 

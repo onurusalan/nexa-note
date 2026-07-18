@@ -45,9 +45,23 @@ Out of scope: network attackers, multi-user access control, remote exploits
 
 - Phase 1 requires only: window management (default) and the SQL plugin
   scoped to the app's own database file.
-- Later phases (attachments, PDF) will add a narrowly-scoped `fs` and/or
-  `dialog` plugin permission, restricted to the app data directory plus
-  dialog-selected paths — not a general filesystem allowlist.
+- **Phase 2C1 (local image attachments) added no new `fs:*` or
+  `dialog:*` capability at all** — the originally-planned approach (a
+  scoped `fs`/`dialog` plugin permission) was superseded once BlockNote's
+  own upload UI was confirmed to already use a plain `<input
+  type="file">` (WKWebView delegates this to the real native macOS Open
+  panel with no Tauri permission needed), and every import source (file
+  input, drag-and-drop, clipboard paste) delivers file bytes directly
+  over IPC to a Rust command that does its own filesystem I/O — the
+  frontend has zero filesystem read/write scope for attachments. See
+  [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md) "Filesystem
+  Access Model" for the full comparison of options considered.
+- Phase 2C1 did add an asset-protocol scope
+  (`security.assetProtocol.scope` in `tauri.conf.json`, restricted to
+  `$APPDATA/attachments/images/**`) and, for the first time, an actual
+  CSP (previously `null`) restricting `img-src` to `self` and the Tauri
+  asset-protocol origins only — no general remote `https:`/`http:` image
+  source is permitted.
 - Every added capability must be justified in the relevant phase's plan
   (see [FEATURE_ROADMAP.md](FEATURE_ROADMAP.md)) rather than granted
   speculatively.
@@ -56,36 +70,65 @@ Out of scope: network attackers, multi-user access control, remote exploits
 
 - User-supplied filenames are never used to construct a filesystem path
   directly (see [FILE_STORAGE.md](FILE_STORAGE.md) — on-disk names are
-  always `<uuid>.<ext>`).
+  derived entirely from content hash, e.g. `<sha256>.png`).
 - Any path built from a relative path stored in SQLite is resolved and then
   verified to still be inside the expected root directory (canonicalize +
   prefix-check) before any read/write/delete, to defend against a
-  corrupted or tampered `relative_path` value.
+  corrupted or tampered `relative_path` value — implemented for images in
+  `reveal_attachment_in_finder` (`src-tauri/src/attachments.rs`), which
+  independently re-validates the resolved path even though its only
+  caller already only ever passes a repository-resolved value.
 - No feature accepts a raw absolute path from user input for read/write
-  purposes; import/export always goes through native OS file pickers, whose
-  selected path is used once, immediately, and not persisted as an
-  absolute path in the database.
+  purposes; image import receives file *bytes* directly (not a path) from
+  the browser's own file APIs, and the one place a path does cross the
+  JS/Rust boundary (none currently — see above) would be canonicalized
+  and re-checked, never trusted as-is.
+- The attachment reference stored in page content
+  (`nexanote://attachment/<uuid>`) carries only a UUID — the actual
+  relative path is looked up through the attachment repository, never
+  derived from the reference text itself, so the reference is
+  structurally incapable of encoding a traversal attempt.
 
 ## Safe File Import
 
-- Imported files are hashed and copied into `attachments/` (see
-  [FILE_STORAGE.md](FILE_STORAGE.md)) rather than referenced in place, so a
-  later change/deletion of the original file cannot corrupt app state.
-- File size limits are enforced before/while copying to avoid unbounded
-  disk usage from a single import (exact limit TBD in Phase 3 design).
+- Imported images are hashed and copied into `attachments/images/` (see
+  [FILE_STORAGE.md](FILE_STORAGE.md),
+  [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md)) rather than
+  referenced in place, so a later change/deletion of the original file
+  cannot corrupt app state.
+- A 25 MB file-size limit and dimension limits (20,000px per side,
+  100,000,000 total pixels) are enforced *before* any bytes are
+  permanently stored — implemented in Rust
+  (`src-tauri/src/attachments.rs`), not trusted from any frontend-side
+  check alone.
 - Import is a copy operation only; NexaNote never executes, evaluates, or
   auto-opens an imported file's contents outside its intended
-  viewer/renderer (e.g. PDF.js for PDFs).
+  viewer/renderer (the `<img>` tag, for images).
+- No permanent physical deletion of attachment files happens anywhere in
+  Phase 2C1 — see
+  [ATTACHMENT_ARCHITECTURE.md](ATTACHMENT_ARCHITECTURE.md) "Orphan
+  Policy" for why, and what a future cleanup phase would need to add
+  safely.
 
 ## MIME-Type Validation
 
-- MIME type is determined from actual file content/magic bytes where
-  practical, not trusted solely from the file extension or
-  browser-reported type, before an attachment is accepted and categorized.
-- Only an explicit allowlist of supported types (images, PDF, common
-  document formats) is accepted in Phase 3; anything else is stored as a
-  generic binary attachment without being fed to a specialized
-  parser/renderer.
+- MIME type is determined from actual file content (a real decode via
+  the `image` crate — `image::guess_format` + a full
+  `load_from_memory_with_format`, not just a magic-byte sniff), never
+  trusted from the file extension or browser-reported type, before an
+  image attachment is accepted.
+- Phase 2C1's explicit allow-list: `image/png`, `image/jpeg`,
+  `image/webp`, `image/gif`. Explicitly rejected regardless of extension
+  or claimed MIME: SVG (XML-based, a real XSS/script-execution risk if
+  ever rendered as markup rather than a raster image — never accepted),
+  HEIC/HEIF, TIFF, BMP, ICO, and any other format the `image` crate
+  wasn't even compiled with support for (default-features disabled,
+  only `png`/`jpeg`/`gif`/`webp` enabled — a second layer of defense
+  beyond the explicit MIME check, since unsupported formats aren't even
+  in the compiled decoder).
+- Non-image attachment types (PDF, generic files, documents) remain
+  unimplemented — deferred to a future phase, not "accepted as generic
+  binary" the way originally sketched for Phase 3.
 
 ## Database Transaction Safety
 

@@ -344,7 +344,7 @@ Trash, a Trash view, and restore. Key decisions:
   (the page you're viewing always has its own management controls visible,
   not hover-gated).
 
-## Block Editor (Phase 2A, polished in Phase 2B)
+## Block Editor (Phase 2A, polished in Phase 2B, local images in Phase 2C1)
 
 `PageView`'s Phase 1 "block editor arrives later" placeholder is gone —
 `/page/:pageId` now renders a real BlockNote-based editor once the page's
@@ -360,6 +360,15 @@ local state. Full detail — schema versioning, stored format, autosave,
 concurrency, lifecycle, error handling, supported blocks, and Phase 2B's
 keyboard-bug fix, block side menu, code block languages, link safety, and
 page-width mode — is in docs/EDITOR_ARCHITECTURE.md, not duplicated here.
+
+**Phase 2C1** added a second repository, `AttachmentRepository`
+(`src/repositories/attachmentRepository.ts`), following the exact same
+pattern as `PageRepository` — SQLite-only, no filesystem code — provided
+through `RepositoryContext` alongside `PageRepository` via a new
+`useAttachmentRepository()` hook. Actual attachment file I/O lives
+entirely in Rust (`src-tauri/src/attachments.rs`); see
+docs/ATTACHMENT_ARCHITECTURE.md for the full design (not duplicated
+here).
 
 **Phase 2B Tailwind note**: `src/App.css` gained two `@source` directives
 telling Tailwind v4 to also scan `@blocknote/shadcn`'s and

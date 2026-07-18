@@ -5,6 +5,7 @@ import {
   type Block,
   type BlockNoteEditor,
 } from "@blocknote/core";
+import { imageBlockSpec } from "./blocks/imageBlock";
 
 /**
  * A curated, local, plain-text list of common languages for the code
@@ -42,15 +43,15 @@ export const CODE_BLOCK_LANGUAGES: Record<string, { name: string; aliases?: stri
 
 /**
  * The NexaNote editor schema: BlockNote's basic, local, text-oriented
- * blocks, plus one addition in Phase 2B — `toggleListItem`, the official
- * BlockNote collapsible-content block. A custom `callout` block was
- * attempted and then deferred after a real, reproducible defect was found
- * in its cursor placement (typing immediately after inserting an empty
- * callout landed in a different, auto-created block instead) — see
- * docs/EDITOR_ARCHITECTURE.md "Deferred Blocks" for the full writeup and
- * root-cause investigation notes. Deliberately still excludes `image`,
- * `video`, `audio`, `file` (upload infrastructure — explicitly out of
- * scope through Phase 2B) and `table`/math (deferred — same doc section).
+ * blocks, `toggleListItem` (official BlockNote block, added Phase 2B),
+ * and — added Phase 2C1 — a custom local `image` block (`src/lib/blocks/
+ * imageBlock.tsx`), replacing BlockNote's own stock image block so it can
+ * add missing-file/replace/reveal-in-Finder handling the stock block
+ * doesn't provide. A custom `callout` block was attempted in Phase 2B and
+ * deferred after a real, reproducible defect was found in its cursor
+ * placement — see docs/EDITOR_ARCHITECTURE.md "Deferred Blocks". Still
+ * excludes `video`, `audio`, `file` (never in scope) and `table`/math
+ * (deferred — same doc section).
  *
  * Restricting the *schema* — rather than post-filtering the slash menu or
  * formatting toolbar — is what keeps every BlockNote-provided menu
@@ -75,6 +76,7 @@ export const nexaNoteBlockSchema = BlockNoteSchema.create({
       supportedLanguages: CODE_BLOCK_LANGUAGES,
     }),
     divider: defaultBlockSpecs.divider,
+    image: imageBlockSpec(),
   },
 });
 

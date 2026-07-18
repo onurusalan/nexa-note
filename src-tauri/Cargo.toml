@@ -18,9 +18,17 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-sql = { version = "2.4.0", features = ["sqlite"] }
+# Phase 2C1: local attachment import. `image` decodes/validates real file
+# content (not just extension/MIME) and is restricted to exactly the
+# formats NexaNote accepts — default-features disabled so unsupported
+# formats (bmp/tiff/ico/etc.) are not even compiled in, a second layer of
+# defense beyond the explicit MIME allow-list in Rust code.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
 

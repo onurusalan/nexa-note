@@ -15,7 +15,31 @@ import { SaveStatusIndicator } from "./SaveStatusIndicator";
 import { NexaNoteDragHandleMenu } from "./NexaNoteDragHandleMenu";
 import { PageWidthToggle } from "./PageWidthToggle";
 import { useUiStore } from "../../state/uiStore";
+import { PageIdProvider } from "../../lib/blocks/pageIdContext";
+import { useAttachmentRepository } from "../../app/RepositoryContext";
+import { importAttachmentFile } from "../../lib/attachments/attachmentService";
+import { logDevError, toUserMessage } from "../../lib/errorMessages";
+import { useFeedbackStore } from "../../state/feedbackStore";
 import type { EditorBlock } from "../../domain/pageContent";
+
+/** Only the first image in a multi-file drop is imported — see docs/EDITOR_ARCHITECTURE.md "Drag and Drop" for the policy and rationale. */
+function firstImageFile(files: FileList | null): File | null {
+  if (!files) return null;
+  for (const file of Array.from(files)) {
+    if (file.type.startsWith("image/")) return file;
+  }
+  return null;
+}
+
+function firstImageFileFromClipboard(items: DataTransferItemList | null): File | null {
+  if (!items) return null;
+  for (const item of Array.from(items)) {
+    if (item.kind === "file" && item.type.startsWith("image/")) {
+      return item.getAsFile();
+    }
+  }
+  return null;
+}
 
 export interface BlockNoteEditorProps {
   pageId: string;
@@ -72,6 +96,34 @@ export function BlockNoteEditor({ pageId, initialBlocks, onEditorReady }: BlockN
   );
 
   const widthMode = useUiStore((s) => s.pageWidthModes.get(pageId) ?? "normal");
+  const attachmentRepository = useAttachmentRepository();
+
+  /**
+   * Imports a dropped/pasted image via the same unified pipeline the
+   * custom image block's own file input uses, then inserts a new image
+   * block near the current cursor. Both `onDrop` and `onPaste` below
+   * `preventDefault()` as soon as an image file is identified — for drop,
+   * this is what stops WKWebView from navigating to the local file
+   * (dropping an image onto a plain web view normally opens it); for
+   * paste, it's what stops the browser's default paste from also running.
+   */
+  const importDroppedOrPastedImage = useCallback(
+    async (file: File) => {
+      try {
+        const { uri } = await importAttachmentFile(file, pageId, attachmentRepository);
+        const cursorBlock = editor.getTextCursorPosition().block;
+        editor.insertBlocks(
+          [{ type: "image", props: { url: uri, name: file.name } } as never],
+          cursorBlock,
+          "after",
+        );
+      } catch (error) {
+        logDevError("BlockNoteEditor.importImage", error);
+        useFeedbackStore.getState().pushFeedback("error", toUserMessage(error));
+      }
+    },
+    [attachmentRepository, editor, pageId],
+  );
 
   return (
     <div className="flex flex-1 flex-col gap-2 overflow-y-auto">
@@ -80,19 +132,34 @@ export function BlockNoteEditor({ pageId, initialBlocks, onEditorReady }: BlockN
         <SaveStatusIndicator status={status} errorMessage={errorMessage} />
       </div>
       <div className={`mx-auto w-full flex-1 ${widthMode === "full" ? "max-w-none px-8" : "max-w-3xl"}`}>
-        <BlockNoteView
-          editor={editor}
-          theme="light"
-          slashMenu={false}
-          sideMenu={false}
-          onChange={() => notifyChangeRef.current([...editor.document])}
-          data-testid="blocknote-editor"
-        >
-          <SuggestionMenuController triggerCharacter="/" getItems={getSlashMenuItems} />
-          <SideMenuController
-            sideMenu={(props) => <SideMenu {...props} dragHandleMenu={NexaNoteDragHandleMenu} />}
-          />
-        </BlockNoteView>
+        <PageIdProvider pageId={pageId}>
+          <BlockNoteView
+            editor={editor}
+            theme="light"
+            slashMenu={false}
+            sideMenu={false}
+            filePanel={false}
+            onChange={() => notifyChangeRef.current([...editor.document])}
+            onDrop={(event) => {
+              const file = firstImageFile(event.dataTransfer?.files ?? null);
+              if (!file) return; // let BlockNote's own block-reorder drag handling proceed
+              event.preventDefault();
+              void importDroppedOrPastedImage(file);
+            }}
+            onPaste={(event) => {
+              const file = firstImageFileFromClipboard(event.clipboardData?.items ?? null);
+              if (!file) return; // let normal text/HTML paste proceed
+              event.preventDefault();
+              void importDroppedOrPastedImage(file);
+            }}
+            data-testid="blocknote-editor"
+          >
+            <SuggestionMenuController triggerCharacter="/" getItems={getSlashMenuItems} />
+            <SideMenuController
+              sideMenu={(props) => <SideMenu {...props} dragHandleMenu={NexaNoteDragHandleMenu} />}
+            />
+          </BlockNoteView>
+        </PageIdProvider>
       </div>
     </div>
   );

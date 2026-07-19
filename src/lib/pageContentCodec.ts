@@ -286,7 +286,8 @@ function extractTableText(content: unknown): string {
   return lines.join("\n");
 }
 
-function extractInlineText(content: unknown): string {
+/** Exported for `src/lib/editor/tableOfContents.ts`, which needs the same inline-text-flattening rule for heading text — never duplicated. */
+export function extractInlineText(content: unknown): string {
   if (!Array.isArray(content)) return "";
   const parts: string[] = [];
   for (const node of content as InlineNode[]) {

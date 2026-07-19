@@ -15,6 +15,10 @@ import { codeBlockIndentExtension } from "../../lib/editor/codeBlockIndentExtens
 import { findReplaceExtension } from "../../lib/editor/findReplaceExtension";
 import { useFindReplace } from "../../hooks/useFindReplace";
 import { FindReplacePanel } from "./FindReplacePanel";
+import { useTableOfContents } from "../../hooks/useTableOfContents";
+import { TableOfContentsPanel } from "./TableOfContentsPanel";
+import { IconButton } from "../ui/IconButton";
+import { List } from "lucide-react";
 import { filterSuggestionItems, getNexaNoteSlashMenuItems } from "../../lib/slashMenuItems";
 import { usePageContentAutosave } from "../../hooks/usePageContentAutosave";
 import { useRecoveryDraftAutosave } from "../../hooks/useRecoveryDraftAutosave";
@@ -92,6 +96,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
     title,
     initialBlocks,
   );
+  const tableOfContents = useTableOfContents(editor, initialBlocks);
 
   useEffect(() => {
     onEditorReady?.(editor);
@@ -109,6 +114,8 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
   notifyChangeRef.current = notifyChange;
   const notifyRecoveryDraftChangeRef = useRef(notifyRecoveryDraftChange);
   notifyRecoveryDraftChangeRef.current = notifyRecoveryDraftChange;
+  const tableOfContentsNotifyChangeRef = useRef(tableOfContents.notifyChange);
+  tableOfContentsNotifyChangeRef.current = tableOfContents.notifyChange;
 
   // Stable identity across renders (BlockNote re-queries items on every
   // keystroke; a fresh function per render would work but stays cleaner
@@ -122,9 +129,12 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
   const spellcheckEnabled = useWorkspacePreferencesStore((s) => s.spellcheckEnabled);
   const resolvedTheme = useThemeStore((s) => s.resolved);
   const readingMode = useUiStore((s) => s.readingMode);
+  const focusMode = useUiStore((s) => s.focusMode);
   const attachmentRepository = useAttachmentRepository();
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const findReplace = useFindReplace(editor, !readingMode);
+  const showTableOfContents = useWorkspacePreferencesStore((s) => s.showTableOfContents);
+  const toggleShowTableOfContents = useWorkspacePreferencesStore((s) => s.toggleShowTableOfContents);
 
   // Cmd/Ctrl+F opens the find panel, scoped to this one page's editor
   // — not the browser/WebView's own find overlay (`event.preventDefault()`
@@ -210,11 +220,26 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
       data-reading-mode={readingMode}
     >
       <div className="flex items-center justify-end gap-3">
+        <IconButton
+          label={showTableOfContents ? "Hide table of contents" : "Show table of contents"}
+          active={showTableOfContents}
+          aria-pressed={showTableOfContents}
+          onClick={toggleShowTableOfContents}
+        >
+          <List aria-hidden="true" size={16} />
+        </IconButton>
         <PageWidthToggle />
         <SaveStatusIndicator status={status} errorMessage={errorMessage} />
       </div>
       <FindReplacePanel state={findReplace} editable={!readingMode} />
       <PageContentColumn ref={editorContainerRef} className="flex-1">
+        {/* Focus Mode hides all nonessential navigation chrome — the
+            table of contents is nav, not content, so it's suppressed
+            there too (same treatment as the sidebar/right panel — see
+            docs/FOCUS_AND_READING_MODE.md), reappearing exactly as it
+            was once Focus Mode exits since only the *rendering* is
+            gated, never the `showTableOfContents` preference itself. */}
+        {!focusMode && <TableOfContentsPanel state={tableOfContents} open={showTableOfContents} />}
         <PageIdProvider pageId={pageId}>
           <BlockNoteView
             editor={editor}
@@ -228,6 +253,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
               const blocks = [...editor.document];
               notifyChangeRef.current(blocks);
               notifyRecoveryDraftChangeRef.current(blocks);
+              tableOfContentsNotifyChangeRef.current(blocks);
             }}
             onDrop={(event) => {
               const files = Array.from(event.dataTransfer?.files ?? []);

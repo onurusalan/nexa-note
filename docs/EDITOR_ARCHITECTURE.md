@@ -698,6 +698,15 @@ highlighting. Full design (Turkish-locale case folding, Unicode word
 boundaries, document-position mapping, mark-preserving replace via
 `tr.insertText`) is documented in `docs/FIND_AND_REPLACE.md`.
 
+## Table of Contents
+
+A collapsible panel deriving a flat, ordered list of H1-H3 headings
+from the live document on every change — never stored, never
+affecting autosave/versions/recovery. Toggled by a `showTableOfContents`
+workspace preference; hidden during Focus Mode (nonessential
+navigation chrome, same treatment as the sidebar); fully functional
+during Reading Mode. Full design: `docs/TABLE_OF_CONTENTS.md`.
+
 ## Known Limitations (Phase 2B)
 
 - Callout, math, and simple-table blocks are deferred — see "Deferred

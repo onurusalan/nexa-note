@@ -34,12 +34,13 @@ interface WorkspacePreferences {
   spellcheckEnabled: boolean;
   motionPreference: "system" | "reduce" | "full";
   contentPosition: "centered" | "left";
+  showTableOfContents: boolean;
 }
 ```
 
 Defaults: `default` font size, `normal` page width, `centered` content
 position, sidebar expanded, breadcrumbs shown, spellcheck on, motion
-`system`.
+`system`, table of contents collapsed (`showTableOfContents: false`).
 
 ### Validation and recovery
 
@@ -56,10 +57,11 @@ function rather than changing its shape.
 Not implemented in this slice, deliberately excluded from the schema so no
 migration is owed later (see "no speculative schema" precedent in
 `src/db/migrations/0001_init.ts`): `sidebarWidth`/`rightPanelWidth`
-drag-resize, `showTableOfContents`, `showPageMetadata` — these depend on
-features (Phase D.3 table of contents, Phase D.4 page metadata) that
-don't exist yet. `contentPosition` was added in a later session — see
-[CONTENT_POSITIONING.md](CONTENT_POSITIONING.md).
+drag-resize, `showPageMetadata` — these depend on a feature (page
+metadata) that doesn't exist yet. `contentPosition` and
+`showTableOfContents` were added in later sessions — see
+[CONTENT_POSITIONING.md](CONTENT_POSITIONING.md) and
+[TABLE_OF_CONTENTS.md](TABLE_OF_CONTENTS.md).
 
 ## Font size
 

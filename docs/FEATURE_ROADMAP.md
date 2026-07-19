@@ -772,6 +772,53 @@ phases build on earlier phases' schema and architecture.
   replace-disabled, a dedicated Turkish Unicode suite, a
   no-external-network-requests audit).
 
+## Phase R — Table of Contents — **complete**
+
+- **Goal**: a collapsible panel showing a page's H1-H3 headings,
+  derived live from the document — never stored — with click-to-scroll
+  and keyboard navigation. Full design: `docs/TABLE_OF_CONTENTS.md`.
+- **Derivation**: `src/lib/editor/tableOfContents.ts`'s
+  `extractHeadings(blocks)` walks the block tree (including nested
+  children), collecting `heading` blocks at level 1-3, flattening text
+  via `extractInlineText` (newly exported from `pageContentCodec.ts` —
+  reused, not duplicated). Empty/whitespace-only headings are skipped;
+  duplicate heading text is kept as separate entries (each heading
+  block has its own unique id).
+- **Live updates**: `src/hooks/useTableOfContents.ts` recomputes on
+  every editor `onChange`, alongside the existing autosave and
+  recovery-draft notifiers — a cheap synchronous document walk, no
+  debouncing or cancellation needed.
+- **Click-to-scroll**: `editor.setTextCursorPosition(id, "start")` +
+  `editor.focus()` (BlockNote's own public cursor API) plus a
+  `[data-id="…"]` DOM query and `scrollIntoView`.
+- **Preference**: `showTableOfContents` on `WorkspacePreferences`
+  (default `false`), toggled by an icon button next to the page width
+  toggle. Hidden during Focus Mode (same "nonessential navigation
+  chrome" treatment as the sidebar/right panel — only the *rendering*
+  is gated, so the panel reappears exactly as it was after exiting);
+  fully functional during Reading Mode.
+- **Known, documented gap**: NexaNote's existing version-history
+  preview is plain-text only (no live editor for historical content),
+  so the table of contents only exists for the page currently open in
+  its live editor — not for a historical version being previewed. See
+  `docs/TABLE_OF_CONTENTS.md` "History Preview" for the full rationale.
+- **Main files/modules**: `src/lib/editor/tableOfContents.ts`,
+  `src/hooks/useTableOfContents.ts`,
+  `src/components/editor/TableOfContentsPanel.tsx`,
+  `src/components/editor/BlockNoteEditor.tsx`,
+  `src/settings/workspacePreferences.ts`,
+  `src/settings/workspacePreferencesStore.ts`.
+- **Database changes**: none — the table of contents is entirely
+  derived at render time.
+- **Tests**: 8 new Vitest unit tests (`tableOfContents.test.ts`), 13
+  new Playwright tests (`e2e/tableOfContents.spec.ts` — default
+  collapsed state, empty-state message, live population while typing,
+  empty/duplicate heading handling, real click-to-scroll cursor
+  movement, arrow-key navigation, Focus Mode hide/restore, Reading
+  Mode compatibility, no autosave/version/recovery side effect, both
+  themes, preference persistence across reload, a no-external-network-
+  requests audit).
+
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 
 - **Goal**: a real, user-reported transcription crash and a real,

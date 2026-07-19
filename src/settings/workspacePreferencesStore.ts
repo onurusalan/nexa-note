@@ -20,6 +20,8 @@ interface WorkspacePreferencesState extends WorkspacePreferences {
   setSpellcheckEnabled: (enabled: boolean) => void;
   setMotionPreference: (motion: MotionPreference) => void;
   setContentPosition: (contentPosition: ContentPosition) => void;
+  setShowTableOfContents: (show: boolean) => void;
+  toggleShowTableOfContents: () => void;
   reset: () => void;
 }
 
@@ -37,6 +39,7 @@ function persistAndSet(
     spellcheckEnabled: get().spellcheckEnabled,
     motionPreference: get().motionPreference,
     contentPosition: get().contentPosition,
+    showTableOfContents: get().showTableOfContents,
     ...partial,
   };
   writeStoredWorkspacePreferences(next);
@@ -58,6 +61,9 @@ export const useWorkspacePreferencesStore = create<WorkspacePreferencesState>((s
   setSpellcheckEnabled: (spellcheckEnabled) => persistAndSet(set, get, { spellcheckEnabled }),
   setMotionPreference: (motionPreference) => persistAndSet(set, get, { motionPreference }),
   setContentPosition: (contentPosition) => persistAndSet(set, get, { contentPosition }),
+  setShowTableOfContents: (showTableOfContents) => persistAndSet(set, get, { showTableOfContents }),
+  toggleShowTableOfContents: () =>
+    persistAndSet(set, get, { showTableOfContents: !get().showTableOfContents }),
 
   reset: () => {
     writeStoredWorkspacePreferences(DEFAULT_WORKSPACE_PREFERENCES);

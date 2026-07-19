@@ -28,6 +28,8 @@ export interface WorkspacePreferences {
   motionPreference: MotionPreference;
   /** Horizontal position of the page content column (breadcrumb, title, metadata, editor) within the available width — see docs/CONTENT_POSITIONING.md. Defaults to "centered", the app's existing behavior before this preference existed. */
   contentPosition: ContentPosition;
+  /** Whether the derived table-of-contents panel is expanded inside the editor — see docs/TABLE_OF_CONTENTS.md. Never affects page content, autosave, versions, or `updated_at`. Defaults to `false` (collapsed) so pages with no headings don't show an empty panel by default. */
+  showTableOfContents: boolean;
 }
 
 export const WORKSPACE_PREFERENCES_STORAGE_KEY = "nexanote.workspace-preferences.v1";
@@ -43,6 +45,7 @@ export const DEFAULT_WORKSPACE_PREFERENCES: WorkspacePreferences = {
   spellcheckEnabled: true,
   motionPreference: "system",
   contentPosition: "centered",
+  showTableOfContents: false,
 };
 
 const VALID_FONT_SIZES: ReadonlySet<string> = new Set(["small", "default", "large"]);
@@ -99,6 +102,10 @@ export function normalizeWorkspacePreferences(value: unknown): WorkspacePreferen
     contentPosition: isContentPosition(record.contentPosition)
       ? record.contentPosition
       : DEFAULT_WORKSPACE_PREFERENCES.contentPosition,
+    showTableOfContents:
+      typeof record.showTableOfContents === "boolean"
+        ? record.showTableOfContents
+        : DEFAULT_WORKSPACE_PREFERENCES.showTableOfContents,
   };
 }
 

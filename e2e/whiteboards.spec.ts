@@ -174,3 +174,35 @@ test("no external network requests occur while creating, drawing on, and saving 
 
   expect(requests).toEqual([]);
 });
+
+test("the whiteboard canvas follows NexaNote's theme store, live while the editor is open", async ({
+  page,
+}) => {
+  await page.goto("/e2e/fixtures/harness.html#/whiteboards");
+  await page.getByRole("button", { name: /new whiteboard/i }).click();
+  await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+
+  // Default (light) theme: Excalidraw must not apply its dark-theme class.
+  await expect(page.locator(".excalidraw")).not.toHaveClass(/theme--dark/);
+
+  // NexaNote's own theme store is the single source of truth — switching
+  // it via Settings (not any whiteboard-local control, since none exists)
+  // must update the already-open whiteboard live, with no reload.
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+
+  await page.getByRole("link", { name: "Whiteboards" }).click();
+  await page.getByText("Untitled Whiteboard").click();
+  await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+  await expect(page.locator(".excalidraw")).toHaveClass(/theme--dark/);
+
+  // Switch back to Light and confirm the open whiteboard follows live,
+  // without navigating away this time.
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("radio", { name: "Light" }).click();
+  await page.getByRole("link", { name: "Whiteboards" }).click();
+  await page.getByText("Untitled Whiteboard").click();
+  await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+  await expect(page.locator(".excalidraw")).not.toHaveClass(/theme--dark/);
+});

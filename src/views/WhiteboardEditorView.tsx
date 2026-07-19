@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Loader2, Star } from "lucide-react";
 import { useWhiteboardRepository } from "../app/RepositoryContext";
 import { useWhiteboardAutosave } from "../hooks/useWhiteboardAutosave";
+import { useThemeStore } from "../state/themeStore";
 import { IconButton } from "../components/ui/IconButton";
 import { ErrorState } from "../components/ui/ErrorState";
 import { logDevError, toUserMessage } from "../lib/errorMessages";
@@ -50,6 +51,11 @@ export function WhiteboardEditorView() {
   const [whiteboard, setWhiteboard] = useState<Whiteboard | null>(null);
   const initialDataRef = useRef<ExcalidrawInitialDataState | null>(null);
   const { saveStatus, notifyChange, flush } = useWhiteboardAutosave(whiteboardId ?? null);
+  // NexaNote's own theme store is the single source of truth — `resolved`
+  // ("light" | "dark") already accounts for the user's "system" preference
+  // and OS-level changes (see src/state/themeStore.ts); Excalidraw's own
+  // `theme` prop just mirrors it, never a second independent setting.
+  const resolvedTheme = useThemeStore((s) => s.resolved);
 
   useEffect(() => {
     if (!whiteboardId) return;
@@ -145,7 +151,11 @@ export function WhiteboardEditorView() {
               </div>
             }
           >
-            <WhiteboardCanvas initialData={initialDataRef.current} onSceneChange={notifyChange} />
+            <WhiteboardCanvas
+              initialData={initialDataRef.current}
+              onSceneChange={notifyChange}
+              theme={resolvedTheme}
+            />
           </Suspense>
         )}
       </div>

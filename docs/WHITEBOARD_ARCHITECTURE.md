@@ -145,6 +145,28 @@ concrete design decision a future "Phase 5, embedded block" session
 needs to make (pin a specific revision id per page version, per the
 brief's own stated preference, rather than a live pointer).
 
+## Theme Integration
+
+`WhiteboardEditorView` reads `useThemeStore((s) => s.resolved)` — the
+same `"light" | "dark"` value every other themed surface in the app
+uses, already accounting for `"system"` and live OS-level changes (see
+`src/state/themeStore.ts`) — and passes it straight through as
+`<Excalidraw theme={...}>`. There is no second theme setting: nothing
+here reads `localStorage` directly, stores its own preference, or
+listens to `matchMedia` independently. Switching the app's theme (in
+Settings) updates an already-open whiteboard on next render — verified
+in `e2e/whiteboards.spec.ts`.
+
+## Whiteboard Trash
+
+`WhiteboardsHomeView` has a `Boards`/`Trash` tab pair. Trash lists
+`listTrashedWhiteboards()` results with **Restore** (`restoreFromTrash`)
+and **Delete permanently** (`deletePermanently`, behind a real
+`ConfirmationDialog`, `role="alertdialog"`) — both already existed in
+`WhiteboardRepository` from the core slice; this only added the UI.
+Deleting permanently cascades to `whiteboard_revisions` via the
+existing foreign key (verified in `migration0007.test.ts`).
+
 ## Known Gaps / Deferred Scope
 
 Explicitly not implemented this session, and not silently stubbed:
@@ -164,10 +186,6 @@ Explicitly not implemented this session, and not silently stubbed:
   supports local image elements out of the box via its own file/paste
   handling using in-memory blob URLs; wiring those to NexaNote's
   attachment table so they persist across reloads is not done).
-- **Trash browsing UI** — `listTrashedWhiteboards`/`restoreFromTrash`
-  exist in the repository and are tested, but the Whiteboards home view
-  doesn't yet expose a Trash tab (`moveToTrash` is wired from the card
-  view; there is no restore UI yet).
 
 ## Testing
 

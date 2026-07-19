@@ -97,6 +97,16 @@ auto-inserted into the page. Actions:
 - **Discard** — deletes the `audio_transcripts` row and returns to the
   `ready` state.
 
+## Stability Fix (Later Session)
+
+A later session found and fixed a real bug where the shared database
+mutex was held across the entire transcription call (permission dialog
+wait + up to 300s of recognition), freezing every other DB-touching
+command in the app for that window — see
+`docs/TRANSCRIPTION_CRASH_ANALYSIS.md` for the full root-cause writeup,
+the fix (a three-phase lock scope + per-attachment in-flight guard), and
+what remains unconfirmed without a real device reproduction.
+
 ## Known Gaps / Deferred Scope
 
 - **Search-readiness / plain-text extraction**: not wired in this

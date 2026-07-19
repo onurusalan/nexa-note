@@ -47,7 +47,8 @@ export type AppErrorCode =
   | "OFFLINE_RECOGNITION_UNAVAILABLE"
   | "SPEECH_PERMISSION_DENIED"
   | "TRANSCRIPTION_FAILED"
-  | "TRANSCRIPT_NOT_FOUND";
+  | "TRANSCRIPT_NOT_FOUND"
+  | "TRANSCRIPTION_ALREADY_IN_PROGRESS";
 
 /**
  * Base class for all domain/repository errors. UI code (once built) is
@@ -464,5 +465,16 @@ export class TranscriptNotFoundError extends AppError {
   constructor(transcriptId: string) {
     super("TRANSCRIPT_NOT_FOUND", `Transcript not found: ${transcriptId}`);
     this.name = "TranscriptNotFoundError";
+  }
+}
+
+/** A transcription is already running for this attachment — the Rust-side `SpeechState` in-flight guard rejected a second concurrent request. */
+export class TranscriptionAlreadyInProgressError extends AppError {
+  constructor(attachmentId: string) {
+    super(
+      "TRANSCRIPTION_ALREADY_IN_PROGRESS",
+      `A transcription is already running for attachment ${attachmentId}`,
+    );
+    this.name = "TranscriptionAlreadyInProgressError";
   }
 }

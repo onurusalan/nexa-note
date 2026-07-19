@@ -6,6 +6,7 @@ import {
   DatabaseError,
   OfflineRecognitionUnavailableError,
   SpeechPermissionDeniedError,
+  TranscriptionAlreadyInProgressError,
   TranscriptionFailedError,
   TranscriptNotFoundError,
   TranscriptUserEditedConflictError,
@@ -86,6 +87,8 @@ function mapTranscriptError(code: unknown, attachmentOrTranscriptId?: string): n
       throw new TranscriptionFailedError("on-device recognition did not produce a result");
     case "transcript_not_found":
       throw new TranscriptNotFoundError(attachmentOrTranscriptId ?? "unknown");
+    case "transcription_already_in_progress":
+      throw new TranscriptionAlreadyInProgressError(attachmentOrTranscriptId ?? "unknown");
     default:
       throw new DatabaseError(typeof code === "string" ? code : "Unexpected speech error", {
         cause: code,

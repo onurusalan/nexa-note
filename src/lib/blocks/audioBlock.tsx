@@ -509,19 +509,28 @@ function AudioBlockView({ block, editor }: { block: any; editor: any }) {
               <button
                 type="button"
                 aria-label="Replace audio"
-                title="Replace audio"
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                title={
+                  transcription.state === "processing"
+                    ? "Replace is disabled while transcription is running"
+                    : "Replace audio"
+                }
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-50"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={busy}
+                disabled={busy || transcription.state === "processing"}
               >
                 <RefreshCw size={14} aria-hidden="true" />
               </button>
               <button
                 type="button"
                 aria-label="Remove audio block"
-                title="Remove"
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                title={
+                  transcription.state === "processing"
+                    ? "Remove is disabled while transcription is running"
+                    : "Remove"
+                }
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-50"
                 onClick={handleRemove}
+                disabled={transcription.state === "processing"}
               >
                 <Trash2 size={14} aria-hidden="true" />
               </button>

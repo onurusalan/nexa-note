@@ -360,4 +360,53 @@ describe("AudioBlock", () => {
     expect(screen.getByRole("button", { name: /keep edited version/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^replace$/i })).toBeInTheDocument();
   });
+
+  it("disables Replace and Remove audio while a transcription is actively processing", async () => {
+    const attachmentRepository = createStubAttachmentRepository({
+      getAttachmentById: vi.fn().mockResolvedValue(makeAudioAttachment()),
+    });
+    let resolveTranscription: (t: Transcript) => void = () => {};
+    const pending = new Promise<Transcript>((resolve) => {
+      resolveTranscription = resolve;
+    });
+    const transcriptRepository = createStubTranscriptRepository({
+      getTranscriptForAttachment: vi.fn().mockResolvedValue(null),
+      checkSpeechSupport: vi.fn().mockResolvedValue({
+        languageCode: "en-US",
+        supported: true,
+        authStatus: "authorized",
+      }),
+      transcribeAudioAttachment: vi.fn().mockReturnValue(pending),
+    });
+    let editor: NexaNoteEditor | undefined;
+    renderWithAudio(
+      attachmentRepository,
+      (e) => {
+        editor = e;
+      },
+      transcriptRepository,
+    );
+    await waitFor(() => expect(editor).toBeDefined());
+
+    editor!.insertBlocks(
+      [{ type: "audioNote", props: { url: createAttachmentUri(ATTACHMENT_ID), name: "note.wav" } } as never],
+      editor!.document[0]!.id,
+      "after",
+    );
+    await waitFor(() => expect(document.querySelector("audio")).toBeInTheDocument());
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /toggle transcription panel/i }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^transcribe audio$/i })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /^transcribe audio$/i }));
+
+    await waitFor(() => expect(screen.getByText(/transcribing on-device/i)).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /replace audio/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /remove audio block/i })).toBeDisabled();
+
+    resolveTranscription(makeTranscript());
+    await waitFor(() => expect(screen.getByRole("group", { name: /transcript review/i })).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /replace audio/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /remove audio block/i })).toBeEnabled();
+  });
 });

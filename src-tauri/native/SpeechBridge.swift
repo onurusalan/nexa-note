@@ -47,21 +47,48 @@ public func speechAuthorizationStatus() -> Int32 {
 /// (`tokio::task::spawn_blocking` or an OS thread), never the async
 /// runtime's own worker threads — see `speech.rs`. Returns the same
 /// `AuthStatus` encoding as `speech_authorization_status`.
+/// Bounded (not unbounded) even though this waits on an interactive OS
+/// permission dialog — a user who never responds must still eventually
+/// get a typed result back rather than tie up this call forever. Chosen
+/// generously (10 minutes) so a genuinely slow human response isn't cut
+/// off, while still guaranteeing termination. `NotDetermined` (code 0)
+/// on timeout, matching "no decision was made" rather than fabricating
+/// `denied`.
 @_cdecl("speech_request_authorization")
 public func speechRequestAuthorization() -> Int32 {
-    let semaphore = DispatchSemaphore(value: 0)
-    var result: SFSpeechRecognizerAuthorizationStatus = .notDetermined
-    SFSpeechRecognizer.requestAuthorization { status in
-        result = status
-        semaphore.signal()
-    }
-    semaphore.wait()
-    switch result {
-    case .notDetermined: return 0
-    case .denied: return 1
-    case .restricted: return 2
-    case .authorized: return 3
-    @unknown default: return 1
+    autoreleasepool {
+        let semaphore = DispatchSemaphore(value: 0)
+        // Guards against `requestAuthorization`'s completion handler
+        // firing more than once — not documented to happen, but costs
+        // nothing to guard defensively, and a double `signal()` on a
+        // semaphore nobody is `wait()`-ing on anymore is otherwise a
+        // silent, hard-to-diagnose state leak.
+        let resultLock = NSLock()
+        var result: SFSpeechRecognizerAuthorizationStatus = .notDetermined
+        var delivered = false
+        SFSpeechRecognizer.requestAuthorization { status in
+            resultLock.lock()
+            defer { resultLock.unlock() }
+            guard !delivered else { return }
+            delivered = true
+            result = status
+            semaphore.signal()
+        }
+        let waitResult = semaphore.wait(timeout: .now() + 600)
+        resultLock.lock()
+        let finalResult = result
+        let finalDelivered = delivered
+        resultLock.unlock()
+        if waitResult == .timedOut || !finalDelivered {
+            return 0 // notDetermined — never fabricate authorized/denied on a timeout
+        }
+        switch finalResult {
+        case .notDetermined: return 0
+        case .denied: return 1
+        case .restricted: return 2
+        case .authorized: return 3
+        @unknown default: return 1
+        }
     }
 }
 
@@ -106,50 +133,97 @@ public func speechTranscribeFileSync(
     _ filePath: UnsafePointer<CChar>?,
     _ localeIdentifier: UnsafePointer<CChar>?
 ) -> UnsafeMutablePointer<CChar>? {
-    guard let filePath = filePath, let pathStr = String(validatingUTF8: filePath),
-          let localeIdentifier = localeIdentifier, let localeStr = String(validatingUTF8: localeIdentifier) else {
-        return nil
-    }
-    let locale = Locale(identifier: localeStr)
-    guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
-        return nil
-    }
-    guard recognizer.supportsOnDeviceRecognition else {
-        return nil
-    }
-
-    let fileURL = URL(fileURLWithPath: pathStr)
-    let request = SFSpeechURLRecognitionRequest(url: fileURL)
-    request.requiresOnDeviceRecognition = true
-    request.shouldReportPartialResults = false
-
-    let semaphore = DispatchSemaphore(value: 0)
-    var finalText: String?
-    var didFinish = false
-
-    let task = recognizer.recognitionTask(with: request) { result, error in
-        if let result = result, result.isFinal {
-            finalText = result.bestTranscription.formattedString
-            didFinish = true
-            semaphore.signal()
-        } else if error != nil {
-            didFinish = true
-            semaphore.signal()
+    // `@_cdecl` functions are called from an arbitrary Rust-spawned OS
+    // thread, not a GCD-managed or Cocoa-registered one — wrapping the
+    // whole body in an explicit autorelease pool ensures Foundation/Speech
+    // objects created here (NSString bridging, SFTranscription, the
+    // recognizer/request/task themselves) are drained deterministically
+    // rather than relying on an autorelease pool this thread was never
+    // guaranteed to have. See docs/TRANSCRIPTION_CRASH_ANALYSIS.md.
+    autoreleasepool {
+        guard let filePath = filePath, let pathStr = String(validatingUTF8: filePath),
+              let localeIdentifier = localeIdentifier, let localeStr = String(validatingUTF8: localeIdentifier) else {
+            return nil
         }
-    }
 
-    // Bounded wait: real long-form recognition still completes well
-    // within this on typical note-length recordings; a hang here would
-    // otherwise block the calling thread forever. See
-    // docs/NATIVE_SPEECH_BRIDGE.md "Long-Audio Behavior" for the
-    // documented duration limit this is paired with at the Rust layer.
-    let waitResult = semaphore.wait(timeout: .now() + 300)
-    if waitResult == .timedOut {
-        task.cancel()
-        return nil
+        // Fail fast on a missing file rather than ever handing a
+        // possibly-invalid URL to `SFSpeechURLRecognitionRequest` — the
+        // Rust caller has always already resolved this path via the
+        // attachment table, but validating again here means a stale
+        // path (file deleted/moved between resolution and this call)
+        // reliably returns `nil` instead of relying on however Speech
+        // itself handles a bad URL internally.
+        guard FileManager.default.fileExists(atPath: pathStr) else {
+            return nil
+        }
+
+        let locale = Locale(identifier: localeStr)
+        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+            return nil
+        }
+        guard recognizer.supportsOnDeviceRecognition else {
+            return nil
+        }
+
+        let fileURL = URL(fileURLWithPath: pathStr)
+        let request = SFSpeechURLRecognitionRequest(url: fileURL)
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = false
+
+        let semaphore = DispatchSemaphore(value: 0)
+        // `resultLock` guards every variable the completion handler
+        // writes, and — critically — ensures the semaphore is signalled
+        // at most once. `resultHandler` is not documented to fire more
+        // than once when `shouldReportPartialResults = false`, but
+        // treating that as a hard guarantee was the previous version of
+        // this file's real, verifiable-by-code-audit bug: a duplicate
+        // signal that happens to arrive *after* the wait below has
+        // already timed out and this function has already returned is
+        // harmless on its own, but if it ever arrived concurrently with
+        // the first signal, both threads reading/writing `finalText`/
+        // `didFinish` unsynchronized would be a genuine data race. Also
+        // guards the case where the handler is invoked once with a
+        // final result and again with a (redundant) error.
+        let resultLock = NSLock()
+        var finalText: String?
+        var didFinish = false
+        var delivered = false
+
+        let task = recognizer.recognitionTask(with: request) { result, error in
+            resultLock.lock()
+            defer { resultLock.unlock() }
+            guard !delivered else { return }
+            if let result = result, result.isFinal {
+                finalText = result.bestTranscription.formattedString
+                didFinish = true
+                delivered = true
+                semaphore.signal()
+            } else if error != nil {
+                didFinish = true
+                delivered = true
+                semaphore.signal()
+            }
+        }
+
+        // Bounded wait: real long-form recognition still completes well
+        // within this on typical note-length recordings; a hang here
+        // would otherwise block the calling thread forever. See
+        // docs/NATIVE_SPEECH_BRIDGE.md "Long-Audio Behavior" for the
+        // documented duration limit this is paired with at the Rust
+        // layer.
+        let waitResult = semaphore.wait(timeout: .now() + 300)
+        if waitResult == .timedOut {
+            task.cancel()
+            return nil
+        }
+
+        resultLock.lock()
+        let text = didFinish ? finalText : nil
+        resultLock.unlock()
+
+        guard let text = text else {
+            return nil
+        }
+        return strdup(text)
     }
-    guard didFinish, let text = finalText else {
-        return nil
-    }
-    return strdup(text)
 }

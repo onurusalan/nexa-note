@@ -24,6 +24,7 @@ pub fn run() {
             let conn = db::open_connection(app.handle())?;
             app.manage(db::DbState(Mutex::new(conn)));
             app.manage(backup::BackupState::default());
+            app.manage(speech::SpeechState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

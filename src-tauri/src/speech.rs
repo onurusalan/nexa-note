@@ -13,9 +13,11 @@
 
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::path::Path;
+use std::sync::Mutex as StdMutex;
 use tauri::AppHandle;
 
 use crate::attachments::resolve_attachment_path;
@@ -116,6 +118,53 @@ impl SpeechEngine for NativeSpeechEngine {
     }
 }
 
+/// Tracks attachment ids with a transcription currently in flight.
+/// **This is the fix for the real, code-verifiable crash-adjacent bug
+/// found this session**: `transcribe_audio_attachment_with` previously
+/// held `DbState`'s single shared SQLite `Mutex` for its *entire*
+/// duration — including the interactive (potentially unbounded, prior
+/// to this session's fix) permission-dialog wait and up to 300s of
+/// on-device recognition. Since every other DB-touching command in the
+/// app (autosave, page loads, backups, ...) shares that same mutex, a
+/// user who did anything else in the app during that window would have
+/// every such action hang until transcription finished — a real app
+/// freeze a user would very plausibly describe as "the app crashed" or
+/// force-quit, even though no memory-safety fault occurred. Fixed by
+/// never holding the DB lock across the native call (see
+/// `transcribe_audio_attachment_with` below) and using this separate,
+/// lightweight, per-attachment guard instead — so at most one
+/// transcription runs per attachment at a time, without blocking
+/// unrelated DB work. See docs/TRANSCRIPTION_CRASH_ANALYSIS.md.
+#[derive(Default)]
+pub struct SpeechState(StdMutex<HashSet<String>>);
+
+#[derive(Debug)]
+struct InFlightGuard<'a> {
+    set: &'a StdMutex<HashSet<String>>,
+    attachment_id: String,
+}
+impl<'a> InFlightGuard<'a> {
+    fn acquire(set: &'a StdMutex<HashSet<String>>, attachment_id: &str) -> Result<Self, String> {
+        let mut guard = set.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !guard.insert(attachment_id.to_string()) {
+            return Err("transcription_already_in_progress".to_string());
+        }
+        Ok(InFlightGuard {
+            set,
+            attachment_id: attachment_id.to_string(),
+        })
+    }
+}
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        let mut guard = self
+            .set
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.remove(&self.attachment_id);
+    }
+}
+
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeechSupportDto {
@@ -204,6 +253,7 @@ const ENGINE_NAME: &str = "apple_speech_on_device";
 pub fn transcribe_audio_attachment(
     app: AppHandle,
     db_state: tauri::State<DbState>,
+    speech_state: tauri::State<SpeechState>,
     attachment_id: String,
     language_code: String,
 ) -> Result<TranscriptDto, String> {
@@ -211,6 +261,7 @@ pub fn transcribe_audio_attachment(
         &NativeSpeechEngine,
         &app,
         &db_state,
+        &speech_state,
         attachment_id,
         language_code,
     )
@@ -342,22 +393,51 @@ fn transcribe_audio_attachment_with(
     engine: &dyn SpeechEngine,
     app: &AppHandle,
     db_state: &tauri::State<DbState>,
+    speech_state: &tauri::State<SpeechState>,
     attachment_id: String,
     language_code: String,
 ) -> Result<TranscriptDto, String> {
-    let conn = db_state
-        .0
-        .lock()
-        .map_err(|_| "database_lock_failure".to_string())?;
+    // Prevents two concurrent transcriptions of the same attachment (the
+    // UI already disables the action while `processing`, but this is a
+    // real server-side invariant, not just a UI nicety — see
+    // `SpeechState`'s doc comment).
+    let _in_flight = InFlightGuard::acquire(&speech_state.0, &attachment_id)?;
 
-    let attachment = preflight_and_check_conflict(&conn, &attachment_id)?;
+    // Phase 1: pre-flight + conflict check. The DB lock is held only for
+    // this brief read, then dropped before anything that can block for a
+    // long or unbounded time.
+    let attachment = {
+        let conn = db_state
+            .0
+            .lock()
+            .map_err(|_| "database_lock_failure".to_string())?;
+        preflight_and_check_conflict(&conn, &attachment_id)?
+    };
+
+    // Phase 2: authorization (may show an interactive permission dialog)
+    // and the actual native on-device recognition (bounded, but still up
+    // to several minutes for long recordings) — deliberately run with NO
+    // database lock held. `DbState`'s connection is shared by every other
+    // DB-touching command in the app (autosave, page loads, backups,
+    // ...); holding it here previously froze the rest of the app for this
+    // entire window — see `SpeechState`'s doc comment and
+    // docs/TRANSCRIPTION_CRASH_ANALYSIS.md.
     check_authorization(engine, &language_code)?;
-
     let path = resolve_attachment_path(app, &attachment_id)?;
     let text = engine
         .transcribe_file(&path, &language_code)
         .ok_or_else(|| "transcription_failed".to_string())?;
 
+    // Phase 3: re-acquire the lock only for the final write, and
+    // re-validate the conflict condition — the transcript could have been
+    // edited by the user (or deleted, or the attachment replaced) while
+    // this transcription was running in the window above. Never trust
+    // the `attachment`/conflict state read in Phase 1 as still current.
+    let conn = db_state
+        .0
+        .lock()
+        .map_err(|_| "database_lock_failure".to_string())?;
+    preflight_and_check_conflict(&conn, &attachment_id)?;
     upsert_transcript(&conn, &attachment, &attachment_id, &language_code, &text)
 }
 
@@ -652,5 +732,70 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM audio_transcripts", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn in_flight_guard_rejects_a_second_acquire_for_the_same_attachment() {
+        let state = SpeechState::default();
+        let first = InFlightGuard::acquire(&state.0, "a1").unwrap();
+        let second = InFlightGuard::acquire(&state.0, "a1");
+        assert_eq!(
+            second.unwrap_err(),
+            "transcription_already_in_progress",
+            "a second transcription request for the same attachment while one is running must be rejected, not silently allowed to race the first"
+        );
+        drop(first);
+        // Released after the first guard drops — proves this is a
+        // per-attachment lock, not a permanently stuck flag.
+        assert!(InFlightGuard::acquire(&state.0, "a1").is_ok());
+    }
+
+    #[test]
+    fn in_flight_guard_allows_different_attachments_to_transcribe_concurrently() {
+        let state = SpeechState::default();
+        let _a = InFlightGuard::acquire(&state.0, "a1").unwrap();
+        let b = InFlightGuard::acquire(&state.0, "a2");
+        assert!(
+            b.is_ok(),
+            "the in-flight guard must be scoped per attachment id, not a single global lock \
+             (unlike BackupState's single-operation lock — different attachments are unrelated work)"
+        );
+    }
+
+    #[test]
+    fn preflight_reports_conflict_when_the_transcript_was_edited_after_transcription_started() {
+        // Simulates the real race this session's restructuring fixes:
+        // `transcribe_audio_attachment_with` no longer holds the DB lock
+        // during the (long/unbounded) native call, so between its Phase 1
+        // pre-flight read and its Phase 3 final write, a user could have
+        // edited the transcript via `update_transcript_text`. Phase 3 must
+        // re-run `preflight_and_check_conflict` and catch this — verified
+        // here directly against the DB rather than trusting the
+        // Phase-1-era `attachment` value.
+        let conn = test_conn();
+        conn.execute(
+            "INSERT INTO attachments (id, page_id, kind) VALUES ('a1', 'p1', 'audio')",
+            [],
+        )
+        .unwrap();
+
+        // Phase 1: no existing transcript yet — pre-flight succeeds.
+        let attachment = preflight_and_check_conflict(&conn, "a1").unwrap();
+
+        // ...simulated concurrent user edit landing while "transcription"
+        // (nothing, in this test — just simulating the time window) is
+        // in progress: a transcript now exists and is marked edited.
+        conn.execute(
+            "INSERT INTO audio_transcripts (id, attachment_id, page_id, language_code, text, status, source, engine, is_user_edited, created_at, updated_at, completed_at)
+             VALUES ('t1', 'a1', 'p1', 'en-US', 'user edited this mid-flight', 'ready', 'imported_audio', 'apple_speech_on_device', 1, 'now', 'now', 'now')",
+            [],
+        )
+        .unwrap();
+
+        // Phase 3: re-checking before the final write must now reject —
+        // upsert_transcript must never be reached with stale Phase-1 state.
+        let result = preflight_and_check_conflict(&conn, "a1");
+        assert_eq!(result.unwrap_err(), "transcript_user_edited_conflict");
+        let _ = attachment; // Phase-1 value deliberately not reused for the write in this scenario.
     }
 }

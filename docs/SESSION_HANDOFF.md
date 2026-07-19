@@ -4,20 +4,74 @@ This file tracks cross-session state for autonomous continuation. It must
 never contain secrets, database contents, page text, attachment paths, or
 other user content — only repository/process state.
 
-## Current status (2026-07-19, stabilization and Notion+Miro expansion session)
+## Current status (2026-07-19, whiteboard and document studio session)
 
 - **Branch:** `main` (no remote configured — local-only repository)
 - **Working tree:** clean immediately after each commit below
-- **Starting HEAD this session:** `6be1109` ("Update session handoff for
-  offline audio transcription slice") — verified against real `git
-  log`, not trusted from the previous handoff's prose alone.
-- **HEAD after this session:** `f3e234d` ("Fix NexaNote panels dialogs
-  and menus; redesign attachment blocks")
+- **Starting HEAD this session:** `57a6cb9` ("Update session handoff for
+  stabilization and attachment redesign slices") — verified against
+  real `git log`, not trusted from the previous handoff's prose alone.
+  Confirmed exactly 3 commits existed between `6be1109..57a6cb9`,
+  resolving the previous report's own request to double-check that
+  count.
+- **HEAD after this session so far:** `54f3222` ("Harden NexaNote
+  transcription runtime safety")
 - **Commits from before this session (context):**
   1–5. Version history, theme, workspace preferences, editor blocks,
      local audio notes (see git log for exact messages).
   6. "Add NexaNote offline audio transcription"
   7. "Update session handoff for offline audio transcription slice"
+  8. "Stabilize NexaNote offline transcription"
+  9. "Fix NexaNote panels dialogs and menus; redesign attachment blocks"
+  10. "Update session handoff for stabilization and attachment redesign slices"
+- **Commit from this session so far:**
+  11. "Harden NexaNote transcription runtime safety" — see below.
+
+## This session's slice 1 — Transcription runtime safety gate (commit 11)
+
+Reviewed the prior session's crash fix (DB-lock restructuring,
+in-flight guard, permission timeout, autorelease pool, file pre-flight)
+— all confirmed still correct and in place. Added real interactive
+cancellation on top of it:
+
+- Swift: a thread-safe `TaskRegistry` in `SpeechBridge.swift` maps a
+  per-call operation id to the live `SFSpeechRecognitionTask`; new
+  `speech_cancel_transcription(operation_id)` cancels it from a
+  different Rust thread than the one blocked waiting on the result.
+  Reuses the existing duplicate-callback guard rather than adding new
+  race-prone logic.
+- Rust: `SpeechState` now tracks an operation id + `cancel_requested`
+  flag per in-flight attachment; new `cancel_transcription` command;
+  `transcribe_audio_attachment_with` distinguishes a user-cancelled
+  operation (`transcription_cancelled`, nothing written) from an
+  ordinary `transcription_failed`.
+- Frontend: a Cancel button appears during `processing`; on success the
+  state machine returns to `ready`, not `failed`.
+- **Deliberately not added**: a separate "health check" function
+  (`check_speech_support` already performs a real runtime call before
+  Transcribe is ever enabled — a second check would duplicate it
+  without adding coverage, and the bridge is statically linked so there
+  is no "failed to load" scenario beyond what that call already
+  exercises), and an out-of-process helper (no real native fault has
+  been confirmed to justify that scope this session either — see
+  `docs/TRANSCRIPTION_CRASH_ANALYSIS.md` "Addendum").
+- **Tests**: 19 Rust (+3, 101 total), 585 Vitest (+1), 84 Playwright
+  (+1) — including a real click-through Playwright test
+  (`?transcribeDelayMs=60000`) of the new Cancel button.
+- **Gates**: typecheck/lint/fmt/clippy clean; `npm run tauri build
+  -- --debug` succeeded; `nm` on the built binary confirmed
+  `_speech_cancel_transcription` is present.
+
+## Next step this session (not yet started)
+
+Phase 2 — install `@excalidraw/excalidraw` for real (previous session
+only ran `npm view` metadata, no install), then run a real offline
+asset/network audit before committing to the whiteboard feature. See
+"Explicitly NOT started" section below (kept from the previous
+handoff, still accurate) for the full remaining plan: whiteboard data
+model, full-page/embedded whiteboard, templates, export/import,
+backup/version integration, Document Tools, PDF tools, DOC/DOCX
+conversion, page export, editor quick wins.
 - **Commits from this session:**
   8. "Stabilize NexaNote offline transcription" — the real transcription
      crash fix.

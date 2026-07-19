@@ -20,7 +20,7 @@ import { NexaNoteDragHandleMenu } from "./NexaNoteDragHandleMenu";
 import { PageWidthToggle } from "./PageWidthToggle";
 import { useThemeStore } from "../../state/themeStore";
 import { useWorkspacePreferencesStore } from "../../settings/workspacePreferencesStore";
-import { PAGE_WIDTH_MAX_WIDTH_PX } from "../../settings/workspacePreferences";
+import { PageContentColumn } from "../layout/PageContentColumn";
 import { PageIdProvider } from "../../lib/blocks/pageIdContext";
 import { useAttachmentRepository } from "../../app/RepositoryContext";
 import { importAttachmentFile } from "../../lib/attachments/attachmentService";
@@ -114,7 +114,6 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
     [editor],
   );
 
-  const pageWidth = useWorkspacePreferencesStore((s) => s.pageWidth);
   const fontSize = useWorkspacePreferencesStore((s) => s.fontSize);
   const spellcheckEnabled = useWorkspacePreferencesStore((s) => s.spellcheckEnabled);
   const resolvedTheme = useThemeStore((s) => s.resolved);
@@ -187,11 +186,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
         <PageWidthToggle />
         <SaveStatusIndicator status={status} errorMessage={errorMessage} />
       </div>
-      <div
-        ref={editorContainerRef}
-        className={`mx-auto w-full flex-1 ${pageWidth === "full" ? "max-w-none px-8" : ""}`}
-        style={pageWidth === "full" ? undefined : { maxWidth: `${PAGE_WIDTH_MAX_WIDTH_PX[pageWidth]}px` }}
-      >
+      <PageContentColumn ref={editorContainerRef} className="flex-1">
         <PageIdProvider pageId={pageId}>
           <BlockNoteView
             editor={editor}
@@ -229,7 +224,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
             <FormattingToolbarController formattingToolbar={NexaNoteFormattingToolbar} />
           </BlockNoteView>
         </PageIdProvider>
-      </div>
+      </PageContentColumn>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useThemeStore } from "../state/themeStore";
 import { useWorkspacePreferencesStore } from "../settings/workspacePreferencesStore";
-import type { FontSize, MotionPreference, PageWidth } from "../settings/workspacePreferences";
+import type { ContentPosition, FontSize, MotionPreference, PageWidth } from "../settings/workspacePreferences";
 import type { ThemePreference } from "../lib/theme";
 import { Button } from "../components/ui/Button";
 import { ConfirmationDialog } from "../components/ui/ConfirmationDialog";
@@ -24,6 +24,11 @@ const PAGE_WIDTH_OPTIONS: ReadonlyArray<{ value: PageWidth; label: string }> = [
   { value: "normal", label: "Normal" },
   { value: "wide", label: "Wide" },
   { value: "full", label: "Full" },
+];
+
+const CONTENT_POSITION_OPTIONS: ReadonlyArray<{ value: ContentPosition; label: string }> = [
+  { value: "centered", label: "Centered" },
+  { value: "left", label: "Left aligned" },
 ];
 
 const MOTION_OPTIONS: ReadonlyArray<{ value: MotionPreference; label: string }> = [
@@ -123,6 +128,8 @@ export function SettingsView() {
   const setFontSize = useWorkspacePreferencesStore((s) => s.setFontSize);
   const pageWidth = useWorkspacePreferencesStore((s) => s.pageWidth);
   const setPageWidth = useWorkspacePreferencesStore((s) => s.setPageWidth);
+  const contentPosition = useWorkspacePreferencesStore((s) => s.contentPosition);
+  const setContentPosition = useWorkspacePreferencesStore((s) => s.setContentPosition);
   const sidebarCollapsed = useWorkspacePreferencesStore((s) => s.sidebarCollapsed);
   const setSidebarCollapsed = useWorkspacePreferencesStore((s) => s.setSidebarCollapsed);
   const showBreadcrumbs = useWorkspacePreferencesStore((s) => s.showBreadcrumbs);
@@ -149,6 +156,12 @@ export function SettingsView() {
             <PillGroup label="Theme" options={THEME_OPTIONS} value={themePreference} onChange={setThemePreference} />
             <PillGroup label="Font size" options={FONT_SIZE_OPTIONS} value={fontSize} onChange={setFontSize} />
             <PillGroup label="Page width" options={PAGE_WIDTH_OPTIONS} value={pageWidth} onChange={setPageWidth} />
+            <PillGroup
+              label="Content position"
+              options={CONTENT_POSITION_OPTIONS}
+              value={contentPosition}
+              onChange={setContentPosition}
+            />
           </div>
         </section>
 
@@ -205,7 +218,7 @@ export function SettingsView() {
       <ConfirmationDialog
         open={resetDialogOpen}
         title="Reset workspace preferences?"
-        description="Font size, page width, sidebar state, breadcrumbs, spellcheck, and motion return to their defaults. Pages, attachments, versions, and backups will not be affected."
+        description="Font size, page width, content position, sidebar state, breadcrumbs, spellcheck, and motion return to their defaults. Pages, attachments, versions, and backups will not be affected."
         confirmLabel="Reset"
         onConfirm={() => {
           reset();

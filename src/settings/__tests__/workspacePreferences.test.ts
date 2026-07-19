@@ -73,4 +73,22 @@ describe("workspacePreferences", () => {
       DEFAULT_WORKSPACE_PREFERENCES.motionPreference,
     );
   });
+
+  it("defaults contentPosition to 'centered' — the app's existing behavior before this preference existed", () => {
+    expect(DEFAULT_WORKSPACE_PREFERENCES.contentPosition).toBe("centered");
+  });
+
+  it("round-trips a valid contentPosition", () => {
+    const prefs: WorkspacePreferences = { ...DEFAULT_WORKSPACE_PREFERENCES, contentPosition: "left" };
+    writeStoredWorkspacePreferences(prefs);
+    expect(readStoredWorkspacePreferences().contentPosition).toBe("left");
+  });
+
+  it("falls back to 'centered' for an invalid stored contentPosition", () => {
+    window.localStorage.setItem(
+      WORKSPACE_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({ contentPosition: "diagonal" }),
+    );
+    expect(readStoredWorkspacePreferences().contentPosition).toBe("centered");
+  });
 });

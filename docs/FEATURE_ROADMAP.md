@@ -604,6 +604,39 @@ phases build on earlier phases' schema and architecture.
   alignment, an attachment block proven unaffected, undo restoring the
   default unstyled state, both themes, a real network-request audit).
 
+## Phase N — Page Content-Column Positioning — **complete**
+
+- **Goal**: a workspace preference for the page content column's
+  horizontal position (centered/left), with a single shared axis every
+  part of a page (breadcrumb, title, metadata, editor) renders within —
+  see [CONTENT_POSITIONING.md](CONTENT_POSITIONING.md).
+- **Included**: `src/components/layout/PageContentColumn.tsx` — the
+  shared max-width/alignment wrapper both `PageView.tsx` (breadcrumb,
+  title row, metadata row, loading skeletons) and
+  `BlockNoteEditor.tsx` (the editor itself) now render inside, fixing
+  a real pre-existing inconsistency where only the editor's own
+  private wrapper applied the `pageWidth` preference; a new
+  `contentPosition: "centered" | "left"` field on the existing
+  versioned `WorkspacePreferences` record (default `"centered"`, the
+  app's prior behavior); a matching Settings UI control; `full` page
+  width ignores content position entirely.
+- **Main files/modules**: `src/components/layout/PageContentColumn.tsx`,
+  `src/settings/workspacePreferences.ts`,
+  `src/settings/workspacePreferencesStore.ts`,
+  `src/views/SettingsView.tsx`, `src/views/PageView.tsx`,
+  `src/components/editor/BlockNoteEditor.tsx`.
+- **Database changes**: none — a pure `localStorage`-only client
+  preference, no SQLite table, no page-content field.
+- **Tests**: 3 new Vitest tests (`workspacePreferences.test.ts`), 2 new
+  Vitest tests (`workspacePreferencesStore.test.ts` — including a
+  structural assertion that the store's own state surface has no side
+  channel that could trigger a page-content write), 8 Playwright tests
+  (`e2e/contentPositioning.spec.ts` — real bounding-box comparison
+  proving the breadcrumb and editor share the exact same left edge and
+  width in both modes, real width changes across Narrow/Wide, Full
+  ignoring position, persistence, no-autosave verification, a real
+  network-request audit).
+
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 
 - **Goal**: a real, user-reported transcription crash and a real,

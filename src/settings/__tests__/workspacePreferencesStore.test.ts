@@ -58,6 +58,7 @@ describe("workspacePreferencesStore", () => {
     useWorkspacePreferencesStore.getState().setPageWidth("wide");
     useWorkspacePreferencesStore.getState().setSidebarCollapsed(true);
     useWorkspacePreferencesStore.getState().setMotionPreference("reduce");
+    useWorkspacePreferencesStore.getState().setContentPosition("left");
 
     useWorkspacePreferencesStore.getState().reset();
 
@@ -65,6 +66,28 @@ describe("workspacePreferencesStore", () => {
     expect(document.documentElement.hasAttribute("data-motion")).toBe(false);
     const stored = JSON.parse(window.localStorage.getItem(WORKSPACE_PREFERENCES_STORAGE_KEY)!);
     expect(stored).toEqual(DEFAULT_WORKSPACE_PREFERENCES);
+  });
+
+  it("setContentPosition updates state independently of other fields and persists", () => {
+    useWorkspacePreferencesStore.getState().setPageWidth("wide");
+    useWorkspacePreferencesStore.getState().setContentPosition("left");
+    expect(useWorkspacePreferencesStore.getState().pageWidth).toBe("wide");
+    expect(useWorkspacePreferencesStore.getState().contentPosition).toBe("left");
+    const stored = JSON.parse(window.localStorage.getItem(WORKSPACE_PREFERENCES_STORAGE_KEY)!);
+    expect(stored.contentPosition).toBe("left");
+  });
+
+  it("changing contentPosition does not touch any page-content-related state (no autosave/version/recovery hook exists to trigger)", () => {
+    // Workspace preferences are a pure localStorage-backed Zustand store
+    // with no SQLite/repository dependency at all — there is nothing here
+    // that *could* create an autosave, a page version, or a recovery
+    // draft, or bump a page's updated_at. Asserting the store's own
+    // surface has no such side channel.
+    const before = { ...useWorkspacePreferencesStore.getState() };
+    useWorkspacePreferencesStore.getState().setContentPosition("left");
+    const after = useWorkspacePreferencesStore.getState();
+    expect(after.contentPosition).toBe("left");
+    expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
   });
 
   it("workspace preferences are stored only under their own localStorage key", () => {

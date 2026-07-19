@@ -75,6 +75,13 @@ other user content — only repository/process state.
       falling back invalid alignment values to `left`; added HTML
       export fidelity; no Rust/migration change) — first commit of the
       new "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH" directive
+  14. "Add NexaNote content positioning" (a shared
+      `PageContentColumn` component the breadcrumb/title/metadata and
+      the editor all now render inside, fixing a real pre-existing
+      inconsistency where only the editor's own private wrapper
+      applied the `pageWidth` preference; a new `contentPosition`
+      workspace preference, default `centered`; no Rust/migration
+      change)
 
 ### This session's directive (context for future continuation)
 
@@ -730,6 +737,48 @@ directive.
 - **No Rust changes, no new migration this slice** — `npm run tauri
   build -- --debug` not run, consistent with policy.
 
+## This session's Slice 14 — Page Content-Column Positioning (commit "Add NexaNote content positioning")
+
+- **Real, pre-existing inconsistency found and fixed**: only
+  `BlockNoteEditor.tsx`'s own private wrapper ever applied the
+  `pageWidth` preference's max-width — the breadcrumb/title/metadata
+  rendered by `PageView.tsx` above it always spanned the full
+  available width regardless. `src/components/layout/PageContentColumn.tsx`
+  is now the single shared component both render inside, so they
+  cannot drift apart again.
+- **New `contentPosition: "centered" | "left"` preference** (default
+  `"centered"`, matching prior behavior) on the existing versioned
+  `WorkspacePreferences` record — same `localStorage`-only pattern
+  every other field uses, same per-field validation fallback.
+  `pageWidth === "full"` ignores it entirely.
+- **`PageContentColumn` forwards its ref** (`forwardRef`) so
+  `BlockNoteEditor.tsx` can attach `editorContainerRef` directly to it
+  (needed for the `spellcheck` attribute fix) without an extra
+  wrapping `<div>` — this preserved the exact prior DOM nesting depth
+  once discovered to matter (see next bullet).
+- **Real regression found and fixed while running the full Playwright
+  suite** (not caught by typecheck/lint/unit tests): an existing test,
+  `e2e/blockInteractions.spec.ts`'s "page-width toggle" test, asserts
+  CSS directly on `[data-testid=blocknote-editor]`'s *immediate DOM
+  parent*. My first refactor added an extra wrapping `<div
+  ref={editorContainerRef}>` inside `PageContentColumn`, pushing the
+  real max-width-bearing element one level further up than that
+  test's `.locator("..")` (one level) expected. Fixed by forwarding
+  the ref through `PageContentColumn` itself instead of adding a
+  child wrapper — restores the original one-level DOM structure
+  exactly, and is arguably cleaner code besides.
+- **Tests**: 3 new Vitest tests (`workspacePreferences.test.ts`), 2
+  new Vitest tests (`workspacePreferencesStore.test.ts`), 8 new
+  Playwright tests (`e2e/contentPositioning.spec.ts` — real
+  bounding-box comparisons, not just "no crash"). Full suite after
+  this slice: 64 Vitest files / 736 tests, 173 Playwright tests, all
+  passing (including the previously-broken-then-fixed
+  `blockInteractions.spec.ts` test).
+- **Docs**: created `docs/CONTENT_POSITIONING.md`; updated
+  `docs/WORKSPACE_PREFERENCES.md`, `docs/FEATURE_ROADMAP.md` (new
+  Phase N).
+- **No Rust changes, no new migration this slice.**
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -895,33 +944,35 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 13 (Text Alignment)
+## Validation gate after this session's Slice 14 (Page Content-Column Positioning)
 
-- `npx vitest run`: **64 test files, 731 tests, all passing** (715
-  prior + 6 new `exportBlocks.test.ts` + 10 new
-  `pageContentCodec.test.ts`).
-- `npx playwright test`: **165 tests, all passing** (157 prior + 8 new
-  `e2e/textAlignment.spec.ts` tests).
+- `npx vitest run`: **64 test files, 736 tests, all passing** (731
+  prior + 3 new `workspacePreferences.test.ts` + 2 new
+  `workspacePreferencesStore.test.ts`).
+- `npx playwright test`: **173 tests, all passing** (165 prior + 8 new
+  `e2e/contentPositioning.spec.ts` tests) — including a real
+  regression in `e2e/blockInteractions.spec.ts`'s "page-width toggle"
+  test found and fixed during this slice (see detail section above).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check` / `cargo clippy` / `cargo test`: unchanged from
   Slice 10 (157 passing) — no Rust code touched this slice.
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: **not run this slice** — no Rust/
-  process/LibreOffice/migration/new-native-library change occurred
-  (pure TypeScript + one editor extension), matching stated policy.
+  process/LibreOffice/migration/new-native-library change occurred,
+  matching stated policy.
 
 ## Explicitly NOT started yet this session
 
 Per the "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH" directive's own
 strict priority order — each is a real, separate vertical slice, not
-started, not stubbed. **Text alignment (Phase 1 of the new directive)
-is now complete** — content positioning, focus mode, reading mode,
-find and replace, table of contents, page metrics, Page-to-PDF export,
-Page-to-DOCX export, FTS5 search foundation, global search UI, Cmd+K
-command palette, and the final regression audit (Phases 2-14 of the
-new directive) all remain. From the prior directive, DOC/DOCX-to-PDF
-(blocked) also still remains:
+started, not stubbed. **Text alignment and content positioning
+(Phases 1-2 of the new directive) are now complete** — focus mode,
+reading mode, find and replace, table of contents, page metrics,
+Page-to-PDF export, Page-to-DOCX export, FTS5 search foundation,
+global search UI, Cmd+K command palette, and the final regression
+audit (Phases 3-14 of the new directive) all remain. From the prior
+directive, DOC/DOCX-to-PDF (blocked) also still remains:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
   `/Applications/LibreOffice.app` does not exist on this machine

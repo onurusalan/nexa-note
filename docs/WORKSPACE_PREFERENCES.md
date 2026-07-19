@@ -33,11 +33,13 @@ interface WorkspacePreferences {
   showBreadcrumbs: boolean;
   spellcheckEnabled: boolean;
   motionPreference: "system" | "reduce" | "full";
+  contentPosition: "centered" | "left";
 }
 ```
 
-Defaults: `default` font size, `normal` page width, sidebar expanded,
-breadcrumbs shown, spellcheck on, motion `system`.
+Defaults: `default` font size, `normal` page width, `centered` content
+position, sidebar expanded, breadcrumbs shown, spellcheck on, motion
+`system`.
 
 ### Validation and recovery
 
@@ -56,7 +58,8 @@ migration is owed later (see "no speculative schema" precedent in
 `src/db/migrations/0001_init.ts`): `sidebarWidth`/`rightPanelWidth`
 drag-resize, `showTableOfContents`, `showPageMetadata` — these depend on
 features (Phase D.3 table of contents, Phase D.4 page metadata) that
-don't exist yet.
+don't exist yet. `contentPosition` was added in a later session — see
+[CONTENT_POSITIONING.md](CONTENT_POSITIONING.md).
 
 ## Font size
 
@@ -86,6 +89,13 @@ from "the last width I picked," so Phase D.2 promotes it to one persisted
 default, applied via an inline `maxWidth` style rather than a fixed
 Tailwind class (since there are now four numeric presets instead of two
 fixed keyword classes).
+
+## Content position
+
+`centered` (default) or `left` — see [CONTENT_POSITIONING.md](CONTENT_POSITIONING.md)
+for the full feature, including the shared `PageContentColumn`
+component that keeps the breadcrumb/title/metadata/editor on the same
+horizontal axis. Ignored entirely at `pageWidth: "full"`.
 
 ## Sidebar collapsed
 

@@ -13,6 +13,7 @@ import { BlockNoteEditor } from "../components/editor/BlockNoteEditor";
 import { useDataVersionStore } from "../state/dataVersionStore";
 import { useRecoveryDetection } from "../hooks/useRecoveryDetection";
 import { RecoveryBanner } from "../components/recovery/RecoveryBanner";
+import { PageContentColumn } from "../components/layout/PageContentColumn";
 import { serializeBlocks } from "../lib/pageContentCodec";
 import { useWorkspacePreferencesStore } from "../settings/workspacePreferencesStore";
 import type { Page } from "../domain/page";
@@ -73,10 +74,12 @@ export function PageView() {
 
   if (state.status === "loading") {
     return (
-      <div className="flex flex-col gap-3 px-8 py-6">
-        <Skeleton className="h-3 w-24" />
-        <Skeleton className="h-8 w-1/2" />
-        <Skeleton className="h-4 w-32" />
+      <div className="flex flex-col px-8 py-6">
+        <PageContentColumn className="flex flex-col gap-3">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-8 w-1/2" />
+          <Skeleton className="h-4 w-32" />
+        </PageContentColumn>
       </div>
     );
   }
@@ -110,26 +113,28 @@ export function PageView() {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-8 py-6">
-      <nav
-        aria-label="Breadcrumb"
-        className={showBreadcrumbs ? "mb-3 text-xs text-muted-foreground" : "sr-only"}
-      >
-        {parentName} <span aria-hidden="true">/</span> {page.title.trim() || "Untitled"}
-      </nav>
+      <PageContentColumn>
+        <nav
+          aria-label="Breadcrumb"
+          className={showBreadcrumbs ? "mb-3 text-xs text-muted-foreground" : "sr-only"}
+        >
+          {parentName} <span aria-hidden="true">/</span> {page.title.trim() || "Untitled"}
+        </nav>
 
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <EditablePageTitle page={page} />
-        <PageHeaderActions
-          page={page}
-          hasChildren={hasChildren}
-          currentBlocks={loadedBlocks}
-          onContentRestored={handleContentRestored}
-        />
-      </div>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <EditablePageTitle page={page} />
+          <PageHeaderActions
+            page={page}
+            hasChildren={hasChildren}
+            currentBlocks={loadedBlocks}
+            onContentRestored={handleContentRestored}
+          />
+        </div>
 
-      <p className="mb-6 text-xs text-muted-foreground">
-        Created {formatDate(page.createdAt)} · Updated {formatDate(page.updatedAt)}
-      </p>
+        <p className="mb-6 text-xs text-muted-foreground">
+          Created {formatDate(page.createdAt)} · Updated {formatDate(page.updatedAt)}
+        </p>
+      </PageContentColumn>
 
       <PageBody
         key={`${page.id}:${contentRefreshToken}`}
@@ -182,11 +187,13 @@ function PageBody({
 
   if (state.status === "loading") {
     return (
-      <div className="flex flex-1 flex-col gap-3 pt-4" aria-label="Page content loading">
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-4 w-1/2" />
-        <Skeleton className="h-4 w-5/6" />
-      </div>
+      <PageContentColumn className="flex flex-1 flex-col gap-3 pt-4">
+        <div aria-label="Page content loading" className="flex flex-col gap-3">
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="h-4 w-5/6" />
+        </div>
+      </PageContentColumn>
     );
   }
 

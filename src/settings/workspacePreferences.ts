@@ -16,6 +16,7 @@
 export type FontSize = "small" | "default" | "large";
 export type PageWidth = "narrow" | "normal" | "wide" | "full";
 export type MotionPreference = "system" | "reduce" | "full";
+export type ContentPosition = "centered" | "left";
 
 export interface WorkspacePreferences {
   schemaVersion: 1;
@@ -25,6 +26,8 @@ export interface WorkspacePreferences {
   showBreadcrumbs: boolean;
   spellcheckEnabled: boolean;
   motionPreference: MotionPreference;
+  /** Horizontal position of the page content column (breadcrumb, title, metadata, editor) within the available width — see docs/CONTENT_POSITIONING.md. Defaults to "centered", the app's existing behavior before this preference existed. */
+  contentPosition: ContentPosition;
 }
 
 export const WORKSPACE_PREFERENCES_STORAGE_KEY = "nexanote.workspace-preferences.v1";
@@ -39,11 +42,13 @@ export const DEFAULT_WORKSPACE_PREFERENCES: WorkspacePreferences = {
   showBreadcrumbs: true,
   spellcheckEnabled: true,
   motionPreference: "system",
+  contentPosition: "centered",
 };
 
 const VALID_FONT_SIZES: ReadonlySet<string> = new Set(["small", "default", "large"]);
 const VALID_PAGE_WIDTHS: ReadonlySet<string> = new Set(["narrow", "normal", "wide", "full"]);
 const VALID_MOTION_PREFERENCES: ReadonlySet<string> = new Set(["system", "reduce", "full"]);
+const VALID_CONTENT_POSITIONS: ReadonlySet<string> = new Set(["centered", "left"]);
 
 function isFontSize(value: unknown): value is FontSize {
   return typeof value === "string" && VALID_FONT_SIZES.has(value);
@@ -53,6 +58,9 @@ function isPageWidth(value: unknown): value is PageWidth {
 }
 function isMotionPreference(value: unknown): value is MotionPreference {
   return typeof value === "string" && VALID_MOTION_PREFERENCES.has(value);
+}
+function isContentPosition(value: unknown): value is ContentPosition {
+  return typeof value === "string" && VALID_CONTENT_POSITIONS.has(value);
 }
 
 /**
@@ -88,6 +96,9 @@ export function normalizeWorkspacePreferences(value: unknown): WorkspacePreferen
     motionPreference: isMotionPreference(record.motionPreference)
       ? record.motionPreference
       : DEFAULT_WORKSPACE_PREFERENCES.motionPreference,
+    contentPosition: isContentPosition(record.contentPosition)
+      ? record.contentPosition
+      : DEFAULT_WORKSPACE_PREFERENCES.contentPosition,
   };
 }
 

@@ -3,6 +3,7 @@ import {
   DEFAULT_WORKSPACE_PREFERENCES,
   readStoredWorkspacePreferences,
   writeStoredWorkspacePreferences,
+  type ContentPosition,
   type FontSize,
   type MotionPreference,
   type PageWidth,
@@ -18,6 +19,7 @@ interface WorkspacePreferencesState extends WorkspacePreferences {
   setShowBreadcrumbs: (show: boolean) => void;
   setSpellcheckEnabled: (enabled: boolean) => void;
   setMotionPreference: (motion: MotionPreference) => void;
+  setContentPosition: (contentPosition: ContentPosition) => void;
   reset: () => void;
 }
 
@@ -34,6 +36,7 @@ function persistAndSet(
     showBreadcrumbs: get().showBreadcrumbs,
     spellcheckEnabled: get().spellcheckEnabled,
     motionPreference: get().motionPreference,
+    contentPosition: get().contentPosition,
     ...partial,
   };
   writeStoredWorkspacePreferences(next);
@@ -54,6 +57,7 @@ export const useWorkspacePreferencesStore = create<WorkspacePreferencesState>((s
   setShowBreadcrumbs: (showBreadcrumbs) => persistAndSet(set, get, { showBreadcrumbs }),
   setSpellcheckEnabled: (spellcheckEnabled) => persistAndSet(set, get, { spellcheckEnabled }),
   setMotionPreference: (motionPreference) => persistAndSet(set, get, { motionPreference }),
+  setContentPosition: (contentPosition) => persistAndSet(set, get, { contentPosition }),
 
   reset: () => {
     writeStoredWorkspacePreferences(DEFAULT_WORKSPACE_PREFERENCES);

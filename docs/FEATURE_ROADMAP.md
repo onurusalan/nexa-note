@@ -401,7 +401,7 @@ phases build on earlier phases' schema and architecture.
   audit with non-ASCII text entry, a real clipboard-pasted image
   surviving a full editor remount, and a real rendered PNG thumbnail.
 
-## Phase K — Document Tools (PDF Utility Suite) — **Full PDF Tools suite, LibreOffice detection, and text-focused PDF-to-DOCX complete; DOC/DOCX-to-PDF conversion and NexaNote page export not started**
+## Phase K — Document Tools (PDF Utility Suite) — **Full PDF Tools suite, LibreOffice detection, text-focused PDF-to-DOCX, and NexaNote page export (4 of 6 formats) complete; DOC/DOCX-to-PDF conversion and Page-to-PDF/Page-to-DOCX not started**
 
 - **Goal**: a first-class "Document Tools" workspace section (local PDF
   utilities, office conversion, NexaNote export) — see
@@ -458,13 +458,25 @@ phases build on earlier phases' schema and architecture.
   paragraphs, page breaks between source pages, XML-escaped text, a
   real scanned-PDF detection (never a silently-empty output), via a
   hand-built OOXML writer (no new dependency — the `zip` crate already
-  a dependency). See [PDF_TO_DOCX.md](PDF_TO_DOCX.md).
+  a dependency). See [PDF_TO_DOCX.md](PDF_TO_DOCX.md);
+  **NexaNote page export** — a page-header "Export page" menu offering
+  Markdown/plain text/HTML/NexaNote JSON, each a pure client-side
+  BlockNote-block-tree walker (`src/lib/pageExport/exportBlocks.ts`)
+  preserving real structure (headings, nested lists, checklists,
+  quotes, fenced code blocks, tables, bold/italic/code/strikethrough,
+  links), images embedded as self-contained `data:` URIs via the same
+  attachment pipeline `src/lib/blocks/imageBlock.tsx` uses, and a
+  JSON attachment manifest with no internal/filesystem fields. Needs no
+  Tauri IPC at all — downloads via the same zero-capability
+  `triggerDownload` Blob pattern the whiteboard export feature already
+  established. See [PAGE_EXPORT.md](PAGE_EXPORT.md).
 - **Explicitly not included this slice**: DOC/DOCX-to-PDF conversion
   itself (blocked on the LibreOffice-absent finding above for real
-  verification) and NexaNote page export (PDF/DOCX/Markdown/HTML/text/
-  JSON) — see
-  [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
-  "Known Gaps."
+  verification), and Page-to-PDF/Page-to-DOCX export (both need
+  substantially more machinery — a real layout/print engine, or an
+  OOXML writer covering headings/lists/tables/images — than this
+  slice's four implemented formats) — see
+  [PAGE_EXPORT.md](PAGE_EXPORT.md) "Known Gaps."
 - **Main files/modules**: `src-tauri/src/document_tools/` (`mod.rs`,
   `merge.rs`, `split.rs`, `organize.rs`, `images_to_pdf.rs`,
   `metadata.rs`, `libreoffice.rs`, `pdf_to_docx.rs`),
@@ -477,12 +489,17 @@ phases build on earlier phases' schema and architecture.
   `src/views/DocumentToolsHomeView.tsx`,
   `src/views/documentTools/` (`PdfMergeView.tsx`, `PdfSplitView.tsx`,
   `PdfOrganizeView.tsx`, `ImagesToPdfView.tsx`, `PdfToImagesView.tsx`,
-  `PdfMetadataView.tsx`, `PdfToDocxView.tsx`).
+  `PdfMetadataView.tsx`, `PdfToDocxView.tsx`),
+  `src/lib/pageExport/exportBlocks.ts`,
+  `src/components/pageHeader/PageExportMenu.tsx`.
 - **Database changes**: none — job output is never persisted to
   SQLite, only to a sandboxed filesystem directory (see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)).
-- **Tests**: 56 Rust tests (`src-tauri/src/document_tools/`), 19
-  Vitest tests (`pageRanges.test.ts`), 30 Playwright tests
+  Page export additionally persists nothing at all — not even a
+  sandboxed job directory — since it's a plain in-browser download.
+- **Tests**: 56 Rust tests (`src-tauri/src/document_tools/`), 19 + 16 + 4
+  Vitest tests (`pageRanges.test.ts`, `exportBlocks.test.ts`,
+  `PageExportMenu.test.tsx`), 30 + 7 Playwright tests
   (`e2e/documentToolsPdfMerge.spec.ts`,
   `e2e/documentToolsPdfSplit.spec.ts`,
   `e2e/documentToolsPdfOrganize.spec.ts`,
@@ -490,8 +507,8 @@ phases build on earlier phases' schema and architecture.
   `e2e/documentToolsPdfToImages.spec.ts`,
   `e2e/documentToolsPdfMetadata.spec.ts`,
   `e2e/documentToolsLibreOffice.spec.ts`,
-  `e2e/documentToolsPdfToDocx.spec.ts`) — including eight real
-  network-request audits.
+  `e2e/documentToolsPdfToDocx.spec.ts`, `e2e/pageExport.spec.ts`) —
+  including nine real network-request audits.
 
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 

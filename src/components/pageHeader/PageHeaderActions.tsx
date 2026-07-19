@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { useTrashPage } from "../../hooks/useTrashPage";
 import { FavoriteToggle } from "./FavoriteToggle";
 import { MoveToTrashDialog } from "./MoveToTrashDialog";
+import { PageExportMenu } from "./PageExportMenu";
 import { IconButton } from "../ui/IconButton";
 import { VersionHistoryPanel } from "../versionHistory/VersionHistoryPanel";
 import type { Page } from "../../domain/page";
@@ -53,6 +54,7 @@ export function PageHeaderActions({
       >
         <History aria-hidden="true" size={16} />
       </IconButton>
+      {currentBlocks !== null && <PageExportMenu title={page.title} icon={page.icon} blocks={currentBlocks} />}
       <IconButton label="Move to Trash" onClick={() => setConfirmOpen(true)}>
         <Trash2 aria-hidden="true" size={16} />
       </IconButton>

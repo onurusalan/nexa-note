@@ -99,6 +99,12 @@ user-facing message — mirroring `attachmentService.ts`'s
 - **Text-focused PDF-to-DOCX** — see [PDF_TO_DOCX.md](PDF_TO_DOCX.md).
   Not blocked by LibreOffice's absence (a hand-built OOXML writer, no
   new dependency).
+- **NexaNote page export** (Markdown/plain text/HTML/NexaNote JSON) —
+  see [PAGE_EXPORT.md](PAGE_EXPORT.md). Notably **not** built on this
+  module's bytes-in/bytes-out/Tauri-IPC/sandboxed-output foundation at
+  all — it needs no Rust round trip, since the source content
+  (BlockNote blocks) is already in the browser; it reuses the
+  whiteboard export feature's plain-browser-download pattern instead.
 
 ## Known Gaps / Deferred Scope
 
@@ -106,6 +112,7 @@ Everything on the Document Tools home screen beyond the PDF Tools
 category (now fully complete), LibreOffice detection, and text-focused
 PDF-to-DOCX (all complete): DOC/DOCX-to-PDF conversion itself (blocked
 on this machine's confirmed LibreOffice absence for real end-to-end
-verification) and NexaNote page export. Each is its own
-future vertical slice, built on this same job-state/bytes-in-bytes-out/
-sandboxed-output foundation.
+verification). NexaNote page export is now implemented for four of its
+six originally-scoped formats (Markdown, plain text, HTML, NexaNote
+JSON) — Page-to-PDF and Page-to-DOCX remain a documented gap; see
+[PAGE_EXPORT.md](PAGE_EXPORT.md) "Known Gaps".

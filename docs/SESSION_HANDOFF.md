@@ -44,6 +44,12 @@ other user content — only repository/process state.
      text extraction, paragraphs, page breaks, XML escaping, real
      scanned-PDF detection; a hand-built OOXML writer, no new
      dependency — not blocked by LibreOffice's absence)
+  9. "Add NexaNote page export" (Markdown/plain text/HTML/NexaNote
+     JSON — 4 of the originally-scoped 6 formats; Page-to-PDF/
+     Page-to-DOCX are a documented, deliberate gap, see
+     `docs/PAGE_EXPORT.md` "Known Gaps"; no Rust/Tauri IPC involved at
+     all — a plain browser Blob download, reusing the whiteboard
+     export feature's own pattern)
 
 ### This session's directive (context for future continuation)
 
@@ -363,6 +369,77 @@ working end-to-end operation").
   build` and `npm run tauri build -- --debug` both succeeded (new
   native commands were added).
 
+## This session's Slice 9 — NexaNote Page Export (commit "Add NexaNote page export")
+
+- **Scope decision, made explicit up front**: of the directive's
+  6-format wish list (PDF, DOCX, Markdown, HTML, plain text, NexaNote
+  JSON), only the 4 formats not requiring a real layout/print engine or
+  a much heavier OOXML writer were built this slice: Markdown, plain
+  text, HTML, NexaNote JSON. Page-to-PDF and Page-to-DOCX are an
+  honest, documented gap (no UI entry point exists for them at all,
+  matching this session's own "no fake UI" rule) — see
+  `docs/PAGE_EXPORT.md` "Known Gaps".
+- **No Rust/Tauri IPC at all**: unlike every Document Tools feature,
+  page export's source content (the BlockNote block tree) is already
+  in the browser, so `src/lib/pageExport/exportBlocks.ts` is pure
+  TypeScript, and downloads reuse
+  `src/lib/whiteboard/whiteboardExportImport.ts`'s exact
+  `triggerDownload` Blob-URL-and-synthetic-`<a>`-click pattern — zero
+  new Tauri capability, zero new CSP allowance.
+- **Structure-preserving, not flattened**: unlike
+  `pageContentCodec.ts`'s `extractPlainText` (built for FTS input),
+  Markdown/HTML preserve heading levels, nested lists/checklists,
+  quotes, fenced code blocks with language, tables, dividers, and
+  inline bold/italic/code/strikethrough/links. Plain text has its own
+  inline walker (`inlineToPlainText`) so it never leaks Markdown syntax
+  characters.
+- **Images embedded as self-contained `data:` URIs** (not a companion
+  attachment folder) — a deliberate, documented scope simplification,
+  resolved through the exact same attachment pipeline
+  `src/lib/blocks/imageBlock.tsx` already uses. A missing/unresolvable
+  attachment degrades to `[Image unavailable]`/`<em>Image
+  unavailable</em>` rather than failing the whole export.
+- **NexaNote JSON's attachment manifest** only ever includes
+  `id`/`kind`/`originalName`/`mimeType`/`sizeBytes` — never
+  `relativePath`, `sha256`, or any other internal/filesystem detail.
+- **HTML safety**: all user text escaped; only `http:`/`https:`/
+  `nexanote:` link `href`s pass through as real hyperlinks (anything
+  else, e.g. a `javascript:` URI, is rewritten to `href="#"`); no
+  `<script>` tag is ever emitted; every element is a hand-written
+  literal with no user-controlled attribute names.
+- **UI**: a new "Export page" icon-button + popover menu
+  (`src/components/pageHeader/PageExportMenu.tsx`) added to
+  `PageHeaderActions.tsx` next to Version History, hidden while page
+  content is still loading (same gate as Version History).
+- **Real finding surfaced while building this, not a pre-existing bug I
+  introduced**: `PageHeaderActions`' `currentBlocks` prop
+  (`src/views/PageView.tsx`'s `loadedBlocks`) is the page's
+  last-*loaded* snapshot, not a live view of in-progress edits — it's
+  set once when content finishes loading and never updated by the
+  editor's `onChange`/autosave. Version History's own diff-against-
+  current logic shares this same characteristic. Documented honestly in
+  `docs/PAGE_EXPORT.md` "Known Gaps" rather than silently worked around
+  or silently left unmentioned; fixing it would mean changing shared
+  editor/header plumbing Version History also depends on, out of scope
+  for this slice.
+- **Playwright fixture note**: navigating to `/trash` in
+  `e2e/fixtures/harnessMain.tsx`'s stub repository throws (`stub
+  repository: listTrashedPages was called without an override`),
+  crashing `TrashView` with no error boundary and unmounting the whole
+  app — a pre-existing fixture gap unrelated to this feature, discovered
+  while building a "navigate away and back" test helper. Worked around
+  by navigating via the Whiteboards route instead (already exercised by
+  `e2e/whiteboards.spec.ts`); the fixture itself was not changed.
+- **Tests**: 16 Vitest unit tests (`exportBlocks.test.ts`, every block
+  type's Markdown/HTML/plain-text mapping, HTML escaping/`javascript:`
+  rejection, missing-attachment fallback, JSON manifest field
+  allowlist), 4 Vitest integration tests (`PageExportMenu.test.tsx`,
+  real `createTestRepository`-backed page, real Blob/anchor-click
+  assertions), 7 Playwright tests (`e2e/pageExport.spec.ts`, real
+  `download` events with real file content, a real network audit).
+- **Docs**: created `docs/PAGE_EXPORT.md`; updated
+  `docs/DOCUMENT_TOOLS_ARCHITECTURE.md` and `docs/FEATURE_ROADMAP.md`.
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -528,30 +605,33 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 8 (Text-Focused PDF to DOCX)
+## Validation gate after this session's Slice 9 (NexaNote Page Export)
 
-- `npx vitest run`: **59 test files, 659 tests, all passing**
-  (unchanged from Slice 7 — no Vitest-covered code touched this slice).
-- `npx playwright test`: **131 tests, all passing** (127 prior + 4 new
-  `e2e/documentToolsPdfToDocx.spec.ts` tests).
+- `npx vitest run`: **61 test files, 679 tests, all passing** (659
+  prior + 16 new `exportBlocks.test.ts` + 4 new
+  `PageExportMenu.test.tsx`).
+- `npx playwright test`: **138 tests, all passing** (131 prior + 7 new
+  `e2e/pageExport.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
-- `cargo fmt --check`: clean.
-- `cargo clippy --all-targets --all-features -- -D warnings`: clean.
-- `cargo test` (from `src-tauri/`): **157 passing** (150 prior + 7 new
-  `pdf_to_docx.rs` tests).
+- `cargo fmt --check` / `cargo clippy` / `cargo test`: unchanged from
+  Slice 8 (157 passing) — no Rust code touched this slice.
 - `npm run build`: succeeded.
-- `npm run tauri build -- --debug`: succeeded (real `.app`/`.dmg`
-  produced) — run because this slice added new native commands
-  (`pdf_to_docx`, `pdf_scanned_page_summary`).
+- `npm run tauri build -- --debug`: **not run this slice** — no Rust/
+  process/LibreOffice/migration/new-native-library change occurred
+  (page export is pure TypeScript + a plain browser download), matching
+  this session's own stated policy of only requiring a debug Tauri
+  build after such changes.
 
 ## Explicitly NOT started yet this session
 
 Per the directive's own strict priority order — each is a real,
 separate vertical slice, not started, not stubbed. **The entire PDF
-Tools category (Phases 2-7), LibreOffice detection (Phase 8), and
-text-focused PDF-to-DOCX (Phase 10) are now complete** — only
-DOC/DOCX-to-PDF (Phase 9, blocked) and everything after it remain:
+Tools category (Phases 2-7), LibreOffice detection (Phase 8),
+text-focused PDF-to-DOCX (Phase 10), and NexaNote page export for 4 of
+6 formats (Phase 11) are now complete** — only DOC/DOCX-to-PDF
+(Phase 9, blocked), Page-to-PDF/Page-to-DOCX (part of Phase 11), and
+everything after Phase 11 remain:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
   `/Applications/LibreOffice.app` does not exist on this machine
@@ -564,7 +644,11 @@ DOC/DOCX-to-PDF (Phase 9, blocked) and everything after it remain:
   self-test's own conversion invocation in `libreoffice.rs` is already
   the correct template to extend from. **Deliberately skipped in
   priority order** to reach Phase 10 (below), which was not blocked.
-- NexaNote page export — PDF/DOCX/Markdown/HTML/text/JSON (Phase 11).
+- Page-to-PDF and Page-to-DOCX (part of Phase 11) — a documented,
+  deliberate gap; see `docs/PAGE_EXPORT.md` "Known Gaps" for why (needs
+  a real layout/print engine, or an OOXML writer covering
+  headings/lists/tables/images, materially more work than this slice's
+  four implemented formats).
 - User-saved whiteboard templates (Phase 12) — extends the existing
   whiteboard architecture (`whiteboards.is_template`/
   `template_category`, unused so far), does not replace it.

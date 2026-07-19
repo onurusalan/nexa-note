@@ -538,6 +538,22 @@ block types entirely, so this path is never reachable — noted here as
 reinforcement for why that exclusion matters, not as something that
 needed a new fix.
 
+## Tab/Shift+Tab Indentation
+
+See [EDITOR_KEYBOARD_BEHAVIOR.md](EDITOR_KEYBOARD_BEHAVIOR.md) for the
+full per-block-type table. In short: paragraph/heading/list nesting,
+table cell navigation, and the toolbar's Increase/Decrease indent
+buttons are all `@blocknote/core`/`@blocknote/react`'s own built-in
+behavior, verified rather than reimplemented. The one real gap —
+`codeBlock`'s built-in Tab handler only inserts a fixed 2 spaces and
+has no Shift-Tab outdent at all — is filled by
+`src/lib/editor/codeBlockIndentExtension.ts` (real 4-space,
+selection-aware indent/outdent), built on the pure, independently
+unit-tested offset math in `src/lib/editor/codeBlockIndent.ts`. A
+deliberately lower-risk approach than direct ProseMirror position
+patching, given the "callout blocker" precedent in "Deferred Blocks"
+above.
+
 ## Undo/Redo
 
 BlockNote's built-in history (Tiptap/ProseMirror's own undo stack) is

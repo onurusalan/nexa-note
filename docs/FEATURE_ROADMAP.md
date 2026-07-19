@@ -540,6 +540,37 @@ phases build on earlier phases' schema and architecture.
   `e2e/documentToolsPdfToDocx.spec.ts`, `e2e/pageExport.spec.ts`) —
   including nine real network-request audits.
 
+## Phase L — Editor Productivity: Tab/Shift+Tab Indentation — **complete**
+
+- **Goal**: real Tab/Shift+Tab indentation across every block type,
+  with correct per-type semantics — see
+  [EDITOR_KEYBOARD_BEHAVIOR.md](EDITOR_KEYBOARD_BEHAVIOR.md).
+- **Included**: verified (not reimplemented) that paragraph/heading/
+  list-item nesting via Tab/Shift-Tab, table Tab-to-next-cell
+  navigation, and toolbar Increase/Decrease indent buttons are all
+  already provided by `@blocknote/core`/`@blocknote/react` — set
+  `tabBehavior: "prefer-indent"` so Tab always indents regardless of
+  toolbar state; built real 4-space, multi-line-selection-aware
+  Tab/Shift-Tab indent/outdent for code blocks
+  (`src/lib/editor/codeBlockIndentExtension.ts`, replacing the
+  built-in's fixed-2-space-no-outdent behavior), on top of a pure,
+  independently unit-tested offset-math module
+  (`src/lib/editor/codeBlockIndent.ts`); verified Tab never
+  structurally indents anything while focus is on an attachment
+  block's native control.
+- **Main files/modules**: `src/lib/editor/codeBlockIndent.ts`,
+  `src/lib/editor/codeBlockIndentExtension.ts`,
+  `src/components/editor/BlockNoteEditor.tsx` (wires the extension +
+  `tabBehavior`).
+- **Database changes**: none.
+- **Tests**: 12 Vitest tests (`codeBlockIndent.test.ts` — the tricky
+  offset math, unit-tested independently of any editor instance), 9
+  Playwright tests (`e2e/editorIndentation.spec.ts` — real
+  `blockGroup` DOM nesting-depth verification for paragraph/list Tab,
+  table cell navigation, four real code-block indent/outdent
+  scenarios including a genuine two-line selection, an attachment
+  no-op check, a real network-request audit).
+
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 
 - **Goal**: a real, user-reported transcription crash and a real,

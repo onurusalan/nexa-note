@@ -9,6 +9,7 @@ import { BlockNoteView } from "@blocknote/shadcn";
 import "@blocknote/shadcn/style.css";
 import { nexaNoteBlockSchema, type NexaNoteEditor } from "../../lib/blockNoteSchema";
 import { toInitialBlocks } from "../../lib/pageContentCodec";
+import { codeBlockIndentExtension } from "../../lib/editor/codeBlockIndentExtension";
 import { filterSuggestionItems, getNexaNoteSlashMenuItems } from "../../lib/slashMenuItems";
 import { usePageContentAutosave } from "../../hooks/usePageContentAutosave";
 import { useRecoveryDraftAutosave } from "../../hooks/useRecoveryDraftAutosave";
@@ -73,6 +74,11 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
   const editor = useCreateBlockNote({
     schema: nexaNoteBlockSchema,
     initialContent: toInitialBlocks(initialBlocks),
+    // Tab always indents/nests the selected block(s) rather than moving
+    // focus to an open formatting toolbar first — see
+    // docs/EDITOR_KEYBOARD_BEHAVIOR.md "Tab Behavior".
+    tabBehavior: "prefer-indent",
+    extensions: [codeBlockIndentExtension],
   });
   const { status, errorMessage, notifyChange } = usePageContentAutosave(pageId, initialBlocks);
   const { notifyChange: notifyRecoveryDraftChange } = useRecoveryDraftAutosave(

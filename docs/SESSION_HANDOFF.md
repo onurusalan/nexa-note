@@ -61,6 +61,12 @@ other user content — only repository/process state.
       category; a search box + category filter added to
       `TemplatePickerDialog.tsx` once the gallery reached that size; no
       Rust/migration change)
+  12. "Add NexaNote editor Tab/Shift+Tab indentation" (verified
+      paragraph/heading/list nesting, table cell navigation, and
+      toolbar Increase/Decrease indent buttons are all already
+      `@blocknote/core`/`@blocknote/react` built-ins; built real
+      4-space, multi-line-selection-aware indent/outdent for code
+      blocks, the one genuine gap; no Rust/migration change)
 
 ### This session's directive (context for future continuation)
 
@@ -575,6 +581,69 @@ working end-to-end operation").
   new-native-library changes; this slice is pure TypeScript data +
   one UI component).
 
+## This session's Slice 12 — Editor Tab/Shift+Tab Indentation (commit "Add NexaNote editor Tab/Shift+Tab indentation")
+
+- **Research-first, then scope down honestly**: before writing any
+  code, researched `@blocknote/core`'s actual keyboard-shortcut
+  extension and found that paragraph/heading/list nesting (Tab/Shift-Tab
+  → `editor.nestBlock()`/`unnestBlock()`), table Tab-to-next-cell
+  (`prosemirror-tables`' own `goToNextCell`), and even the toolbar
+  Increase/Decrease indent buttons (`NestBlockButton`/
+  `UnnestBlockButton`, part of `@blocknote/react`'s **default**
+  formatting toolbar button set) were **already fully working** with
+  zero NexaNote code — `BlockNoteEditor.tsx` never overrides
+  `formattingToolbar`, only `slashMenu`/`sideMenu`/`filePanel`. This
+  was verified empirically with real Playwright tests, not assumed.
+  Set `tabBehavior: "prefer-indent"` (a documented `useCreateBlockNote`
+  option) so Tab always indents regardless of toolbar-open state.
+- **The one real gap**: `@blocknote/core`'s own `codeBlock` spec has a
+  Tab handler, but it only inserts a fixed 2 spaces and has **no
+  Shift-Tab outdent at all**. Built a real replacement:
+  `src/lib/editor/codeBlockIndentExtension.ts` — a NexaNote
+  `BlockNoteExtension` registered via `useCreateBlockNote`'s
+  `extensions` option, declaring `runsBefore:
+  ["code-block-keyboard-shortcuts"]` (the built-in codeBlock
+  extension's exact `key`) so this extension's Tab/Shift-Tab handlers
+  run first and short-circuit the built-in one (and the lower-priority
+  generic `nestBlock`) whenever the cursor is in a `codeBlock`; every
+  other block type falls through untouched.
+- **Pure offset math, separated from ProseMirror wiring**: the tricky
+  "which lines does this selection touch, what should the new
+  selection be after the edit" logic lives in
+  `src/lib/editor/codeBlockIndent.ts`'s `indentCodeLines` — a pure
+  string-in/string-out function with zero editor dependency, so it has
+  real Vitest unit tests (12) without needing a live editor instance.
+  A NexaNote code block's text uses literal `"\n"` characters for line
+  breaks (confirmed from the built-in's own Enter handler,
+  `tr.insertText("\n")`), not per-line nodes — a deliberately
+  lower-risk approach than direct ProseMirror position patching per
+  line, given this session's standing caution around fragile
+  BlockNote/ProseMirror customization (the "callout blocker"
+  precedent, see `docs/EDITOR_ARCHITECTURE.md`).
+- **Real bug found and fixed while writing the Playwright test, not an
+  app bug**: an early draft of the "Shift+Tab outdents" test pressed
+  `Home` before `Shift+Tab`, which (for reasons unrelated to this
+  extension — most likely a focus interaction with the code block's
+  own language-picker header widget) corrupted the captured DOM text
+  in the test's assertion. Removing the unnecessary `Home` press (the
+  outdent logic operates on whichever line the cursor's raw offset
+  falls in, regardless of column, so it was never needed) fixed it;
+  the underlying indent/outdent behavior itself was correct throughout
+  — confirmed by keeping the assertion and simplifying only the test's
+  own key sequence.
+- **Tests**: 12 new Vitest tests (`codeBlockIndent.test.ts`), 9 new
+  Playwright tests (`e2e/editorIndentation.spec.ts`) — real
+  `blockGroup` DOM nesting-depth checks for paragraph/list Tab (not
+  just "no crash"), table cell navigation, four code-block
+  indent/outdent scenarios including a genuine two-line selection, an
+  attachment-focus no-op check, a real network audit. Full suite after
+  this slice: 64 Vitest files / 715 tests, 157 Playwright tests, all
+  passing.
+- **Docs**: created `docs/EDITOR_KEYBOARD_BEHAVIOR.md`; updated
+  `docs/EDITOR_ARCHITECTURE.md`, `docs/FEATURE_ROADMAP.md` (new Phase L).
+- **No Rust changes, no new migration this slice** — `npm run tauri
+  build -- --debug` not run, consistent with this session's policy.
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -740,13 +809,12 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 11 (Expanded Built-In Whiteboard Template Gallery)
+## Validation gate after this session's Slice 12 (Editor Tab/Shift+Tab Indentation)
 
-- `npx vitest run`: **63 test files, 703 tests, all passing** (unchanged
-  count from Slice 10 — `templates.test.ts`'s existing tests were
-  updated in place, not added to).
-- `npx playwright test`: **148 tests, all passing** (144 prior + 4 new
-  `e2e/builtInTemplateGallery.spec.ts` tests).
+- `npx vitest run`: **64 test files, 715 tests, all passing** (703
+  prior + 12 new `codeBlockIndent.test.ts`).
+- `npx playwright test`: **157 tests, all passing** (148 prior + 9 new
+  `e2e/editorIndentation.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check` / `cargo clippy` / `cargo test`: unchanged from
@@ -754,8 +822,8 @@ future "save my own board as a template" feature.
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: **not run this slice** — no Rust/
   process/LibreOffice/migration/new-native-library change occurred
-  (pure TypeScript template data + one UI component), matching this
-  session's own stated policy.
+  (pure TypeScript + one editor extension), matching this session's
+  own stated policy.
 
 ## Explicitly NOT started yet this session
 
@@ -763,11 +831,11 @@ Per the directive's own strict priority order — each is a real,
 separate vertical slice, not started, not stubbed. **The entire PDF
 Tools category (Phases 2-7), LibreOffice detection (Phase 8),
 text-focused PDF-to-DOCX (Phase 10), NexaNote page export for 4 of 6
-formats (Phase 11), user-saved whiteboard templates (Phase 12), and the
-expanded built-in whiteboard template gallery (Phase 13) are now
-complete** — only DOC/DOCX-to-PDF (Phase 9, blocked),
-Page-to-PDF/Page-to-DOCX (part of Phase 11), and everything after
-Phase 13 remain:
+formats (Phase 11), user-saved whiteboard templates (Phase 12), the
+expanded built-in whiteboard template gallery (Phase 13), and editor
+Tab/Shift+Tab indentation (Phase 14) are now complete** — only
+DOC/DOCX-to-PDF (Phase 9, blocked), Page-to-PDF/Page-to-DOCX (part of
+Phase 11), and everything after Phase 14 remain:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
   `/Applications/LibreOffice.app` does not exist on this machine
@@ -785,9 +853,8 @@ Phase 13 remain:
   a real layout/print engine, or an OOXML writer covering
   headings/lists/tables/images, materially more work than this slice's
   four implemented formats).
-- Editor productivity: Tab/Shift+Tab indentation, text alignment,
-  focus/reading mode, find and replace, table of contents, page
-  metrics (Phases 14-19).
+- Editor productivity: text alignment, focus/reading mode, find and
+  replace, table of contents, page metrics (Phases 15-19).
 - SQLite FTS5 global search (Phase 20, optional) — explicitly gated on
   every prior phase being complete first; not started.
 

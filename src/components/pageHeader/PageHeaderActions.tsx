@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Focus, History, Trash2 } from "lucide-react";
+import { BookOpen, Focus, History, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useTrashPage } from "../../hooks/useTrashPage";
 import { FavoriteToggle } from "./FavoriteToggle";
@@ -39,6 +39,8 @@ export function PageHeaderActions({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const enterFocusMode = useUiStore((s) => s.enterFocusMode);
+  const readingMode = useUiStore((s) => s.readingMode);
+  const toggleReadingMode = useUiStore((s) => s.toggleReadingMode);
 
   async function handleConfirmTrash() {
     const success = await trashPage(page.id);
@@ -59,6 +61,13 @@ export function PageHeaderActions({
       {currentBlocks !== null && <PageExportMenu title={page.title} icon={page.icon} blocks={currentBlocks} />}
       <IconButton label="Enter Focus Mode" onClick={enterFocusMode}>
         <Focus aria-hidden="true" size={16} />
+      </IconButton>
+      <IconButton
+        label={readingMode ? "Exit Reading Mode" : "Enter Reading Mode"}
+        active={readingMode}
+        onClick={toggleReadingMode}
+      >
+        <BookOpen aria-hidden="true" size={16} />
       </IconButton>
       <IconButton label="Move to Trash" onClick={() => setConfirmOpen(true)}>
         <Trash2 aria-hidden="true" size={16} />

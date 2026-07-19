@@ -33,18 +33,33 @@ interface UiState {
   enterFocusMode: () => void;
   exitFocusMode: () => void;
   toggleFocusMode: () => void;
+  /**
+   * Reading Mode (session-only — see docs/FOCUS_AND_READING_MODE.md):
+   * a separate, read-only view of the active page's editor. Composes
+   * independently of Focus Mode — either, both, or neither can be
+   * active at once.
+   */
+  readingMode: boolean;
+  enterReadingMode: () => void;
+  exitReadingMode: () => void;
+  toggleReadingMode: () => void;
 }
 
 export const useUiStore = create<UiState>((set) => ({
   rightPanelCollapsed: false,
   expandedPageIds: new Set(),
   focusMode: false,
+  readingMode: false,
 
   toggleRightPanel: () => set((s) => ({ rightPanelCollapsed: !s.rightPanelCollapsed })),
 
   enterFocusMode: () => set({ focusMode: true }),
   exitFocusMode: () => set({ focusMode: false }),
   toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
+
+  enterReadingMode: () => set({ readingMode: true }),
+  exitReadingMode: () => set({ readingMode: false }),
+  toggleReadingMode: () => set((s) => ({ readingMode: !s.readingMode })),
 
   togglePageExpanded: (pageId) =>
     set((s) => {

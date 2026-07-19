@@ -213,6 +213,18 @@ body {
   background-color: rgb(var(--token-accent) / 0.22);
 }
 
+/*
+ * Reading Mode — comfortable line height for sustained reading, layered
+ * on top of whatever font-size preference is active (see
+ * docs/FOCUS_AND_READING_MODE.md "Reading Mode"). `[data-reading-mode]`
+ * is set on the editor's own root wrapper
+ * (`src/components/editor/BlockNoteEditor.tsx`), never `<html>`, so it
+ * can never affect anything outside the editor.
+ */
+[data-reading-mode="true"] .bn-editor {
+  line-height: 1.9;
+}
+
 /* Respect reduced-motion preferences for menu/toolbar open-close animation. */
 @media (prefers-reduced-motion: reduce) {
   .bn-suggestion-menu,

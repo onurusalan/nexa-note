@@ -569,6 +569,17 @@ export function installFakeTauriInternals(): void {
           if (!id || !attachmentsById.has(id)) throw "attachment_not_found";
           return null;
         }
+        case "plugin:opener|open_url": {
+          // Real Tauri opens the URL in the system's default browser —
+          // there is no such thing in a Playwright-driven browser tab,
+          // so this just records the call for the test to assert on
+          // (`window.__nexanoteOpenedUrls`) rather than actually
+          // navigating anywhere.
+          const url = args.url as string;
+          (window as unknown as { __nexanoteOpenedUrls: string[] }).__nexanoteOpenedUrls ??= [];
+          (window as unknown as { __nexanoteOpenedUrls: string[] }).__nexanoteOpenedUrls.push(url);
+          return null;
+        }
         case "pdf_quick_info":
           return pdfQuickInfo(args as { bytes: number[] });
         case "pdf_merge":

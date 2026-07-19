@@ -88,6 +88,15 @@ other user content — only repository/process state.
       Escape-priority bug found and fixed — bubble-phase `window`
       listener ran after dialogs' own `document`-level bubble
       listeners, fixed via capture phase; no Rust/migration change)
+  16. "Add NexaNote reading mode" (verified `BlockNoteView`'s
+      `editable` prop already gates drag handles/slash menu/table
+      handles at the BlockNote core-extension level; added real
+      link-click-to-open via the already-granted `opener:default`
+      capability and already-installed `@tauri-apps/plugin-opener`
+      package, previously unused in the frontend; a real async-timing
+      test bug found and fixed — polled instead of asserting
+      synchronously right after a dynamic `import()`; no Rust/migration
+      change)
 
 ### This session's directive (context for future continuation)
 
@@ -812,6 +821,45 @@ directive.
   `docs/FEATURE_ROADMAP.md` (new Phase O).
 - **No Rust changes, no new migration this slice.**
 
+## This session's Slice 16 — Reading Mode (commit "Add NexaNote reading mode")
+
+- **Verified BlockNote's `editable` prop first**: `BlockNoteView`'s
+  `editable` sets `editor.isEditable`, and `SideMenu`/
+  `SuggestionMenu`/`TableHandles`/`Placeholder` all already gate
+  themselves on it at the core-extension level — confirmed by reading
+  the source before writing code, same discipline as the Tab
+  indentation and text alignment phases. `editable={false}` also makes
+  the real DOM `contenteditable` attribute `"false"`, which is what
+  actually blocks typing/deletion/drag-and-drop at the browser level.
+  NexaNote's own code additionally skips rendering the three
+  controllers entirely (defense-in-depth, not strictly required).
+- **Real, working link-click-to-open**: contenteditable regions
+  suppress anchor-click navigation, so links have always rendered
+  inert while editing. In Reading Mode (not contenteditable), a click
+  handler calls `@tauri-apps/plugin-opener`'s `openUrl` — no new
+  capability needed, since `opener:default` was already granted
+  (Reveal-in-Finder/Open-externally) and the npm package was already a
+  direct dependency, just never used from the frontend before.
+- **Real bug found and fixed via a failing Playwright test**: the
+  link-click assertion initially read
+  `window.__nexanoteOpenedUrls` immediately after the click and got an
+  empty array — `import("@tauri-apps/plugin-opener")` is a genuine
+  async module load. Fixed with `expect(async () => {...}).toPass()`
+  polling instead of a synchronous read.
+- **Escape priority hook renamed and extended**:
+  `useFocusModeKeyboardShortcut.ts` became
+  `useViewModeKeyboardShortcuts.ts`, now handling both modes' Escape
+  exit (Reading Mode first if both active) via the same capture-phase
+  guard established in the Focus Mode slice.
+- **Tests**: 3 new Vitest tests (`uiStore.test.ts`), 10 new Playwright
+  tests (`e2e/readingMode.spec.ts`). Full suite after this slice: 65
+  Vitest files / 744 tests, 193 Playwright tests, all passing.
+- **Docs**: completed the "Reading Mode" section of
+  `docs/FOCUS_AND_READING_MODE.md`; updated `docs/SECURITY.md` (new
+  capability-change entry — none added, using existing opener grant),
+  `docs/FEATURE_ROADMAP.md` (new Phase P).
+- **No Rust changes, no new migration this slice.**
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -977,12 +1025,12 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 15 (Focus Mode)
+## Validation gate after this session's Slice 16 (Reading Mode)
 
-- `npx vitest run`: **65 test files, 741 tests, all passing** (736
-  prior + 5 new `uiStore.test.ts`).
-- `npx playwright test`: **183 tests, all passing** (173 prior + 10
-  new `e2e/focusMode.spec.ts` tests) — including a real Escape-priority
+- `npx vitest run`: **65 test files, 744 tests, all passing** (741
+  prior + 3 new Reading Mode tests in `uiStore.test.ts`).
+- `npx playwright test`: **193 tests, all passing** (183 prior + 10
+  new `e2e/readingMode.spec.ts` tests) — including a real async-timing
   bug found and fixed during this slice (see detail section above).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
@@ -997,12 +1045,12 @@ future "save my own board as a template" feature.
 
 Per the "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH" directive's own
 strict priority order — each is a real, separate vertical slice, not
-started, not stubbed. **Text alignment, content positioning, and
-focus mode (Phases 1-3 of the new directive) are now complete** —
-reading mode, find and replace, table of contents, page metrics,
+started, not stubbed. **Text alignment, content positioning, focus
+mode, and reading mode (Phases 1-4 of the new directive) are now
+complete** — find and replace, table of contents, page metrics,
 Page-to-PDF export, Page-to-DOCX export, FTS5 search foundation,
 global search UI, Cmd+K command palette, and the final regression
-audit (Phases 4-14 of the new directive) all remain. From the prior
+audit (Phases 5-14 of the new directive) all remain. From the prior
 directive, DOC/DOCX-to-PDF (blocked) also still remains:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:

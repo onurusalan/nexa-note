@@ -104,6 +104,17 @@ Out of scope: network attackers, multi-user access control, remote exploits
   is reachable from this code path — see "On-Device Speech Recognition
   Guarantee" below and
   [NATIVE_SPEECH_BRIDGE.md](NATIVE_SPEECH_BRIDGE.md).
+- **Reading Mode added no new capability entry.** Clicking a real link
+  while in Reading Mode calls `@tauri-apps/plugin-opener`'s `openUrl` —
+  the `opener:default` capability was already granted (used by
+  Reveal-in-Finder/Open-externally attachment actions since Phase B)
+  and the npm package was already a direct dependency, simply unused
+  in the frontend until this feature. Only real, user-clicked
+  `<a href>` URLs already present in saved page content are ever
+  passed to it — never a raw `window.open`, and only reachable while
+  the content is non-editable (`editable={false}`), not during normal
+  editing. See [FOCUS_AND_READING_MODE.md](FOCUS_AND_READING_MODE.md)
+  "Internal Links Stay Usable."
 
 ## On-Device Speech Recognition Guarantee
 

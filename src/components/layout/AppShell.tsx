@@ -4,7 +4,7 @@ import { RightContextPanel } from "./RightContextPanel";
 import { CurrentPageProvider } from "../../app/CurrentPageContext";
 import { FeedbackRegion } from "../ui/FeedbackRegion";
 import { useUiStore } from "../../state/uiStore";
-import { useFocusModeKeyboardShortcut } from "../../hooks/useFocusModeKeyboardShortcut";
+import { useViewModeKeyboardShortcuts } from "../../hooks/useViewModeKeyboardShortcuts";
 import { FocusModeToggle } from "./FocusModeToggle";
 
 /**
@@ -28,7 +28,7 @@ import { FocusModeToggle } from "./FocusModeToggle";
 export function AppShell() {
   const { pageId } = useParams<{ pageId?: string }>();
   const focusMode = useUiStore((s) => s.focusMode);
-  useFocusModeKeyboardShortcut();
+  useViewModeKeyboardShortcuts();
 
   return (
     <CurrentPageProvider>

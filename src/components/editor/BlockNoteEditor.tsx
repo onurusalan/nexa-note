@@ -19,6 +19,7 @@ import { SaveStatusIndicator } from "./SaveStatusIndicator";
 import { NexaNoteDragHandleMenu } from "./NexaNoteDragHandleMenu";
 import { PageWidthToggle } from "./PageWidthToggle";
 import { useThemeStore } from "../../state/themeStore";
+import { useUiStore } from "../../state/uiStore";
 import { useWorkspacePreferencesStore } from "../../settings/workspacePreferencesStore";
 import { PageContentColumn } from "../layout/PageContentColumn";
 import { PageIdProvider } from "../../lib/blocks/pageIdContext";
@@ -117,6 +118,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
   const fontSize = useWorkspacePreferencesStore((s) => s.fontSize);
   const spellcheckEnabled = useWorkspacePreferencesStore((s) => s.spellcheckEnabled);
   const resolvedTheme = useThemeStore((s) => s.resolved);
+  const readingMode = useUiStore((s) => s.readingMode);
   const attachmentRepository = useAttachmentRepository();
   const editorContainerRef = useRef<HTMLDivElement>(null);
 
@@ -181,7 +183,11 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
   );
 
   return (
-    <div className="flex flex-1 flex-col gap-2 overflow-y-auto" data-font-size={fontSize}>
+    <div
+      className="flex flex-1 flex-col gap-2 overflow-y-auto"
+      data-font-size={fontSize}
+      data-reading-mode={readingMode}
+    >
       <div className="flex items-center justify-end gap-3">
         <PageWidthToggle />
         <SaveStatusIndicator status={status} errorMessage={errorMessage} />
@@ -190,6 +196,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
         <PageIdProvider pageId={pageId}>
           <BlockNoteView
             editor={editor}
+            editable={!readingMode}
             theme={resolvedTheme}
             slashMenu={false}
             sideMenu={false}
@@ -215,13 +222,34 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
               event.preventDefault();
               void importAndInsertFiles([file]);
             }}
+            onClick={(event) => {
+              // Links render as plain, inert anchors while editing (see
+              // docs/EDITOR_ARCHITECTURE.md "Formatting and Link
+              // Toolbars") — contenteditable regions don't navigate on
+              // anchor click. In Reading Mode the content is no longer
+              // contenteditable, so a real click would otherwise either
+              // do nothing useful or navigate the whole app window away
+              // from itself; instead, open the link through the same
+              // Tauri opener plugin every other "open externally" action
+              // in this app already uses (never a raw `window.open`).
+              if (!readingMode) return;
+              const anchor = (event.target as HTMLElement).closest("a[href]");
+              const href = anchor?.getAttribute("href");
+              if (!href) return;
+              event.preventDefault();
+              void import("@tauri-apps/plugin-opener").then(({ openUrl }) => openUrl(href));
+            }}
             data-testid="blocknote-editor"
           >
-            <SuggestionMenuController triggerCharacter="/" getItems={getSlashMenuItems} />
-            <SideMenuController
-              sideMenu={(props) => <SideMenu {...props} dragHandleMenu={NexaNoteDragHandleMenu} />}
-            />
-            <FormattingToolbarController formattingToolbar={NexaNoteFormattingToolbar} />
+            {!readingMode && (
+              <>
+                <SuggestionMenuController triggerCharacter="/" getItems={getSlashMenuItems} />
+                <SideMenuController
+                  sideMenu={(props) => <SideMenu {...props} dragHandleMenu={NexaNoteDragHandleMenu} />}
+                />
+                <FormattingToolbarController formattingToolbar={NexaNoteFormattingToolbar} />
+              </>
+            )}
           </BlockNoteView>
         </PageIdProvider>
       </PageContentColumn>

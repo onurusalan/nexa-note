@@ -659,7 +659,9 @@ phases build on earlier phases' schema and architecture.
   defeating the "let the dialog close first" check. Fixed by switching
   to the capture phase, which deterministically runs first.
 - **Main files/modules**: `src/state/uiStore.ts`,
-  `src/hooks/useFocusModeKeyboardShortcut.ts`,
+  `src/hooks/useViewModeKeyboardShortcuts.ts` (renamed from
+  `useFocusModeKeyboardShortcut.ts` in Phase P below, once it also
+  covered Reading Mode's Escape priority),
   `src/components/layout/AppShell.tsx`,
   `src/components/layout/FocusModeToggle.tsx`,
   `src/components/pageHeader/PageHeaderActions.tsx`.
@@ -670,6 +672,49 @@ phases build on earlier phases' schema and architecture.
   bug above], content/save-status preservation, theme interaction,
   no-autosave, no-persistence-across-reload, a real network-request
   audit).
+
+## Phase P — Reading Mode — **complete**
+
+- **Goal**: a separate, read-only view of the active page's editor,
+  composing independently of Focus Mode — see
+  [FOCUS_AND_READING_MODE.md](FOCUS_AND_READING_MODE.md).
+- **Included**: verified (not reimplemented) that `@blocknote/react`'s
+  `BlockNoteView` already gates drag handles, the slash menu, table
+  handles, and the placeholder on its own `editable` prop
+  (`editor.isEditable`) at the core-extension level; passes
+  `editable={!readingMode}` and additionally skips rendering the
+  slash-menu/side-menu/formatting-toolbar controllers entirely
+  (defense-in-depth); a comfortable-line-height CSS rule scoped to
+  `[data-reading-mode="true"]`; real link-click-to-open support via
+  `@tauri-apps/plugin-opener`'s `openUrl` (an already-granted
+  capability and already-installed dependency, unused in the frontend
+  until now) since contenteditable's own click-suppression no longer
+  applies once the region is read-only; a page-header toggle button
+  (no dedicated keyboard shortcut — no View menu or command palette
+  exists yet to register one in, per the directive's own guidance);
+  `Escape` exits Reading Mode first when both modes are active,
+  extending the same capture-phase guard Focus Mode's hook already
+  used (renamed to `useViewModeKeyboardShortcuts.ts`).
+- **Real bug found and fixed via a failing Playwright test**: the
+  link-click-to-open assertion initially read
+  `window.__nexanoteOpenedUrls` immediately after the click and found
+  it empty — the handler's `import("@tauri-apps/plugin-opener")` is a
+  real async module load, not instant. Fixed by polling
+  (`expect(...).toPass()`) instead of asserting synchronously.
+- **Main files/modules**: `src/state/uiStore.ts`,
+  `src/hooks/useViewModeKeyboardShortcuts.ts`,
+  `src/components/editor/BlockNoteEditor.tsx`, `src/App.css`,
+  `src/components/pageHeader/PageHeaderActions.tsx`,
+  `e2e/fixtures/fakeTauriInternals.ts` (new `plugin:opener|open_url`
+  mock, recording calls to `window.__nexanoteOpenedUrls` for tests).
+- **Database changes**: none.
+- **Tests**: 3 new Vitest tests (`uiStore.test.ts`), 10 new Playwright
+  tests (`e2e/readingMode.spec.ts` — real `contenteditable` attribute
+  toggling, slash-menu/toolbar suppression, typing-has-no-effect,
+  width/position preservation, Focus Mode composition and Escape
+  ordering, no autosave/version/recovery side effect, both themes, a
+  real link-click-opens-externally test [the real bug above, now
+  covered], a real network-request audit).
 
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 

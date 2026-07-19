@@ -41,9 +41,14 @@ export function useViewModeKeyboardShortcuts() {
       }
 
       if (event.key === "Escape" && (focusMode || readingMode)) {
-        // A dialog/alertdialog/suggestion menu is open — let its own
-        // local Escape handler close it first; neither mode exits yet.
-        if (document.querySelector('[role="dialog"], [role="alertdialog"], #bn-suggestion-menu')) {
+        // A dialog/alertdialog/suggestion menu/find-and-replace panel
+        // is open — let its own local Escape handler close it first;
+        // neither mode exits yet.
+        if (
+          document.querySelector(
+            '[role="dialog"], [role="alertdialog"], #bn-suggestion-menu, [role="search"][aria-label="Find and replace"]',
+          )
+        ) {
           return;
         }
         // Focus is inside the Excalidraw canvas — Escape there means

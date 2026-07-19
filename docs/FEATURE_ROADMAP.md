@@ -716,6 +716,62 @@ phases build on earlier phases' schema and architecture.
   real link-click-opens-externally test [the real bug above, now
   covered], a real network-request audit).
 
+## Phase Q — Current-Page Find and Replace — **complete**
+
+- **Goal**: a real `Cmd/Ctrl+F` find/replace panel scoped to the
+  active page's editor — never the browser/WebView's own find
+  overlay — with Turkish-Unicode-correct case folding and word
+  boundaries, and replace that preserves surrounding formatting.
+  Full design: `docs/FIND_AND_REPLACE.md`.
+- **Matching**: `src/lib/editor/findReplace.ts`, a pure,
+  ProseMirror-independent module. Case folding uses
+  `text.toLocaleLowerCase("tr")` (not plain `.toLowerCase()`, which
+  uses incorrect English rules for `İ`/`I`); whole-word boundaries use
+  a Unicode-aware `/[\p{L}\p{N}_]/u` test instead of ASCII-only regex
+  `\b`.
+- **Document integration**: `src/lib/editor/findReplaceExtension.ts`
+  walks `doc.descendants()` to build a searchable text index,
+  structurally skipping attachment block subtrees (`image`, `pdf`,
+  `genericFile`, `audioNote`, `whiteboardNote` — these have
+  `content: "none"` in the schema, so runtime button labels like
+  "Click to upload a file" can never leak into a match). A
+  ProseMirror `Plugin` renders runtime-only `Decoration.inline`
+  highlights, never written into the page's stored JSON.
+- **Replace**: `tr.insertText(replacement, from, to)` — the same
+  mechanism used when typing over a selection, preserving marks
+  common across the replaced range. `Replace all` iterates matches in
+  reverse document order within one transaction. Disabled (with a
+  visible explanation) whenever the editor is not editable — Reading
+  Mode and history/version preview.
+- **Keyboard**: `Cmd/Ctrl+F` opens the panel via a component-local
+  listener in `BlockNoteEditor.tsx` (only registered while a page
+  editor is mounted). `Enter`/`Shift+Enter` cycle matches; `Escape`
+  closes the panel. `useViewModeKeyboardShortcuts.ts`'s dialog-
+  priority guard was extended to recognize
+  `[role="search"][aria-label="Find and replace"]`, so Escape closes
+  the find panel first without also exiting Focus Mode on the same
+  keypress.
+- **Main files/modules**: `src/lib/editor/findReplace.ts`,
+  `src/lib/editor/findReplaceExtension.ts`,
+  `src/hooks/useFindReplace.ts`,
+  `src/components/editor/FindReplacePanel.tsx`,
+  `src/components/editor/BlockNoteEditor.tsx`,
+  `src/hooks/useViewModeKeyboardShortcuts.ts`, `src/App.css`.
+- **Database changes**: none — all highlighting is runtime-only
+  ProseMirror decoration state.
+- **Tests**: 18 new Vitest unit tests (`findReplace.test.ts` —
+  case sensitivity, whole-word matching, overlapping matches, and a
+  full Turkish Unicode suite: İstanbul/istanbul/İSTANBUL, ışık,
+  süreç, individual ş/ğ/ı/İ, case-sensitive İ-vs-ASCII-I, mixed
+  Turkish/English text), 17 new Playwright tests
+  (`e2e/findAndReplace.spec.ts` — opening via Cmd/Ctrl+F, match
+  highlighting/counting, Next/Previous cycling and wraparound,
+  case-sensitive and whole-word toggles, Replace with undo, Replace
+  All, bold-formatting preservation across a replace, attachment-
+  content exclusion, Escape-vs-Focus-Mode priority, Reading-Mode
+  replace-disabled, a dedicated Turkish Unicode suite, a
+  no-external-network-requests audit).
+
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 
 - **Goal**: a real, user-reported transcription crash and a real,

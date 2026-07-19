@@ -688,6 +688,16 @@ changing content does not (verified implicitly — the dedup-by-serialized-
 content rule in the autosave controller, unchanged from Phase 2A, already
 covers this and is covered by that controller's own existing unit tests).
 
+## Current-Page Find and Replace
+
+`Cmd/Ctrl+F` opens a find/replace panel scoped to the active page's
+editor — a `prosemirrorPlugins` extension (`findReplaceExtension`)
+alongside `codeBlockIndentExtension` in the editor's `extensions`
+array, driving runtime-only ProseMirror decorations for match
+highlighting. Full design (Turkish-locale case folding, Unicode word
+boundaries, document-position mapping, mark-preserving replace via
+`tr.insertText`) is documented in `docs/FIND_AND_REPLACE.md`.
+
 ## Known Limitations (Phase 2B)
 
 - Callout, math, and simple-table blocks are deferred — see "Deferred

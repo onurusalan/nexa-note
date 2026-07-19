@@ -97,6 +97,25 @@ other user content — only repository/process state.
       test bug found and fixed — polled instead of asserting
       synchronously right after a dynamic `import()`; no Rust/migration
       change)
+  17. "Add NexaNote page find and replace" (`Cmd/Ctrl+F` panel scoped
+      to the active page's editor; a pure Turkish-locale-aware matcher
+      [`toLocaleLowerCase("tr")`, Unicode-aware whole-word boundaries]
+      plus a ProseMirror extension mapping matches to real document
+      positions and rendering runtime-only decorations; replace via
+      `tr.insertText` for mark-preserving formatting; attachment
+      blocks structurally excluded from search by skipping their
+      subtrees during the `doc.descendants()` walk; disabled in
+      Reading Mode/history preview; Escape-priority guard extended to
+      recognize the find panel. 18 new Vitest tests (full Turkish
+      Unicode coverage), 17 new Playwright tests. Several real test-
+      authoring bugs found and fixed while getting the new Playwright
+      spec green: `getByLabel("Find")` substring-ambiguity against
+      "Find and replace"/"Close find and replace" [fixed with
+      `{ exact: true }`], a missing editor-focus click before a slash
+      command, and a keyboard-only text-selection sequence that didn't
+      reliably trigger BlockNote's formatting toolbar [fixed with a
+      real mouse-drag selection]; no Rust/migration change. See
+      `docs/FIND_AND_REPLACE.md`.)
 
 ### This session's directive (context for future continuation)
 
@@ -1041,16 +1060,39 @@ future "save my own board as a template" feature.
   process/LibreOffice/migration/new-native-library change occurred,
   matching stated policy.
 
+## Validation gate after this session's Slice 17 (Find and Replace)
+
+- `npx vitest run`: **66 test files, 762 tests, all passing** (744
+  prior + 18 new `findReplace.test.ts` tests, full Turkish Unicode
+  coverage).
+- `npx playwright test`: **210 tests, all passing** (193 prior + 17
+  new `e2e/findAndReplace.spec.ts` tests) — three real test-authoring
+  bugs found and fixed while getting this spec green (see commit 17
+  detail above): `getByLabel("Find")` substring-ambiguity, a missing
+  editor-focus click before a slash command, and a keyboard-only
+  selection sequence that didn't reliably trigger BlockNote's
+  formatting toolbar (fixed with a real mouse-drag selection). No bug
+  was found in the feature implementation itself.
+- `npm run lint`: clean.
+- `npx tsc --noEmit`: clean.
+- `cargo fmt --check` / `cargo clippy --all-targets --all-features -- -D
+  warnings` / `cargo test`: **157 passing**, unchanged — no Rust code
+  touched this slice.
+- `npm run build`: succeeded.
+- `npm run tauri build -- --debug`: **not run this slice** — no Rust/
+  process/LibreOffice/migration/new-native-library change occurred,
+  matching stated policy.
+
 ## Explicitly NOT started yet this session
 
 Per the "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH" directive's own
 strict priority order — each is a real, separate vertical slice, not
 started, not stubbed. **Text alignment, content positioning, focus
-mode, and reading mode (Phases 1-4 of the new directive) are now
-complete** — find and replace, table of contents, page metrics,
+mode, reading mode, and find and replace (Phases 1-5 of the new
+directive) are now complete** — table of contents, page metrics,
 Page-to-PDF export, Page-to-DOCX export, FTS5 search foundation,
 global search UI, Cmd+K command palette, and the final regression
-audit (Phases 5-14 of the new directive) all remain. From the prior
+audit (Phases 6-14 of the new directive) all remain. From the prior
 directive, DOC/DOCX-to-PDF (blocked) also still remains:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
@@ -1069,10 +1111,9 @@ directive, DOC/DOCX-to-PDF (blocked) also still remains:
   a real layout/print engine, or an OOXML writer covering
   headings/lists/tables/images, materially more work than this slice's
   four implemented formats).
-- Content positioning, focus mode, reading mode, find and replace,
-  table of contents, page metrics, Page-to-PDF export, Page-to-DOCX
+- Table of contents, page metrics, Page-to-PDF export, Page-to-DOCX
   export, FTS5 search foundation, global search UI, Cmd+K command
-  palette (new directive Phases 2-13) — not started.
+  palette (new directive Phases 6-13) — not started.
 - Final integration/regression audit (new directive Phase 14) —
   explicitly gated on every prior phase being complete first.
 

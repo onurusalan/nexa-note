@@ -510,3 +510,19 @@ body {
 .nn-whiteboard-card-actions button:hover {
   background: rgb(var(--token-muted));
 }
+
+/*
+ * Current-page find and replace — runtime-only ProseMirror decoration
+ * highlights (see docs/FIND_AND_REPLACE.md "Runtime-Only Highlights"),
+ * never stored in page content. `.nn-find-match-current` (the active
+ * result) is visually distinct from the other matches, with contrast
+ * that holds in both light and dark themes.
+ */
+.nn-find-match {
+  background-color: rgb(var(--token-accent) / 0.25);
+  border-radius: 2px;
+}
+.nn-find-match-current {
+  background-color: rgb(250 204 21 / 0.55);
+  outline: 1px solid rgb(250 204 21 / 0.9);
+}

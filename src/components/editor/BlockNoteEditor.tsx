@@ -12,6 +12,9 @@ import "@blocknote/shadcn/style.css";
 import { nexaNoteBlockSchema, type NexaNoteEditor } from "../../lib/blockNoteSchema";
 import { toInitialBlocks } from "../../lib/pageContentCodec";
 import { codeBlockIndentExtension } from "../../lib/editor/codeBlockIndentExtension";
+import { findReplaceExtension } from "../../lib/editor/findReplaceExtension";
+import { useFindReplace } from "../../hooks/useFindReplace";
+import { FindReplacePanel } from "./FindReplacePanel";
 import { filterSuggestionItems, getNexaNoteSlashMenuItems } from "../../lib/slashMenuItems";
 import { usePageContentAutosave } from "../../hooks/usePageContentAutosave";
 import { useRecoveryDraftAutosave } from "../../hooks/useRecoveryDraftAutosave";
@@ -81,7 +84,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
     // focus to an open formatting toolbar first — see
     // docs/EDITOR_KEYBOARD_BEHAVIOR.md "Tab Behavior".
     tabBehavior: "prefer-indent",
-    extensions: [codeBlockIndentExtension],
+    extensions: [codeBlockIndentExtension, findReplaceExtension],
   });
   const { status, errorMessage, notifyChange } = usePageContentAutosave(pageId, initialBlocks);
   const { notifyChange: notifyRecoveryDraftChange } = useRecoveryDraftAutosave(
@@ -121,6 +124,24 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
   const readingMode = useUiStore((s) => s.readingMode);
   const attachmentRepository = useAttachmentRepository();
   const editorContainerRef = useRef<HTMLDivElement>(null);
+  const findReplace = useFindReplace(editor, !readingMode);
+
+  // Cmd/Ctrl+F opens the find panel, scoped to this one page's editor
+  // — not the browser/WebView's own find overlay (`event.preventDefault()`
+  // stops that). Local to this component (not the app-wide
+  // `useViewModeKeyboardShortcuts`) since find/replace only makes sense
+  // while a page editor is actually mounted.
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        findReplace.openPanel();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [findReplace]);
 
   // BlockNote/ProseMirror expose no first-class spellcheck prop — the
   // reliable control point is the native `spellcheck` HTML attribute on
@@ -184,7 +205,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
 
   return (
     <div
-      className="flex flex-1 flex-col gap-2 overflow-y-auto"
+      className="relative flex flex-1 flex-col gap-2 overflow-y-auto"
       data-font-size={fontSize}
       data-reading-mode={readingMode}
     >
@@ -192,6 +213,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
         <PageWidthToggle />
         <SaveStatusIndicator status={status} errorMessage={errorMessage} />
       </div>
+      <FindReplacePanel state={findReplace} editable={!readingMode} />
       <PageContentColumn ref={editorContainerRef} className="flex-1">
         <PageIdProvider pageId={pageId}>
           <BlockNoteView

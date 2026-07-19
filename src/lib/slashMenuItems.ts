@@ -6,7 +6,7 @@ import {
   getDefaultReactSlashMenuItems,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
-import { FileText, Mic, Paperclip } from "lucide-react";
+import { FileText, LayoutGrid, Mic, Paperclip } from "lucide-react";
 import { createElement } from "react";
 import type { NexaNoteEditor } from "./blockNoteSchema";
 
@@ -128,6 +128,15 @@ function buildFileCommandItems(editor: NexaNoteEditor): DefaultReactSuggestionIt
       icon: createElement(Mic, { size: 18 }),
       onItemClick: () => {
         insertOrUpdateBlockForSlashMenu(editor, { type: "audioNote" } as never);
+      },
+    },
+    {
+      title: "Whiteboard",
+      group: SLASH_MENU_GROUPS.media,
+      aliases: ["whiteboard", "canvas", "draw", "sketch", "beyaz tahta", "çizim"],
+      icon: createElement(LayoutGrid, { size: 18 }),
+      onItemClick: () => {
+        insertOrUpdateBlockForSlashMenu(editor, { type: "whiteboardNote" } as never);
       },
     },
   ];

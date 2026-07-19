@@ -379,3 +379,116 @@ body {
   font-size: 12px;
   color: rgb(var(--token-destructive));
 }
+
+.nn-whiteboard-block {
+  margin-block: 6px;
+  width: 100%;
+}
+.nn-whiteboard-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px dashed rgb(var(--token-border));
+  border-radius: 8px;
+  background: rgb(var(--token-muted) / 0.4);
+  color: rgb(var(--token-muted-foreground));
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.nn-whiteboard-placeholder-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.nn-whiteboard-placeholder-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgb(var(--token-border));
+  background: rgb(var(--token-background));
+  color: rgb(var(--token-foreground));
+  font-size: 12px;
+  cursor: pointer;
+}
+.nn-whiteboard-placeholder-actions button:hover {
+  background: rgb(var(--token-muted));
+}
+.nn-whiteboard-placeholder-actions button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.nn-whiteboard-missing {
+  padding: 12px 14px;
+  border: 1px solid rgb(var(--token-destructive) / 0.3);
+  border-radius: 8px;
+  background: rgb(var(--token-destructive) / 0.06);
+  color: rgb(var(--token-foreground));
+  font-size: 13px;
+}
+.nn-whiteboard-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid rgb(var(--token-border));
+  border-radius: 8px;
+  background: rgb(var(--token-background));
+  text-align: left;
+  cursor: pointer;
+}
+.nn-whiteboard-card:hover {
+  background: rgb(var(--token-muted));
+}
+.nn-whiteboard-card-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: rgb(var(--token-accent) / 0.12);
+  color: rgb(var(--token-accent));
+  flex-shrink: 0;
+}
+.nn-whiteboard-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.nn-whiteboard-card-info strong {
+  font-size: 14px;
+  color: rgb(var(--token-foreground));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nn-whiteboard-card-info span {
+  font-size: 12px;
+  color: rgb(var(--token-muted-foreground));
+}
+.nn-whiteboard-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.nn-whiteboard-card-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgb(var(--token-border));
+  background: rgb(var(--token-background));
+  color: rgb(var(--token-foreground));
+  font-size: 12px;
+  cursor: pointer;
+}
+.nn-whiteboard-card-actions button:hover {
+  background: rgb(var(--token-muted));
+}

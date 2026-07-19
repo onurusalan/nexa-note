@@ -66,6 +66,14 @@ export interface WhiteboardRepository {
     height: number;
   }): Promise<WhiteboardFile>;
   listWhiteboardFiles(whiteboardId: string): Promise<WhiteboardFile[]>;
+  /**
+   * Records that a page's block embeds this whiteboard — a reverse
+   * index only (the block's own `whiteboardId` prop, stored in
+   * `page_contents.content_json`, is what actually drives rendering);
+   * see `page_whiteboards` in migration 0007 and
+   * docs/WHITEBOARD_ARCHITECTURE.md "Embedded Whiteboard Block".
+   */
+  linkPageWhiteboard(pageId: string, blockId: string, whiteboardId: string): Promise<void>;
 }
 
 async function withErrorWrapping<T>(fn: () => Promise<T>): Promise<T> {
@@ -319,6 +327,17 @@ export function createWhiteboardRepository(driver: SqlDriver): WhiteboardReposit
           [whiteboardId],
         );
         return rows.map(parseWhiteboardFileRow);
+      }),
+
+    linkPageWhiteboard: (pageId, blockId, whiteboardId) =>
+      withErrorWrapping(async () => {
+        const now = nowIso();
+        await driver.execute(
+          `INSERT INTO page_whiteboards (page_id, block_id, whiteboard_id, created_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT (page_id, block_id) DO UPDATE SET whiteboard_id = excluded.whiteboard_id`,
+          [pageId, blockId, whiteboardId, now],
+        );
       }),
   };
 }

@@ -31,5 +31,6 @@ export function createStubWhiteboardRepository(
     saveWhiteboardFile: overrides.saveWhiteboardFile ?? notImplemented("saveWhiteboardFile"),
     listWhiteboardFiles:
       overrides.listWhiteboardFiles ?? (() => Promise.resolve([])),
+    linkPageWhiteboard: overrides.linkPageWhiteboard ?? (() => Promise.resolve()),
   };
 }

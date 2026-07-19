@@ -9,6 +9,7 @@ import { imageBlockSpec } from "./blocks/imageBlock";
 import { pdfBlockSpec } from "./blocks/pdfBlock";
 import { genericFileBlockSpec } from "./blocks/genericFileBlock";
 import { audioBlockSpec } from "./blocks/audioBlock";
+import { whiteboardBlockSpec } from "./blocks/whiteboardBlock";
 
 /**
  * A curated, local, plain-text list of common languages for the code
@@ -84,6 +85,7 @@ export const nexaNoteBlockSchema = BlockNoteSchema.create({
     pdf: pdfBlockSpec(),
     genericFile: genericFileBlockSpec(),
     audioNote: audioBlockSpec(),
+    whiteboardNote: whiteboardBlockSpec(),
   },
 });
 

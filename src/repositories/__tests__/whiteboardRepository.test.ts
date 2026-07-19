@@ -211,4 +211,41 @@ describe("whiteboardRepository", () => {
       expect(await repo.listWhiteboardFiles(board.id)).toEqual([]);
     });
   });
+
+  describe("page links (embedded block)", () => {
+    async function seedPage(id: string) {
+      const now = "2026-01-01T00:00:00.000Z";
+      await db.driver.execute(
+        `INSERT INTO pages (id, parent_id, title, icon, position, is_trashed, trashed_at, created_at, updated_at)
+         VALUES (?, NULL, 'Page', NULL, 0, 0, NULL, ?, ?)`,
+        [id, now, now],
+      );
+    }
+
+    it("links a page's block to a whiteboard", async () => {
+      const pageId = "11111111-1111-4111-8111-111111111111";
+      await seedPage(pageId);
+      const board = await repo.createWhiteboard();
+      await repo.linkPageWhiteboard(pageId, "block-1", board.id);
+      const rows = await db.driver.select<{ whiteboard_id: string }>(
+        "SELECT whiteboard_id FROM page_whiteboards WHERE page_id = ? AND block_id = ?",
+        [pageId, "block-1"],
+      );
+      expect(rows).toEqual([{ whiteboard_id: board.id }]);
+    });
+
+    it("re-linking the same (pageId, blockId) updates the row instead of erroring", async () => {
+      const pageId = "22222222-2222-4222-8222-222222222222";
+      await seedPage(pageId);
+      const first = await repo.createWhiteboard();
+      const second = await repo.createWhiteboard();
+      await repo.linkPageWhiteboard(pageId, "block-1", first.id);
+      await repo.linkPageWhiteboard(pageId, "block-1", second.id);
+      const rows = await db.driver.select<{ whiteboard_id: string }>(
+        "SELECT whiteboard_id FROM page_whiteboards WHERE page_id = ? AND block_id = ?",
+        [pageId, "block-1"],
+      );
+      expect(rows).toEqual([{ whiteboard_id: second.id }]);
+    });
+  });
 });

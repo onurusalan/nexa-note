@@ -8,13 +8,16 @@ trash/restore with permanent delete, manual+automatic revisions), a
 Whiteboards home view with sidebar navigation and a Trash tab, live
 theme integration with NexaNote's own theme store, export/import
 (`.excalidraw`/PNG/SVG, real downloads, real schema-validated import),
-page-links from a whiteboard element to an existing NexaNote page, and
-attachment-pipeline-backed local images that survive a reload.
+page-links from a whiteboard element to an existing NexaNote page,
+attachment-pipeline-backed local images that survive a reload, and an
+embedded `whiteboardNote` block for normal pages (create/choose an
+existing whiteboard, open the full editor from a lightweight preview).
 
-**Not yet implemented** (see "Known Gaps" below): the embedded-in-page
-whiteboard block and the template gallery. These are independent, real
-slices of remaining work, not stubs or placeholders — nothing in the
-shipped code claims they exist.
+**Not yet implemented** (see "Known Gaps" below): the template gallery
+and real whiteboard thumbnails (both the home screen and the embedded
+block currently show a fixed icon, not a scene preview). These are
+independent, real slices of remaining work, not stubs or placeholders —
+nothing in the shipped code claims they exist.
 
 ## Dependency: `@excalidraw/excalidraw`
 
@@ -312,16 +315,45 @@ scope justifies for what is, at the storage layer, just another
 additive-only table achieves the same reuse of Rust's storage/hash/
 dedup logic with far less blast radius.
 
+## Embedded Whiteboard Block
+
+`src/lib/blocks/whiteboardBlock.tsx` adds a `whiteboardNote` block
+(`content: "none"`, same shape as every other custom block —
+`imageBlock.tsx` et al.) to `nexaNoteBlockSchema`, reachable via the
+slash menu ("Whiteboard", with aliases including "canvas"/"draw"/
+"beyaz tahta"). It never renders Excalidraw inline:
+
+- The block's only persisted state is `whiteboardId` (a prop, stored
+  in `page_contents.content_json` exactly like the image block's
+  `url`). No canvas, no Excalidraw import, no lazy `React.lazy()`
+  boundary of its own — a page full of text should never pay any part
+  of Excalidraw's bundle cost just by being opened.
+- Before a whiteboard is attached, the block shows **Create new
+  whiteboard** and **Choose existing…** — never a fake/disabled
+  affordance. Choosing an existing board opens
+  `WhiteboardPickerDialog` (mirrors `PageLinkPickerDialog`'s shape),
+  listing real non-trashed whiteboards by title.
+- Once attached, the block renders a small static preview card (title
+  + a fixed icon — no thumbnail yet, see "Known Gaps") that opens the
+  real, already-lazy-loaded full editor (`/whiteboards/:id`,
+  `WhiteboardEditorView`) on click, plus a **Change whiteboard** action
+  to re-open the picker.
+- `WhiteboardRepository.linkPageWhiteboard(pageId, blockId, whiteboardId)`
+  records the same fact in `page_whiteboards` (migration 0007) as a
+  reverse index — the block's own prop is what actually drives
+  rendering; nothing currently reads `page_whiteboards` back, matching
+  that table's own original "reserved for this" doc comment.
+
 ## Known Gaps / Deferred Scope
 
 Explicitly not implemented this session, and not silently stubbed:
 
-- **Embedded whiteboard block** inside a normal page (`whiteboardNote`
-  block type). `page_whiteboards` exists in the schema for this, but no
-  block component references it yet.
 - **Template gallery** (built-in templates, categories, picker, user
   templates). `whiteboards.is_template`/`template_category` columns
   exist in the schema for this, unused so far.
+- **Whiteboard thumbnails** — the embedded block's preview card and the
+  Whiteboards home screen's cards both currently show a fixed icon, not
+  a rendered preview of the actual scene.
 
 ## Testing
 
@@ -333,10 +365,11 @@ Explicitly not implemented this session, and not silently stubbed:
   `src/repositories/__tests__/whiteboardRepository.test.ts` (19 tests —
   full CRUD, hash-deduplicated saves, favorite/trash/restore, manual +
   automatic revision policy including the "already up to date" and
-  "interval not yet elapsed" branches, and `whiteboard_files` save/list/
-  upsert/cascade), `src/lib/whiteboard/__tests__/pageLink.test.ts` (5
-  tests — valid link, null/undefined/empty, external URL rejection,
-  unsafe scheme rejection, malformed URI rejection).
+  "interval not yet elapsed" branches, `whiteboard_files` save/list/
+  upsert/cascade, and `linkPageWhiteboard` insert/upsert),
+  `src/lib/whiteboard/__tests__/pageLink.test.ts` (5 tests — valid
+  link, null/undefined/empty, external URL rejection, unsafe scheme
+  rejection, malformed URI rejection).
 - **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 12 tests): empty
   state → create → real canvas renders; drawing a shape, navigating
   away, and reopening the whiteboard (autosave round-trip); favorite +
@@ -353,3 +386,8 @@ Explicitly not implemented this session, and not silently stubbed:
   typing non-ASCII text, asserting zero external requests) — this is
   the definitive verification for this entire dependency's
   offline-safety claim.
+- **Playwright** (`e2e/whiteboardBlock.spec.ts`, WebKit, 2 tests): the
+  slash menu inserts the block, "Create new whiteboard" leads to
+  opening the real full editor from the preview card; a second block on
+  the same page chooses the first block's whiteboard via "Choose
+  existing…" rather than creating a duplicate.

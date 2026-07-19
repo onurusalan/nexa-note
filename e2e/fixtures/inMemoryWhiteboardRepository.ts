@@ -121,5 +121,8 @@ export function createInMemoryWhiteboardRepository(): WhiteboardRepository {
     async listWhiteboardFiles(whiteboardId) {
       return Array.from(files.values()).filter((f) => f.whiteboardId === whiteboardId);
     },
+    async linkPageWhiteboard() {
+      // No consumer reads `page_whiteboards` yet — see WhiteboardRepository's doc comment.
+    },
   };
 }

@@ -25,6 +25,7 @@ pub mod libreoffice;
 pub mod merge;
 pub mod metadata;
 pub mod organize;
+pub mod page_to_docx;
 pub mod page_to_pdf;
 pub mod pdf_to_docx;
 pub mod split;

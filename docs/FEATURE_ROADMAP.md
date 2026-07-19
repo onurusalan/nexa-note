@@ -922,6 +922,58 @@ phases build on earlier phases' schema and architecture.
   image via `qlmanage -t` — the process that caught both real bugs
   above.
 
+## Phase U — Page to DOCX Export — **complete**
+
+- **Goal**: a real, editable `.docx` export for the current page,
+  completing the originally-scoped "Page-to-PDF and Page-to-DOCX" gap
+  from the earlier page-export slice. Full design:
+  `docs/PAGE_TO_DOCX_EXPORT.md`.
+- **Real scope win from reuse**: the PDF exporter's draw plan
+  (`buildPdfDrawPlan`/`PdfDrawOp`) was never PDF-specific — it's
+  already format-agnostic structured content (headings, paragraphs,
+  lists, quotes, code, tables, images, references). This slice needed
+  **no new TypeScript block-walking or attachment-resolution logic at
+  all** — only a new Rust command
+  (`src-tauri/src/document_tools/page_to_docx.rs`) consuming the exact
+  same `DrawOp`/`Run` types `page_to_pdf.rs` already defines, and
+  drawing OOXML instead of PDF operators.
+- **No new dependency**: reuses the `zip` crate already added for the
+  existing text-focused PDF-to-DOCX conversion, and the same
+  hand-built-OOXML technique.
+- **Real content, not just text**: unlike the existing PDF-to-DOCX
+  tool's flat-paragraph dump, this writes real `w:tbl` tables, real
+  `w:hyperlink` relationships (opens the actual URL in Word), and real
+  embedded images (`w:drawing`/`a:blip`, EMU-sized, scaled to fit
+  content width) — including a whiteboard's cached thumbnail, same as
+  the PDF exporter.
+- **No WinAnsi constraint**: unlike PDF export, DOCX text is plain
+  UTF-8 XML — full Unicode, no Turkish character substitution needed
+  or performed (verified: İstanbul/ışık/şeker/çalışmak round-trip
+  exactly).
+- **Honest, documented limitations**: list markers are literal text
+  prefixes (•/1./☑/☐), not native Word numbering
+  (`numbering.xml`/`w:numPr`); headings are bold/larger direct run
+  formatting, not named paragraph styles (no `styles.xml`) — the same
+  "text-focused, not pixel-perfect" spirit as the existing PDF-to-DOCX
+  tool's own documented limitations.
+- **Validation**: beyond Rust unit tests reopening every generated
+  archive with `zip::ZipArchive`, a real `.docx` was generated,
+  written to disk, and independently verified with `file` (reporting
+  "Microsoft Word 2007+") and macOS's own `textutil -convert txt`
+  (Apple's real DOCX importer, correctly extracting every piece of
+  content) and `qlmanage -t` (confirming visual formatting).
+- **Main files/modules**: `src-tauri/src/document_tools/page_to_docx.rs`,
+  `src/lib/documentTools/pageToDocx.ts`,
+  `src/components/pageHeader/PageExportMenu.tsx`.
+- **Database changes**: none.
+- **Tests**: 12 new Rust unit tests (required OOXML parts present,
+  empty-page validity, real incrementing list numbers, checkbox
+  glyphs, real hyperlink relationships, real table rows, real image
+  media parts, Turkish text preserved exactly, XML escaping,
+  oversized/invalid image rejection, code-block formatting), 1 new
+  Playwright test plus the existing page-export suite updated for a
+  sixth format.
+
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 
 - **Goal**: a real, user-reported transcription crash and a real,

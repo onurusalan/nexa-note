@@ -6,6 +6,7 @@ import { useAttachmentRepository, useWhiteboardRepository } from "../../app/Repo
 import { pageToHtml, pageToMarkdown, pageToNexaNoteJson, pageToPlainText } from "../../lib/pageExport/exportBlocks";
 import { buildPdfDrawPlan } from "../../lib/pageExport/pdfDrawPlan";
 import { pageToPdf } from "../../lib/documentTools/pageToPdf";
+import { pageToDocx } from "../../lib/documentTools/pageToDocx";
 import { openDocumentToolOutput, revealDocumentToolOutput } from "../../lib/documentTools/pdfMerge";
 import type { DocumentToolOutput } from "../../lib/documentTools/jobTypes";
 import type { EditorBlock } from "../../domain/pageContent";
@@ -29,7 +30,10 @@ const FORMATS: ExportFormat[] = [
   { id: "html", label: "HTML (.html)", extension: "html", mimeType: "text/html" },
   { id: "nexanoteJson", label: "NexaNote JSON (.json)", extension: "json", mimeType: "application/json" },
   { id: "pdf", label: "PDF (.pdf)", extension: "pdf", mimeType: "application/pdf" },
+  { id: "docx", label: "Word (.docx)", extension: "docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
 ];
+
+const SERVER_GENERATED_FORMAT_IDS = new Set(["pdf", "docx"]);
 
 /**
  * A zero-Tauri-capability download, exactly like
@@ -54,21 +58,20 @@ function sanitizeFileNameStem(title: string): string {
 }
 
 /**
- * Page export menu — Markdown, plain text, HTML, NexaNote JSON, and
- * PDF. PDF is generated server-side (real `lopdf` layout, see
- * docs/PAGE_TO_PDF_EXPORT.md) and written to the same
- * `document_tools_output` sandbox every Document Tools command uses,
- * so it's offered via Open/Reveal rather than a browser download like
- * the other four formats. DOCX export is a documented, deliberate gap
- * for this slice (see docs/PAGE_EXPORT.md "Known Gaps") — extending
- * the PDF-to-DOCX OOXML writer to cover headings/lists/tables/images
- * is materially more work than the formats implemented here.
+ * Page export menu — Markdown, plain text, HTML, NexaNote JSON, PDF,
+ * and Word (.docx). PDF and DOCX are both generated server-side from
+ * the same format-agnostic draw plan (`buildPdfDrawPlan` — real
+ * `lopdf` PDF layout, see docs/PAGE_TO_PDF_EXPORT.md; a hand-built
+ * OOXML `.docx` writer, see docs/PAGE_TO_DOCX_EXPORT.md) and written
+ * to the same `document_tools_output` sandbox every Document Tools
+ * command uses, so both are offered via Open/Reveal rather than a
+ * browser download like the other three formats.
  */
 export function PageExportMenu({ title, icon, blocks }: PageExportMenuProps) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
-  const [pdfOutput, setPdfOutput] = useState<DocumentToolOutput | null>(null);
-  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [jobOutput, setJobOutput] = useState<DocumentToolOutput | null>(null);
+  const [jobError, setJobError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const attachmentRepository = useAttachmentRepository();
   const whiteboardRepository = useWhiteboardRepository();
@@ -93,13 +96,16 @@ export function PageExportMenu({ title, icon, blocks }: PageExportMenuProps) {
 
   async function handleExport(format: ExportFormat) {
     setPending(format.id);
-    setPdfError(null);
+    setJobError(null);
     try {
       const stem = sanitizeFileNameStem(title);
-      if (format.id === "pdf") {
+      if (format.id === "pdf" || format.id === "docx") {
         const ops = await buildPdfDrawPlan(blocks, attachmentRepository, whiteboardRepository);
-        const output = await pageToPdf(title, ops, "a4", `${stem}.pdf`);
-        setPdfOutput(output);
+        const output =
+          format.id === "pdf"
+            ? await pageToPdf(title, ops, "a4", `${stem}.pdf`)
+            : await pageToDocx(title, ops, `${stem}.docx`);
+        setJobOutput(output);
         return;
       }
       let content: string;
@@ -122,8 +128,8 @@ export function PageExportMenu({ title, icon, blocks }: PageExportMenuProps) {
       triggerDownload(new Blob([content], { type: format.mimeType }), `${stem}.${format.extension}`);
       setOpen(false);
     } catch (error) {
-      if (format.id === "pdf") {
-        setPdfError(error instanceof Error ? error.message : "Could not generate the PDF.");
+      if (SERVER_GENERATED_FORMAT_IDS.has(format.id)) {
+        setJobError(error instanceof Error ? error.message : `Could not generate the ${format.label}.`);
       }
     } finally {
       setPending(null);
@@ -136,8 +142,8 @@ export function PageExportMenu({ title, icon, blocks }: PageExportMenuProps) {
         label="Export page"
         onClick={() => {
           setOpen((v) => !v);
-          setPdfOutput(null);
-          setPdfError(null);
+          setJobOutput(null);
+          setJobError(null);
         }}
         active={open}
       >
@@ -164,26 +170,26 @@ export function PageExportMenu({ title, icon, blocks }: PageExportMenuProps) {
               {pending === format.id && <span className="text-xs text-muted-foreground">Exporting…</span>}
             </button>
           ))}
-          {pdfError && (
+          {jobError && (
             <p role="alert" className="border-t border-border px-3 py-2 text-xs text-destructive">
-              {pdfError}
+              {jobError}
             </p>
           )}
-          {pdfOutput && (
+          {jobOutput && (
             <div className="flex flex-col gap-1.5 border-t border-border px-3 py-2">
-              <p className="truncate text-xs text-foreground">{pdfOutput.fileName}</p>
+              <p className="truncate text-xs text-foreground">{jobOutput.fileName}</p>
               <div className="flex gap-2">
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => void openDocumentToolOutput(pdfOutput.relativePath)}
+                  onClick={() => void openDocumentToolOutput(jobOutput.relativePath)}
                 >
                   Open
                 </Button>
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => void revealDocumentToolOutput(pdfOutput.relativePath)}
+                  onClick={() => void revealDocumentToolOutput(jobOutput.relativePath)}
                 >
                   Reveal in Finder
                 </Button>

@@ -464,6 +464,25 @@ function pageToPdf(args: {
   return { relativePath, fileName, sizeBytes: fakeBytes.length };
 }
 
+function pageToDocx(args: {
+  title: string;
+  ops: unknown[];
+  outputFileName: string;
+}): { relativePath: string; fileName: string; sizeBytes: number } {
+  const jobId = crypto.randomUUID();
+  const fileName = args.outputFileName || "page.docx";
+  const relativePath = `document_tools_output/${jobId}/${fileName}`;
+  const fakeBytes = new TextEncoder().encode(`PK\x03\x04 fake docx "${args.title}" — ${args.ops.length} draw ops\n`);
+  documentToolOutputs.set(relativePath, { fileName, sizeBytes: fakeBytes.length });
+  blobUrlsByRelativePath.set(
+    relativePath,
+    URL.createObjectURL(
+      new Blob([fakeBytes], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
+    ),
+  );
+  return { relativePath, fileName, sizeBytes: fakeBytes.length };
+}
+
 function saveDocumentToolOutputs(args: {
   files: { fileName: string; bytes: number[] }[];
 }): { relativePath: string; fileName: string; sizeBytes: number }[] {
@@ -630,6 +649,14 @@ export function installFakeTauriInternals(): void {
               title: string;
               ops: unknown[];
               options: { pageSize: string };
+              outputFileName: string;
+            },
+          );
+        case "page_to_docx":
+          return pageToDocx(
+            args as {
+              title: string;
+              ops: unknown[];
               outputFileName: string;
             },
           );

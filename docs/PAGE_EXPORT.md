@@ -1,7 +1,7 @@
-# NexaNote Page Export — Implemented (Markdown, Plain Text, HTML, JSON, PDF)
+# NexaNote Page Export — Implemented (Markdown, Plain Text, HTML, JSON, PDF, DOCX)
 
 An "Export page" control in the page header (`src/components/pageHeader/PageExportMenu.tsx`,
-wired into `PageHeaderActions.tsx` next to Version History), offering five
+wired into `PageHeaderActions.tsx` next to Version History), offering six
 formats:
 
 - **Markdown (.md)**
@@ -10,12 +10,13 @@ formats:
 - **NexaNote JSON (.json)**
 - **PDF (.pdf)** — real, local layout via `lopdf`; see
   [PAGE_TO_PDF_EXPORT.md](PAGE_TO_PDF_EXPORT.md) for the full design.
-  Unlike the other four formats (a plain browser download), PDF
-  generation goes through Rust and is offered via Open/Reveal, the
-  same convention every other Document Tools output uses.
+- **Word (.docx)** — a real, editable OOXML document, reusing the same
+  format-agnostic draw plan the PDF exporter consumes; see
+  [PAGE_TO_DOCX_EXPORT.md](PAGE_TO_DOCX_EXPORT.md) for the full design.
 
-**DOCX page export is a deliberate, documented gap this slice** — see
-"Known Gaps" below.
+Unlike the other four formats (a plain browser download), PDF and DOCX
+generation both go through Rust and are offered via Open/Reveal, the
+same convention every other Document Tools output uses.
 
 ## No Tauri IPC — a Plain Browser Download
 
@@ -96,15 +97,14 @@ injection surface to defend against in the first place.
 
 ## Known Gaps
 
-- **Page-to-DOCX is not implemented this slice.** Page-to-PDF *is*
-  implemented (see [PAGE_TO_PDF_EXPORT.md](PAGE_TO_PDF_EXPORT.md)) —
-  DOCX remains the gap, requiring extending the PDF-to-DOCX OOXML
-  writer (`src-tauri/src/document_tools/pdf_to_docx.rs`) to cover
-  headings/lists/tables/images, materially more work than that
-  writer's current flat-paragraph text dump. This is an honest,
-  documented gap, not a hidden or half-built feature — no "Page to
-  DOCX" UI entry point exists; only the five implemented formats are
-  offered.
+- **Page-to-PDF and Page-to-DOCX are both now implemented** — see
+  [PAGE_TO_PDF_EXPORT.md](PAGE_TO_PDF_EXPORT.md) and
+  [PAGE_TO_DOCX_EXPORT.md](PAGE_TO_DOCX_EXPORT.md). Each has its own
+  honestly documented scope limitations (PDF: no font embedding, ASCII
+  substitution for a handful of Turkish letters; DOCX: list markers
+  are literal text rather than native Word numbering, headings are
+  direct formatting rather than named paragraph styles) — see those
+  documents' own "Known Limitations"/"Known Gaps" sections.
 - **Export reflects the page's last-*loaded* content snapshot, not
   live in-progress edits in the current editor session.** This is a
   pre-existing characteristic of `PageHeaderActions`' `currentBlocks`

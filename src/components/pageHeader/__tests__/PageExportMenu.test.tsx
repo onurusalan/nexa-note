@@ -47,7 +47,7 @@ describe("Page export menu (integration)", () => {
     return page;
   }
 
-  it("shows all five implemented export formats and no DOCX option", async () => {
+  it("shows all six implemented export formats", async () => {
     await openPageWithContent("Exportable");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /export page/i }));
@@ -58,7 +58,7 @@ describe("Page export menu (integration)", () => {
     expect(menu).toHaveTextContent(/html/i);
     expect(menu).toHaveTextContent(/nexanote json/i);
     expect(menu).toHaveTextContent(/\bpdf\b/i);
-    expect(menu).not.toHaveTextContent(/\bdocx\b/i);
+    expect(menu).toHaveTextContent(/word \(\.docx\)/i);
   });
 
   it("triggers a real download with the page title as the file name stem when Markdown is chosen", async () => {

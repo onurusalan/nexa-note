@@ -168,6 +168,19 @@ other user content — only repository/process state.
       in directly]. No `printpdf` [already rejected earlier in this
       project — see `docs/DEPENDENCIES.md`], no new dependency. See
       `docs/PAGE_TO_PDF_EXPORT.md`.)
+  21. "Add NexaNote page to DOCX export" (a real, editable `.docx` —
+      reused the PDF exporter's draw plan as-is [it was never
+      PDF-specific], so no new TypeScript logic was needed, only a new
+      Rust command drawing OOXML from the same `DrawOp`/`Run` types;
+      real `w:tbl` tables, real `w:hyperlink` relationships, real
+      embedded images including whiteboard thumbnails; no WinAnsi
+      constraint unlike PDF, so no Turkish substitution needed; honest
+      documented limitations [literal-text list markers, direct
+      formatting instead of named heading styles]; validated with
+      `file`, macOS's own `textutil -convert txt`, and a `qlmanage -t`
+      thumbnail; no new dependency [reused `zip`, already added for
+      the existing PDF-to-DOCX tool]. See
+      `docs/PAGE_TO_DOCX_EXPORT.md`.)
 
 ### This session's directive (context for future continuation)
 
@@ -1207,17 +1220,50 @@ future "save my own board as a template" feature.
   UTF-8 alone — `String::from_utf8_lossy` was silently corrupting
   them; fixed by switching the content buffer to `Vec<u8>`).
 
+## Validation gate after this session's Slice 21 (Page to DOCX Export)
+
+- `npx vitest run`: **69 test files, 803 tests, all passing**,
+  unchanged in count from Slice 20 (no new frontend unit tests needed
+  — the draw plan was reused as-is; one existing test,
+  `PageExportMenu.test.tsx`'s format-list assertion, updated to expect
+  a sixth format).
+- `npx playwright test`: **241 tests, all passing** (233 prior [after
+  the format-count test in `pageExport.spec.ts` was updated for six
+  formats] + 1 new DOCX-specific test).
+- `cargo test`: **184 passing** (172 prior + 12 new `page_to_docx.rs`
+  tests).
+- `cargo fmt --check` / `cargo clippy --all-targets --all-features -- -D
+  warnings`: clean.
+- `npm run lint` / `npx tsc --noEmit`: clean.
+- `npm run build`: succeeded.
+- `npm run tauri build -- --debug`: **run this slice** (Rust changed)
+  — a real `.app` bundle and `.dmg` produced successfully.
+- **Real DOCX generated, written to disk, and independently
+  verified** (beyond the Rust unit tests' own `zip::ZipArchive`
+  reopening): `file` (libmagic) reported "Microsoft Word 2007+";
+  `textutil -convert txt` (macOS's own, real DOCX importer — Apple's
+  code, unrelated to this implementation) correctly extracted every
+  piece of content, including exact Turkish text with no substitution
+  needed; `qlmanage -t` confirmed visual formatting (bold headings,
+  real bullet/number/checkbox glyphs, italic quote, monospace code, a
+  real blue underlined hyperlink, a bordered table). No real app bug
+  found this slice (unlike PDF export's two) — the only test-level fix
+  needed was an assertion checking for a literal apostrophe that
+  `escape_xml` legitimately rewrites to `&apos;`.
+
 ## Explicitly NOT started yet this session
 
 Per the "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH" directive's own
 strict priority order — each is a real, separate vertical slice, not
 started, not stubbed. **Text alignment, content positioning, focus
 mode, reading mode, find and replace, table of contents, page
-metrics, and Page-to-PDF export (Phases 1-8 of the new directive) are
-now complete** — Page-to-DOCX export, FTS5 search foundation, global
+metrics, Page-to-PDF export, and Page-to-DOCX export (Phases 1-9 of
+the new directive) are now complete** — FTS5 search foundation, global
 search UI, Cmd+K command palette, and the final regression audit
-(Phases 9-14 of the new directive) all remain. From the prior
-directive, DOC/DOCX-to-PDF (blocked) also still remains:
+(Phases 10-14 of the new directive) all remain. From the prior
+directive, DOC/DOCX-to-PDF (blocked, a completely different feature —
+LibreOffice-based conversion *from* an uploaded DOC/DOCX file *to*
+PDF, not this session's page export) also still remains:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
   `/Applications/LibreOffice.app` does not exist on this machine
@@ -1230,14 +1276,11 @@ directive, DOC/DOCX-to-PDF (blocked) also still remains:
   self-test's own conversion invocation in `libreoffice.rs` is already
   the correct template to extend from. **Deliberately skipped in
   priority order** to reach Phase 10 (below), which was not blocked.
-- Page-to-DOCX (part of the prior directive's Phase 11) — a documented,
-  deliberate gap; see `docs/PAGE_EXPORT.md` "Known Gaps" for why (needs
-  an OOXML writer covering headings/lists/tables/images, materially
-  more work than this slice's five implemented formats).
-  Page-to-PDF, also originally scoped here, is now implemented — see
-  `docs/PAGE_TO_PDF_EXPORT.md`.
-- Page-to-DOCX export, FTS5 search foundation, global search UI,
-  Cmd+K command palette (new directive Phases 9-13) — not started.
+- Page-to-PDF and Page-to-DOCX (originally scoped in the prior
+  directive's Phase 11) are both now implemented — see
+  `docs/PAGE_TO_PDF_EXPORT.md` and `docs/PAGE_TO_DOCX_EXPORT.md`.
+- FTS5 search foundation, global search UI, Cmd+K command palette (new
+  directive Phases 10-13) — not started.
 - Final integration/regression audit (new directive Phase 14) —
   explicitly gated on every prior phase being complete first.
 

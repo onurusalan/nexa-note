@@ -20,6 +20,17 @@ import {
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useAttachmentRepository } from "../../app/RepositoryContext";
+import {
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentCaptionInput,
+  AttachmentCardShell,
+  AttachmentErrorState,
+  AttachmentIcon,
+  AttachmentInfo,
+  AttachmentLoadingState,
+  AttachmentUploadPlaceholder,
+} from "../../components/attachments/AttachmentCard";
 import { resolveAttachmentDisplayUrl } from "../attachmentResolver";
 import { importAttachmentFile } from "../attachments/attachmentService";
 import { parseAttachmentUri } from "../attachmentUri";
@@ -178,7 +189,7 @@ function PdfBlockView({ block, editor }: { block: any; editor: any }) {
   const name: string = block.props.name || "PDF document";
 
   return (
-    <div className="nn-pdf-block" contentEditable={false}>
+    <div className="nn-pdf-block w-full" contentEditable={false} data-content-type="pdf">
       <input
         ref={fileInputRef}
         type="file"
@@ -192,48 +203,49 @@ function PdfBlockView({ block, editor }: { block: any; editor: any }) {
       />
 
       {state === "idle" && (
-        <button
-          type="button"
-          className="nn-pdf-placeholder"
+        <AttachmentUploadPlaceholder
+          icon={
+            busy ? (
+              <Loader2 className="nn-spin" size={18} aria-hidden="true" />
+            ) : (
+              <FileText size={18} aria-hidden="true" />
+            )
+          }
+          label={busy ? "Importing PDF…" : "Click to upload a PDF"}
           onClick={() => fileInputRef.current?.click()}
           disabled={busy}
-        >
-          {busy ? (
-            <Loader2 className="nn-spin" size={18} aria-hidden="true" />
-          ) : (
-            <FileText size={18} aria-hidden="true" />
-          )}
-          <span>{busy ? "Importing PDF…" : "Click to upload a PDF"}</span>
-        </button>
+        />
       )}
 
       {state === "loading" && (
-        <div className="nn-pdf-placeholder" role="status" aria-live="polite">
-          <Loader2 className="nn-spin" size={18} aria-hidden="true" />
-          <span>Loading PDF…</span>
-        </div>
+        <AttachmentLoadingState
+          icon={<Loader2 className="nn-spin" size={18} aria-hidden="true" />}
+          label="Loading PDF…"
+        />
       )}
 
       {(state === "missing" || state === "invalid-uri") && (
-        <div className="nn-pdf-missing" role="alert">
-          <FileText size={20} aria-hidden="true" />
-          <div className="nn-pdf-missing-text">
-            <strong>PDF unavailable</strong>
-            {block.props.name ? <span>{block.props.name}</span> : null}
-          </div>
-          <div className="nn-pdf-actions">
-            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
-              <RefreshCw size={14} aria-hidden="true" /> Replace
-            </button>
-            <button type="button" onClick={handleRemove}>
-              <Trash2 size={14} aria-hidden="true" /> Remove
-            </button>
-          </div>
-        </div>
+        <AttachmentErrorState
+          icon={<FileText size={20} aria-hidden="true" />}
+          title="PDF unavailable"
+          subtitle={block.props.name || null}
+        >
+          <AttachmentAction
+            icon={<RefreshCw size={14} aria-hidden="true" />}
+            label="Replace"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={busy}
+          />
+          <AttachmentAction
+            icon={<Trash2 size={14} aria-hidden="true" />}
+            label="Remove"
+            onClick={handleRemove}
+          />
+        </AttachmentErrorState>
       )}
 
       {state === "loaded" && displayUrl && (
-        <div className="nn-pdf-loaded">
+        <div className="flex flex-col gap-1">
           {displayMode === "card" ? (
             <PdfCard
               url={displayUrl}
@@ -259,23 +271,17 @@ function PdfBlockView({ block, editor }: { block: any; editor: any }) {
               onRemove={handleRemove}
             />
           )}
-          <input
-            type="text"
-            className="nn-pdf-caption"
-            aria-label="PDF caption"
+          <AttachmentCaptionInput
+            ariaLabel="PDF caption"
             placeholder="Add a caption…"
             defaultValue={block.props.caption ?? ""}
-            onBlur={(event) => {
-              if (event.target.value !== block.props.caption) {
-                updateProps({ caption: event.target.value });
-              }
-            }}
+            onCommit={(value) => updateProps({ caption: value })}
           />
         </div>
       )}
 
       {error && (
-        <div role="alert" className="nn-pdf-error">
+        <div role="alert" className="nn-pdf-error mt-1.5 text-xs text-destructive">
           {error}
         </div>
       )}
@@ -299,37 +305,49 @@ function PdfCard({ url, name, sizeBytes, busy, onExpand, onReplace, onReveal, on
   const { state } = usePdfDocument(url);
   const numPages = state.status === "loaded" ? state.numPages : null;
 
+  const metadata = [
+    "PDF",
+    sizeBytes !== null ? formatFileSize(sizeBytes) : null,
+    numPages !== null ? `${numPages} page${numPages === 1 ? "" : "s"}` : null,
+    state.status === "password-required" ? "Password protected" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className="nn-pdf-card">
-      <div className="nn-pdf-card-icon">
-        <FileText size={28} aria-hidden="true" />
+    <AttachmentCardShell testHookClassName="nn-pdf-card">
+      <AttachmentIcon>
+        <FileText size={22} aria-hidden="true" />
+      </AttachmentIcon>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <AttachmentInfo
+          title={name}
+          metadata={metadata}
+          titleTestHookClassName="nn-pdf-card-name"
+          metadataTestHookClassName="nn-pdf-card-meta"
+        />
+        <AttachmentActions>
+          <AttachmentAction icon={<Layers size={14} aria-hidden="true" />} label="Open" onClick={onExpand} primary />
+          <AttachmentAction
+            icon={<ExternalLink size={14} aria-hidden="true" />}
+            label="Open externally"
+            onClick={onOpenExternal}
+          />
+          <AttachmentAction
+            icon={<FolderOpen size={14} aria-hidden="true" />}
+            label="Show in Finder"
+            onClick={onReveal}
+          />
+          <AttachmentAction
+            icon={<RefreshCw size={14} aria-hidden="true" />}
+            label="Replace"
+            onClick={onReplace}
+            disabled={busy}
+          />
+          <AttachmentAction icon={<Trash2 size={14} aria-hidden="true" />} label="Remove" onClick={onRemove} />
+        </AttachmentActions>
       </div>
-      <div className="nn-pdf-card-info">
-        <strong className="nn-pdf-card-name">{name}</strong>
-        <span className="nn-pdf-card-meta">
-          PDF{sizeBytes !== null ? ` · ${formatFileSize(sizeBytes)}` : ""}
-          {numPages !== null ? ` · ${numPages} page${numPages === 1 ? "" : "s"}` : ""}
-          {state.status === "password-required" ? " · Password protected" : ""}
-        </span>
-      </div>
-      <div className="nn-pdf-card-actions">
-        <button type="button" onClick={onExpand}>
-          <Layers size={14} aria-hidden="true" /> Open
-        </button>
-        <button type="button" onClick={onOpenExternal}>
-          <ExternalLink size={14} aria-hidden="true" /> Open externally
-        </button>
-        <button type="button" onClick={onReveal}>
-          <FolderOpen size={14} aria-hidden="true" /> Show in Finder
-        </button>
-        <button type="button" onClick={onReplace} disabled={busy}>
-          <RefreshCw size={14} aria-hidden="true" /> Replace
-        </button>
-        <button type="button" onClick={onRemove}>
-          <Trash2 size={14} aria-hidden="true" /> Remove
-        </button>
-      </div>
-    </div>
+    </AttachmentCardShell>
   );
 }
 
@@ -426,13 +444,23 @@ function PdfEmbeddedViewer({
     if (showSearch && currentMatchPage !== null) setPageNumber(clampPageNumber(currentMatchPage, numPages));
   }, [currentMatchPage, showSearch, numPages]);
 
+  const toolbarButtonClass =
+    "inline-flex shrink-0 items-center gap-1 rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-40 aria-pressed:bg-muted aria-pressed:text-foreground";
+  const toolbarTextButtonClass =
+    "inline-flex shrink-0 items-center gap-1.5 rounded px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-40";
+
   return (
-    <div className="nn-pdf-viewer" ref={containerRef}>
-      <div className="nn-pdf-toolbar" role="toolbar" aria-label="PDF controls">
-        <div className="nn-pdf-toolbar-group">
+    <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-muted/10" ref={containerRef}>
+      <div
+        className="flex flex-wrap items-center gap-x-1 gap-y-1.5 border-b border-border bg-muted/30 px-2 py-1.5"
+        role="toolbar"
+        aria-label="PDF controls"
+      >
+        <div className="nn-pdf-toolbar-group flex shrink-0 items-center gap-0.5 border-r border-border pr-2">
           <button
             type="button"
             aria-label="Previous page"
+            className={toolbarButtonClass}
             onClick={() => goToPage(pageNumber - 1)}
             disabled={pageNumber <= 1}
           >
@@ -442,7 +470,7 @@ function PdfEmbeddedViewer({
             type="text"
             inputMode="numeric"
             aria-label="Page number"
-            className="nn-pdf-page-input"
+            className="w-10 rounded border border-border bg-background px-1 py-0.5 text-center text-xs text-foreground"
             value={pageInputValue}
             onChange={(e) => setPageInputValue(e.target.value)}
             onBlur={submitPageInput}
@@ -453,10 +481,13 @@ function PdfEmbeddedViewer({
               }
             }}
           />
-          <span aria-hidden="true">/ {numPages || "…"}</span>
+          <span aria-hidden="true" className="whitespace-nowrap px-1 text-xs text-muted-foreground">
+            / {numPages || "…"}
+          </span>
           <button
             type="button"
             aria-label="Next page"
+            className={toolbarButtonClass}
             onClick={() => goToPage(pageNumber + 1)}
             disabled={pageNumber >= numPages}
           >
@@ -464,10 +495,11 @@ function PdfEmbeddedViewer({
           </button>
         </div>
 
-        <div className="nn-pdf-toolbar-group">
+        <div className="nn-pdf-toolbar-group flex shrink-0 items-center gap-0.5 border-r border-border pr-2">
           <button
             type="button"
             aria-label="Zoom out"
+            className={toolbarButtonClass}
             onClick={() => {
               setFitMode(null);
               setScale((s) => stepZoomOut(s));
@@ -475,10 +507,13 @@ function PdfEmbeddedViewer({
           >
             <ZoomOut size={16} aria-hidden="true" />
           </button>
-          <span aria-hidden="true">{Math.round(clampZoom(scale) * 100)}%</span>
+          <span aria-hidden="true" className="w-10 whitespace-nowrap text-center text-xs text-muted-foreground">
+            {Math.round(clampZoom(scale) * 100)}%
+          </span>
           <button
             type="button"
             aria-label="Zoom in"
+            className={toolbarButtonClass}
             onClick={() => {
               setFitMode(null);
               setScale((s) => stepZoomIn(s));
@@ -486,24 +521,45 @@ function PdfEmbeddedViewer({
           >
             <ZoomIn size={16} aria-hidden="true" />
           </button>
-          <button type="button" aria-pressed={fitMode === "width"} onClick={() => setFitMode("width")}>
+          <button
+            type="button"
+            className={toolbarTextButtonClass}
+            aria-pressed={fitMode === "width"}
+            onClick={() => setFitMode("width")}
+          >
             Fit width
           </button>
-          <button type="button" aria-pressed={fitMode === "page"} onClick={() => setFitMode("page")}>
+          <button
+            type="button"
+            className={toolbarTextButtonClass}
+            aria-pressed={fitMode === "page"}
+            onClick={() => setFitMode("page")}
+          >
             Fit page
           </button>
         </div>
 
-        <div className="nn-pdf-toolbar-group">
-          <button type="button" aria-label="Rotate left" onClick={() => setRotation((r) => rotateLeft(r))}>
+        <div className="nn-pdf-toolbar-group flex shrink-0 items-center gap-0.5 border-r border-border pr-2">
+          <button
+            type="button"
+            aria-label="Rotate left"
+            className={toolbarButtonClass}
+            onClick={() => setRotation((r) => rotateLeft(r))}
+          >
             <RotateCcw size={16} aria-hidden="true" />
           </button>
-          <button type="button" aria-label="Rotate right" onClick={() => setRotation((r) => rotateRight(r))}>
+          <button
+            type="button"
+            aria-label="Rotate right"
+            className={toolbarButtonClass}
+            onClick={() => setRotation((r) => rotateRight(r))}
+          >
             <RotateCw size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
             aria-label="Toggle thumbnails"
+            className={toolbarButtonClass}
             aria-pressed={showThumbnails}
             onClick={() => setShowThumbnails((v) => !v)}
           >
@@ -512,6 +568,7 @@ function PdfEmbeddedViewer({
           <button
             type="button"
             aria-label="Toggle search"
+            className={toolbarButtonClass}
             aria-pressed={showSearch}
             onClick={() => setShowSearch((v) => !v)}
           >
@@ -519,20 +576,20 @@ function PdfEmbeddedViewer({
           </button>
         </div>
 
-        <div className="nn-pdf-toolbar-group">
-          <button type="button" onClick={onOpenExternal}>
+        <div className="nn-pdf-toolbar-group flex flex-wrap items-center gap-0.5">
+          <button type="button" className={toolbarTextButtonClass} onClick={onOpenExternal}>
             <ExternalLink size={14} aria-hidden="true" /> Open externally
           </button>
-          <button type="button" onClick={onReveal}>
+          <button type="button" className={toolbarTextButtonClass} onClick={onReveal}>
             <FolderOpen size={14} aria-hidden="true" /> Reveal
           </button>
-          <button type="button" onClick={onReplace} disabled={busy}>
+          <button type="button" className={toolbarTextButtonClass} onClick={onReplace} disabled={busy}>
             <RefreshCw size={14} aria-hidden="true" /> Replace
           </button>
-          <button type="button" onClick={onRemove}>
+          <button type="button" className={toolbarTextButtonClass} onClick={onRemove}>
             <Trash2 size={14} aria-hidden="true" /> Remove
           </button>
-          <button type="button" onClick={onCollapse}>
+          <button type="button" className={toolbarTextButtonClass} onClick={onCollapse}>
             Collapse to card
           </button>
         </div>
@@ -552,19 +609,23 @@ function PdfEmbeddedViewer({
         />
       )}
 
-      <div className="nn-pdf-body">
+      <div className="flex max-h-[70vh] min-h-60">
         {showThumbnails && doc && (
           <PdfThumbnailSidebar doc={doc} numPages={numPages} currentPage={pageNumber} onSelectPage={goToPage} />
         )}
 
-        <div className="nn-pdf-page-area">
+        <div className="relative flex flex-1 items-center justify-center overflow-auto bg-muted/5 p-4">
           {state.status === "loading" && (
-            <div className="nn-pdf-placeholder" role="status" aria-live="polite">
+            <div
+              className="flex items-center gap-2 text-sm text-muted-foreground"
+              role="status"
+              aria-live="polite"
+            >
               <Loader2 className="nn-spin" size={18} aria-hidden="true" /> <span>Loading PDF…</span>
             </div>
           )}
           {state.status === "error" && (
-            <div className="nn-pdf-missing" role="alert">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground" role="alert">
               <FileText size={20} aria-hidden="true" /> <span>This PDF could not be opened.</span>
             </div>
           )}
@@ -579,13 +640,13 @@ function PdfEmbeddedViewer({
           {doc && (
             <canvas
               ref={canvasRef}
-              className="nn-pdf-canvas"
+              className="nn-pdf-canvas max-w-full shadow-md"
               role="img"
               aria-label={`Page ${pageNumber} of ${name}`}
             />
           )}
           {render.status === "rendering" && (
-            <div className="nn-pdf-render-overlay" aria-hidden="true">
+            <div className="absolute right-3 top-3 rounded-full bg-background/80 p-1.5 shadow" aria-hidden="true">
               <Loader2 className="nn-spin" size={16} />
             </div>
           )}
@@ -606,32 +667,48 @@ function PdfPasswordPrompt({ name, incorrect, onSubmit, onCancel }: PdfPasswordP
   const [value, setValue] = useState("");
   return (
     <form
-      className="nn-pdf-password"
+      className="flex w-full max-w-xs flex-col items-center gap-3 text-center"
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit(value);
         setValue("");
       }}
     >
-      <Lock size={18} aria-hidden="true" />
-      <p>{name} is password protected.</p>
-      <label htmlFor="nn-pdf-password-input">Password</label>
-      <input
-        id="nn-pdf-password-input"
-        type="password"
-        autoComplete="off"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-      />
+      <Lock size={22} aria-hidden="true" className="text-muted-foreground" />
+      <p className="text-sm text-foreground">
+        <span className="font-medium">{name}</span> is password protected.
+      </p>
+      <div className="flex w-full flex-col gap-1 text-left">
+        <label htmlFor="nn-pdf-password-input" className="text-xs text-muted-foreground">
+          Password
+        </label>
+        <input
+          id="nn-pdf-password-input"
+          type="password"
+          autoComplete="off"
+          className="w-full rounded border border-border bg-background px-2 py-1.5 text-sm text-foreground outline-none focus:border-accent"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+      </div>
       {incorrect && (
-        <p role="alert" className="nn-pdf-password-error">
+        <p role="alert" className="text-xs text-destructive">
           Incorrect password.
         </p>
       )}
-      <div className="nn-pdf-password-actions">
-        <button type="submit">Open</button>
-        <button type="button" onClick={onCancel}>
+      <div className="flex w-full justify-center gap-2">
+        <button
+          type="button"
+          className="rounded px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
+          onClick={onCancel}
+        >
           Cancel
+        </button>
+        <button
+          type="submit"
+          className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground hover:bg-accent/90"
+        >
+          Open
         </button>
       </div>
     </form>
@@ -662,8 +739,13 @@ function PdfSearchPanel({
   onClose,
 }: PdfSearchPanelProps) {
   const current = matches[matchIndex] ?? null;
+  const iconButtonClass =
+    "inline-flex shrink-0 items-center justify-center rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-40";
   return (
-    <div className="nn-pdf-search-panel" role="search">
+    <div
+      className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-3 py-2"
+      role="search"
+    >
       <label htmlFor="nn-pdf-search-input" className="sr-only">
         Search in PDF
       </label>
@@ -671,6 +753,7 @@ function PdfSearchPanel({
         id="nn-pdf-search-input"
         type="text"
         placeholder="Search in this PDF…"
+        className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
@@ -682,7 +765,7 @@ function PdfSearchPanel({
           if (e.key === "Escape") onClose();
         }}
       />
-      <span aria-live="polite" className="nn-pdf-search-count">
+      <span aria-live="polite" className="nn-pdf-search-count shrink-0 whitespace-nowrap text-xs text-muted-foreground">
         {extracting
           ? "Searching…"
           : hasSearchableText === false
@@ -693,14 +776,30 @@ function PdfSearchPanel({
                 ? "No matches"
                 : `${matchIndex + 1} of ${matches.length}`}
       </span>
-      <button type="button" aria-label="Previous match" onClick={onPrevious} disabled={matches.length === 0}>
+      <button
+        type="button"
+        aria-label="Previous match"
+        className={iconButtonClass}
+        onClick={onPrevious}
+        disabled={matches.length === 0}
+      >
         <ChevronLeft size={14} aria-hidden="true" />
       </button>
-      <button type="button" aria-label="Next match" onClick={onNext} disabled={matches.length === 0}>
+      <button
+        type="button"
+        aria-label="Next match"
+        className={iconButtonClass}
+        onClick={onNext}
+        disabled={matches.length === 0}
+      >
         <ChevronRight size={14} aria-hidden="true" />
       </button>
-      {current && <span className="nn-pdf-search-snippet">{current.snippet}</span>}
-      <button type="button" aria-label="Close search" onClick={onClose}>
+      {current && (
+        <span className="min-w-0 flex-1 basis-full truncate text-xs italic text-muted-foreground">
+          {current.snippet}
+        </span>
+      )}
+      <button type="button" aria-label="Close search" className={iconButtonClass} onClick={onClose}>
         <X size={14} aria-hidden="true" />
       </button>
     </div>
@@ -718,7 +817,11 @@ interface PdfThumbnailSidebarProps {
 function PdfThumbnailSidebar({ doc, numPages, currentPage, onSelectPage }: PdfThumbnailSidebarProps) {
   const pageNumbers = useMemo(() => Array.from({ length: numPages }, (_, i) => i + 1), [numPages]);
   return (
-    <div className="nn-pdf-thumbnails" role="listbox" aria-label="Page thumbnails">
+    <div
+      className="nn-pdf-thumbnails flex w-28 shrink-0 flex-col gap-2 overflow-y-auto border-r border-border bg-muted/20 p-2"
+      role="listbox"
+      aria-label="Page thumbnails"
+    >
       {pageNumbers.map((pageNumber) => (
         <PdfThumbnail
           key={pageNumber}
@@ -794,10 +897,17 @@ function PdfThumbnail({ doc, pageNumber, active, onSelect }: PdfThumbnailProps) 
       role="option"
       aria-selected={active}
       aria-label={`Page ${pageNumber}`}
-      className="nn-pdf-thumbnail"
+      className={
+        "nn-pdf-thumbnail flex flex-col items-center gap-1 rounded border p-1 text-[11px] text-muted-foreground hover:bg-muted " +
+        (active ? "border-accent bg-accent/10 text-foreground" : "border-transparent")
+      }
       onClick={onSelect}
     >
-      {visible ? <canvas ref={canvasRef} /> : <span className="nn-pdf-thumbnail-placeholder" />}
+      {visible ? (
+        <canvas ref={canvasRef} className="w-full rounded-sm border border-border bg-background" />
+      ) : (
+        <span className="aspect-3/4 w-full rounded-sm border border-dashed border-border bg-muted/40" />
+      )}
       <span aria-hidden="true">{pageNumber}</span>
     </button>
   );

@@ -7,6 +7,17 @@ import { importAttachmentFile } from "../attachments/attachmentService";
 import { parseAttachmentUri } from "../attachmentUri";
 import { logDevError, toUserMessage } from "../errorMessages";
 import { useCurrentPageId } from "./pageIdContext";
+import {
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentCaptionInput,
+  AttachmentCardShell,
+  AttachmentErrorState,
+  AttachmentIcon,
+  AttachmentInfo,
+  AttachmentLoadingState,
+  AttachmentUploadPlaceholder,
+} from "../../components/attachments/AttachmentCard";
 
 /**
  * A custom local generic-file block (Phase B) for the conservative
@@ -138,7 +149,7 @@ function GenericFileBlockView({ block, editor }: { block: any; editor: any }) {
   }
 
   return (
-    <div className="nn-file-block" contentEditable={false}>
+    <div className="nn-file-block w-full" contentEditable={false} data-content-type="genericFile">
       <input
         ref={fileInputRef}
         type="file"
@@ -152,89 +163,97 @@ function GenericFileBlockView({ block, editor }: { block: any; editor: any }) {
       />
 
       {state === "idle" && (
-        <button
-          type="button"
-          className="nn-file-placeholder"
+        <AttachmentUploadPlaceholder
+          icon={
+            busy ? (
+              <Loader2 className="nn-spin" size={18} aria-hidden="true" />
+            ) : (
+              <File size={18} aria-hidden="true" />
+            )
+          }
+          label={busy ? "Importing file…" : "Click to upload a file"}
           onClick={() => fileInputRef.current?.click()}
           disabled={busy}
-        >
-          {busy ? (
-            <Loader2 className="nn-spin" size={18} aria-hidden="true" />
-          ) : (
-            <File size={18} aria-hidden="true" />
-          )}
-          <span>{busy ? "Importing file…" : "Click to upload a file"}</span>
-        </button>
+        />
       )}
 
       {state === "loading" && (
-        <div className="nn-file-placeholder" role="status" aria-live="polite">
-          <Loader2 className="nn-spin" size={18} aria-hidden="true" />
-          <span>Loading file…</span>
-        </div>
+        <AttachmentLoadingState
+          icon={<Loader2 className="nn-spin" size={18} aria-hidden="true" />}
+          label="Loading file…"
+        />
       )}
 
       {(state === "missing" || state === "invalid-uri") && (
-        <div className="nn-file-missing" role="alert">
-          <File size={20} aria-hidden="true" />
-          <div className="nn-file-missing-text">
-            <strong>File unavailable</strong>
-            {block.props.name ? <span>{block.props.name}</span> : null}
-          </div>
-          <div className="nn-file-actions">
-            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
-              <RefreshCw size={14} aria-hidden="true" /> Replace
-            </button>
-            <button type="button" onClick={handleRemove}>
-              <Trash2 size={14} aria-hidden="true" /> Remove
-            </button>
-          </div>
-        </div>
+        <AttachmentErrorState
+          icon={<File size={20} aria-hidden="true" />}
+          title="File unavailable"
+          subtitle={block.props.name || null}
+        >
+          <AttachmentAction
+            icon={<RefreshCw size={14} aria-hidden="true" />}
+            label="Replace"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={busy}
+          />
+          <AttachmentAction
+            icon={<Trash2 size={14} aria-hidden="true" />}
+            label="Remove"
+            onClick={handleRemove}
+          />
+        </AttachmentErrorState>
       )}
 
       {state === "loaded" && meta && (
-        <div className="nn-file-card">
-          <div className="nn-file-card-icon">
-            <File size={28} aria-hidden="true" />
-          </div>
-          <div className="nn-file-card-info">
-            <strong className="nn-file-card-name">{meta.originalName}</strong>
-            <span className="nn-file-card-meta">
-              {extensionLabel(meta.originalName)} · {formatFileSize(meta.sizeBytes)} · Added{" "}
-              {new Date(meta.addedAt).toLocaleDateString()}
-            </span>
-          </div>
-          <div className="nn-file-card-actions">
-            <button type="button" onClick={handleOpenExternal}>
-              <ExternalLink size={14} aria-hidden="true" /> Open
-            </button>
-            <button type="button" onClick={handleRevealInFinder}>
-              <FolderOpen size={14} aria-hidden="true" /> Show in Finder
-            </button>
-            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
-              <RefreshCw size={14} aria-hidden="true" /> Replace
-            </button>
-            <button type="button" onClick={handleRemove}>
-              <Trash2 size={14} aria-hidden="true" /> Remove
-            </button>
-          </div>
-          <input
-            type="text"
-            className="nn-file-caption"
-            aria-label="File caption"
+        <div className="flex flex-col gap-1">
+          <AttachmentCardShell testHookClassName="nn-file-card">
+            <AttachmentIcon>
+              <File size={22} aria-hidden="true" />
+            </AttachmentIcon>
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <AttachmentInfo
+                title={meta.originalName}
+                metadata={`${extensionLabel(meta.originalName)} · ${formatFileSize(meta.sizeBytes)} · Added ${new Date(meta.addedAt).toLocaleDateString()}`}
+                titleTestHookClassName="nn-file-card-name"
+                metadataTestHookClassName="nn-file-card-meta"
+              />
+              <AttachmentActions>
+                <AttachmentAction
+                  icon={<ExternalLink size={14} aria-hidden="true" />}
+                  label="Open"
+                  onClick={handleOpenExternal}
+                  primary
+                />
+                <AttachmentAction
+                  icon={<FolderOpen size={14} aria-hidden="true" />}
+                  label="Show in Finder"
+                  onClick={handleRevealInFinder}
+                />
+                <AttachmentAction
+                  icon={<RefreshCw size={14} aria-hidden="true" />}
+                  label="Replace"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={busy}
+                />
+                <AttachmentAction
+                  icon={<Trash2 size={14} aria-hidden="true" />}
+                  label="Remove"
+                  onClick={handleRemove}
+                />
+              </AttachmentActions>
+            </div>
+          </AttachmentCardShell>
+          <AttachmentCaptionInput
+            ariaLabel="File caption"
             placeholder="Add a caption…"
             defaultValue={block.props.caption ?? ""}
-            onBlur={(event) => {
-              if (event.target.value !== block.props.caption) {
-                updateProps({ caption: event.target.value });
-              }
-            }}
+            onCommit={(value) => updateProps({ caption: value })}
           />
         </div>
       )}
 
       {error && (
-        <div role="alert" className="nn-file-error">
+        <div role="alert" className="nn-file-error mt-1.5 text-xs text-destructive">
           {error}
         </div>
       )}

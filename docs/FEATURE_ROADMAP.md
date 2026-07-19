@@ -348,6 +348,48 @@ phases build on earlier phases' schema and architecture.
   present) + 2 existing Playwright tests updated to expect "Table" in
   the slash menu.
 
+## Phase I — Stabilization and Attachment Block Redesign — **complete**
+
+- **Goal**: a real, user-reported transcription crash and a real,
+  user-reported PDF/file card visual bug, both fixed before any new
+  visually impressive feature work began.
+- **Transcription crash fix**: root-caused via code audit (no real
+  crash report existed to reproduce against in this environment) to
+  `transcribe_audio_attachment_with` holding the app's single shared DB
+  mutex across the entire native call — an unbounded permission-dialog
+  wait plus up to 300s of recognition — freezing autosave and every
+  other DB command for that window. Fixed by restructuring the command
+  into three phases so the lock is never held across the native call,
+  adding a per-attachment in-flight guard, bounding the previously-
+  unbounded permission wait, and hardening the Swift bridge
+  (autorelease pool, duplicate-callback guard, file-existence
+  pre-check). Full writeup: `docs/TRANSCRIPTION_CRASH_ANALYSIS.md`.
+- **UI interaction audit**: `docs/UI_INTERACTION_AUDIT.md` — the app's
+  two real modal components (`SidePanel`, `ConfirmationDialog`) audited
+  clean (no transform-on-ancestor bug, real focus trap, real Escape/
+  backdrop-click handling); no custom dropdown/popover/context-menu
+  exists to audit. Empirically confirmed via all 83 existing Playwright
+  tests continuing to pass.
+- **Attachment block redesign**: the PDF/file card visual bug (fields
+  and actions rendering concatenated) was root-caused to
+  `pdfBlock.tsx`/`genericFileBlock.tsx` referencing custom CSS classes
+  that had no corresponding CSS rule anywhere in the codebase. Fixed
+  with a new shared component set (`src/components/attachments/
+  AttachmentCard.tsx`) using plain Tailwind utilities — applied to the
+  PDF card, the entire embedded PDF viewer (toolbar, password prompt,
+  search panel, thumbnail sidebar — all had the identical bug), and the
+  generic file card. Full writeup: `docs/ATTACHMENT_BLOCK_DESIGN.md`.
+- **Tests**: 3 new Rust tests (98 total), 1 new Vitest test (585 total,
+  after this phase's earlier +1 from the crash-safety slice — see
+  below), all existing Playwright/Vitest/Rust tests continue passing
+  unmodified in behavior.
+- **Explicitly not started this phase**: editor UX (Tab/indent,
+  alignment, focus mode, find/replace), whiteboards, whiteboard
+  templates, Document Tools (PDF manipulation, DOC/DOCX↔PDF
+  conversion), and page export — see the session handoff for why (this
+  phase's stabilization work, done properly with real root-causing
+  rather than guessing, used the available session time).
+
 ## Phase H — Offline Audio Transcription — **complete; live dictation still deferred**
 
 - **Goal**: transcribe an existing audio note to text, entirely

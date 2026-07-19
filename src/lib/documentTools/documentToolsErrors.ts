@@ -32,6 +32,8 @@ export function mapDocumentToolError(raw: unknown): string {
       return "One of the selected images is too large.";
     case "unsupported_image_type":
       return "Only JPEG, PNG, and WebP images are supported.";
+    case "no_files_to_save":
+      return "Nothing to save.";
     case "document_tools_write_failure":
       return "Couldn't write the output file.";
     case "invalid_output_reference":

@@ -200,6 +200,37 @@ pub fn open_document_tool_output(app: AppHandle, relative_path: String) -> Resul
     Ok(())
 }
 
+/// One already-finished output file (name + bytes) a tool computed
+/// entirely client-side (e.g. PDF-to-Images, which renders via PDF.js
+/// in the browser — no PDF-parsing Rust command needed at all) and
+/// only needs written to `document_tools_output`.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedFileBytes {
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Generic "write these already-computed files as one job" command —
+/// reused by any tool whose real work (parsing, rendering, encoding)
+/// already happened client-side, so this only needs the shared
+/// sandboxed-output/atomic-write machinery every other tool already
+/// gets, without a bespoke per-tool Rust command.
+#[tauri::command]
+pub fn save_document_tool_outputs(
+    app: AppHandle,
+    files: Vec<NamedFileBytes>,
+) -> Result<Vec<DocumentToolOutput>, String> {
+    if files.is_empty() {
+        return Err("no_files_to_save".to_string());
+    }
+    let named: Vec<(String, Vec<u8>)> = files
+        .into_iter()
+        .map(|f| (sanitize_file_name(&f.file_name, "png"), f.bytes))
+        .collect();
+    write_job_outputs(&app, named)
+}
+
 pub(crate) fn validate_pdf_bytes(bytes: &[u8]) -> Result<(), String> {
     if bytes.is_empty() {
         return Err("invalid_pdf".to_string());

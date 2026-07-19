@@ -64,7 +64,8 @@ export function DocumentToolsHomeView() {
             icon={<FileImage aria-hidden="true" size={18} />}
             title="PDF to Images"
             description="Export each page as a PNG or JPEG image."
-            available={false}
+            available
+            onClick={() => navigate("/document-tools/pdf-to-images")}
           />
           <ToolCard
             icon={<FileText aria-hidden="true" size={18} />}

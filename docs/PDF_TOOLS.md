@@ -383,7 +383,84 @@ Start-another actions.
   match the page's, but there is no independent, user-adjustable
   margin setting).
 
-## PDF-to-Images, PDF Metadata — Not Started
+## PDF to Images — Implemented
+
+`/document-tools/pdf-to-images`. Renders selected pages of a PDF to
+PNG or JPEG, entirely client-side via the existing PDF.js
+infrastructure this app already ships for its PDF viewer
+(`src/lib/pdf/loadPdfjs.ts`, `usePdfDocument`) — **no new Rust PDF-
+parsing command was needed for this tool at all.**
+
+### Architecture: Real Client-Side Rendering, One New Generic Command
+
+`src/lib/documentTools/pdfToImages.ts`'s `renderPdfPagesToImages`
+opens the selected file via a `URL.createObjectURL(file)` blob URL fed
+straight into PDF.js's own `getDocument({ url })` (the same loading
+path `usePdfDocument` already uses for attachment-resolved URLs), then
+renders each requested page **sequentially, one at a time** — a fresh
+offscreen `<canvas>` per page, released immediately after
+`canvas.toBlob()` extracts its bytes — so memory stays bounded
+regardless of how many pages are requested, never holding the whole
+document's worth of rendered pages in memory at once. Real
+cancellation: a ref-backed flag is polled between pages (not
+mid-render), so Cancel takes effect before the next page starts
+rather than waiting for the whole batch.
+
+Since the actual work (parsing, rendering, encoding) already happens
+entirely in the browser, this tool doesn't need a bespoke Rust
+PDF-handling command — only a generic
+`save_document_tool_outputs(files: Vec<{fileName, bytes}>)` command
+(`src-tauri/src/document_tools/mod.rs`) that writes already-finished
+file bytes into one shared `document_tools_output` job directory,
+reusing the exact same `write_job_outputs` atomic-write machinery
+every other tool already gets. This is a real, deliberate
+architectural distinction from Merge/Split/Organize/Images-to-PDF
+(which all need `lopdf` because they manipulate real PDF *structure*,
+not just render pixels).
+
+### UI
+
+`PdfToImagesView.tsx`: select a PDF, see its real page count (via
+PDF.js, not `pdf_quick_info` — this tool never invokes a PDF-parsing
+Rust command); "All pages" or a custom range (the same
+`parsePageRanges` parser Split/Organize also use); a DPI-style quality
+preset (Screen 72 / Print 150 / High 300 — mapped to PDF.js's own
+`scale` viewport parameter, since PDF.js itself has no direct "DPI"
+concept); PNG or JPEG format, with a quality slider for JPEG; a real
+per-page progress indicator ("Rendering page X of Y") with a working
+Cancel button; real per-output Open/Reveal actions.
+
+### Validation
+
+An encrypted PDF is detected via PDF.js's own `password-required`
+state (the same mechanism the PDF viewer already surfaces) and refused
+with a clear message — consistent with every other Document Tools
+tool's "detect encryption, refuse, never misreport as corrupt" policy,
+even though this tool never touches `lopdf` at all.
+
+### Testing
+
+- **Playwright** (`e2e/documentToolsPdfToImages.spec.ts`, WebKit, 4
+  tests): exporting all pages of a real 3-page fixture PDF produces
+  three real output files; a custom range with live validation (a real
+  out-of-range error, then a real 2-file export); JPEG format with a
+  quality slider still produces real `.jpg` outputs; a real
+  network-request audit (excluding the same-origin `blob:`/`data:` URLs
+  PDF.js's own object-URL loading and the harness's fake IPC layer
+  legitimately use — see `e2e/whiteboards.spec.ts`'s own network audit
+  for the established exclusion pattern this reuses).
+- No dedicated Rust tests this slice — there is no new PDF-parsing
+  Rust code to test; the one new Rust command
+  (`save_document_tool_outputs`) is a thin, generic wrapper around
+  already-tested `write_job_outputs` plumbing.
+
+### Known Gaps
+
+- No page-thumbnail preview before export (same reasoning as Split/
+  Organize's "Known Gaps").
+- DPI presets are fixed (72/150/300), not a free-form numeric input.
+
+## PDF Metadata Inspector — Not Started
 
 See [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
 "Known Gaps."

@@ -444,6 +444,23 @@ function imagesToPdf(args: {
   return { relativePath, fileName, sizeBytes: fakeBytes.length };
 }
 
+function saveDocumentToolOutputs(args: {
+  files: { fileName: string; bytes: number[] }[];
+}): { relativePath: string; fileName: string; sizeBytes: number }[] {
+  if (args.files.length === 0) throw "no_files_to_save";
+  const jobId = crypto.randomUUID();
+  return args.files.map((file) => {
+    const bytes = new Uint8Array(file.bytes);
+    const relativePath = `document_tools_output/${jobId}/${file.fileName}`;
+    documentToolOutputs.set(relativePath, { fileName: file.fileName, sizeBytes: bytes.length });
+    blobUrlsByRelativePath.set(
+      relativePath,
+      URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" })),
+    );
+    return { relativePath, fileName: file.fileName, sizeBytes: bytes.length };
+  });
+}
+
 export function installFakeTauriInternals(): void {
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -483,6 +500,10 @@ export function installFakeTauriInternals(): void {
               options: { pageSize: string; orientation: string; fit: string; quality: string };
               outputFileName: string;
             },
+          );
+        case "save_document_tool_outputs":
+          return saveDocumentToolOutputs(
+            args as { files: { fileName: string; bytes: number[] }[] },
           );
         case "reveal_document_tool_output":
         case "open_document_tool_output": {

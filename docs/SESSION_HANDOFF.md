@@ -28,6 +28,10 @@ other user content — only repository/process state.
   4. "Add NexaNote images to PDF" (combine JPEG/PNG/WebP images into
      one PDF, direct lopdf object construction, no printpdf; page
      size/orientation/fit/quality options)
+  5. "Add NexaNote PDF to image export" (renders PDF pages to PNG/JPEG
+     entirely client-side via existing PDF.js infrastructure — no new
+     Rust PDF-parsing command; sequential per-page rendering, real
+     cancellation, bounded memory)
 
 ### This session's directive (context for future continuation)
 
@@ -205,6 +209,43 @@ working end-to-end operation").
   117 passing (113 prior + 4 new); `npm run build` and `npm run tauri
   build -- --debug` both succeeded (a new native command was added).
 
+## This session's Slice 5 — PDF to Images (commit "Add NexaNote PDF to image export")
+
+- **Built**: `src/lib/documentTools/pdfToImages.ts`'s
+  `renderPdfPagesToImages` — real client-side rendering, reusing the
+  existing PDF.js infrastructure (`loadPdfjs`, the same
+  `getDocument`/`page.render` pattern `usePdfPageRender` already uses
+  for the PDF viewer) rather than adding any Rust PDF-rendering
+  dependency. Pages render sequentially (one offscreen `<canvas>` at a
+  time, released immediately after `canvas.toBlob()` extracts its
+  bytes) so memory stays bounded; a ref-backed cancel flag is polled
+  between pages for real cancellation. `PdfToImagesView.tsx`: real
+  page count via PDF.js itself, All-pages/custom-range (reusing
+  `parsePageRanges`), a DPI-style quality preset (Screen/Print/High →
+  PDF.js `scale`), PNG/JPEG format with a JPEG quality slider, a real
+  "Rendering page X of Y" progress indicator with Cancel.
+- A new generic Rust command,
+  `save_document_tool_outputs(files: Vec<{fileName, bytes}>)`
+  (`src-tauri/src/document_tools/mod.rs`), writes already-computed
+  bytes into one job directory — reused by any future tool whose real
+  work happens client-side, without a bespoke per-tool Rust command.
+- **Real bug found and fixed while writing the network-request
+  audit**: the test's own filter flagged the `blob:` object URL PDF.js
+  itself loads the file from as an "external" request. Fixed by
+  excluding `blob:`/`data:` explicitly — the same exclusion
+  `e2e/whiteboards.spec.ts`'s own network audit already established;
+  this slice's test now matches that precedent instead of introducing
+  a second, inconsistent filter.
+- **Tests**: 4 new Playwright tests
+  (`e2e/documentToolsPdfToImages.spec.ts`) — no new Rust tests, since
+  there is no new PDF-parsing Rust code (only the generic, thin
+  `save_document_tool_outputs` wrapper).
+- **Gates**: typecheck/lint/fmt/clippy clean; `cargo test` 141 passing
+  (unchanged — no new Rust logic beyond the generic wrapper); `npm run
+  test -- --run` 659 passing (unchanged); `npx playwright test` 121
+  passing (117 prior + 4 new); `npm run build` and `npm run tauri
+  build -- --debug` both succeeded (a new native command was added).
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -370,35 +411,33 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 4 (Images to PDF)
+## Validation gate after this session's Slice 5 (PDF to Images)
 
 - `npx vitest run`: **59 test files, 659 tests, all passing**
-  (unchanged from Slice 3 — no Vitest-covered code touched this slice).
-- `npx playwright test`: **117 tests, all passing** (113 prior + 4 new
-  `e2e/documentToolsImagesToPdf.spec.ts` tests).
+  (unchanged from Slice 4 — no Vitest-covered code touched this slice).
+- `npx playwright test`: **121 tests, all passing** (117 prior + 4 new
+  `e2e/documentToolsPdfToImages.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check`: clean.
 - `cargo clippy --all-targets --all-features -- -D warnings`: clean.
-- `cargo test` (from `src-tauri/`): **141 passing** (131 prior + 10 new
-  `images_to_pdf.rs` tests).
+- `cargo test` (from `src-tauri/`): **141 passing** (unchanged — the
+  one new Rust command, `save_document_tool_outputs`, is a thin
+  generic wrapper around already-tested `write_job_outputs`).
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: succeeded (real `.app`/`.dmg`
   produced) — run because this slice added a new native command
-  (`images_to_pdf`).
+  (`save_document_tool_outputs`).
 
 ## Explicitly NOT started yet this session
 
 Per the directive's own strict priority order — each is a real,
 separate vertical slice, not started, not stubbed:
 
-- PDF to Images (Phase 6) — planned to reuse the existing PDF.js
-  viewer infrastructure client-side (canvas render → PNG/JPEG export),
-  not a new Rust rendering dependency.
-- PDF metadata inspector (Phase 7) — `pdf_quick_info` (added this
-  slice) already covers page count + encryption; the fuller inspector
-  needs title/author/subject/etc., all already available via `lopdf`'s
-  `load_metadata_mem` with zero further dependency work.
+- PDF metadata inspector (Phase 7) — `pdf_quick_info` (added earlier
+  this session) already covers page count + encryption; the fuller
+  inspector needs title/author/subject/etc., all already available via
+  `lopdf`'s `load_metadata_mem` with zero further dependency work.
 - LibreOffice detection (Phase 8) — **real finding, re-confirmed this
   session**: `/Applications/LibreOffice.app` does not exist on this
   machine, `soffice` not on `PATH`. Detection itself can still be

@@ -11,6 +11,7 @@ import { DocumentToolsHomeView } from "../views/DocumentToolsHomeView";
 import { PdfMergeView } from "../views/documentTools/PdfMergeView";
 import { PdfSplitView } from "../views/documentTools/PdfSplitView";
 import { PdfOrganizeView } from "../views/documentTools/PdfOrganizeView";
+import { ImagesToPdfView } from "../views/documentTools/ImagesToPdfView";
 
 /**
  * Route tree, separated from the router wrapper (`AppRouter.tsx`) so tests
@@ -31,6 +32,7 @@ export function AppRoutes() {
         <Route path="/document-tools/pdf-merge" element={<PdfMergeView />} />
         <Route path="/document-tools/pdf-split" element={<PdfSplitView />} />
         <Route path="/document-tools/pdf-organize" element={<PdfOrganizeView />} />
+        <Route path="/document-tools/images-to-pdf" element={<ImagesToPdfView />} />
         <Route path="/settings" element={<SettingsView />} />
       </Route>
     </Routes>

@@ -57,7 +57,8 @@ export function DocumentToolsHomeView() {
             icon={<Images aria-hidden="true" size={18} />}
             title="Images to PDF"
             description="Combine JPEG/PNG images into a single PDF."
-            available={false}
+            available
+            onClick={() => navigate("/document-tools/images-to-pdf")}
           />
           <ToolCard
             icon={<FileImage aria-hidden="true" size={18} />}

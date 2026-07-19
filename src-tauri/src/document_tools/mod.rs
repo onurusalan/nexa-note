@@ -20,6 +20,7 @@
 //! `verify_path_within_root` defense-in-depth pattern
 //! `attachments.rs::resolve_attachment_path` already uses.
 
+pub mod images_to_pdf;
 pub mod merge;
 pub mod organize;
 pub mod split;

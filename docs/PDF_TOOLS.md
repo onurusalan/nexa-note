@@ -295,7 +295,95 @@ what the frontend already prevents.
   architecture remains simple") — a full undo/redo stack was judged not
   simple enough to include this slice.
 
-## Images-to-PDF, PDF-to-Images, Metadata — Not Started
+## Images to PDF — Implemented
+
+`/document-tools/images-to-pdf`. Combines one or more JPEG/PNG/WebP
+images into a single PDF (one image per page), via
+`src-tauri/src/document_tools/images_to_pdf.rs`'s `images_to_pdf`
+command — built directly on `lopdf` object construction, no
+`printpdf` (see [DEPENDENCIES.md](DEPENDENCIES.md) for why that
+dependency was evaluated and rejected).
+
+### How Images Become PDF Pages
+
+Each image becomes an `Image` XObject placed on its own new page via a
+`cm`/`Do` content-stream operator pair (scale + translate, then paint).
+Two embedding paths, chosen by the `quality` option:
+
+- **Lossless** (default): every image, regardless of original format,
+  is decoded and re-embedded as raw RGB8 samples with no filter set.
+  `Document::compress()` (called once before saving) FlateDecodes it —
+  genuinely lossless, at the cost of a PNG/WebP input losing whatever
+  compression it already had (a real, documented trade-off — this
+  tool does not attempt to pass PNG's own zlib stream through
+  directly, since PDF's `FlateDecode`-filtered image XObjects expect
+  raw pixel samples, not a PNG container).
+- **High/Medium/Low**: every image is re-encoded as a fresh baseline
+  JPEG at that quality (90/70/50, via `image::codecs::jpeg::JpegEncoder`
+  — already a dependency, no new crate needed) and embedded with
+  `/Filter /DCTDecode`. `lopdf`'s own `Stream::compress` only touches
+  streams that don't already have a `/Filter`, so these are left
+  untouched by that same `compress()` call — never double-compressed.
+
+### Page Size, Orientation, and Fit
+
+- **Page size**: `Auto` derives the page directly from the image's own
+  pixel dimensions (96 px = 1 inch, a documented simplification — most
+  image formats don't reliably carry real DPI metadata), or a fixed
+  `A4`/`Letter`.
+- **Orientation**: `Auto` (on a fixed page size, swaps to landscape
+  only if the image itself is wider than tall; on `Auto` page size,
+  a no-op — the page already matches the image), `Portrait`, or
+  `Landscape` (both force-swap a fixed page size's own dimensions).
+- **Fit**: `Contain` scales the image uniformly to fit fully inside
+  the page, centered (letterboxed); `Fill` stretches non-uniformly to
+  exactly cover the page — may distort the aspect ratio, a documented
+  trade-off of the simple two-option model this tool exposes (no
+  "cover + crop" third option).
+
+### Validation
+
+Real per-image checks mirroring `attachments.rs`'s own image
+validation exactly (same constants: 25 MB max size, 20,000px max
+dimension, 100,000,000px max total pixels) — a full decode (not just a
+magic-number sniff) confirms genuinely valid, renderable image bytes.
+Rejects anything beyond JPEG/PNG/WebP. At least one image is required;
+at most 200 per operation.
+
+### UI
+
+`ImagesToPdfView.tsx`: select one or more images, reorder via Move up/
+down, remove any, page-size/orientation/fit/quality selects, a
+plain-text output filename, **Create PDF**, then real Open/Reveal/
+Start-another actions.
+
+### Testing
+
+- **Rust** (`images_to_pdf.rs`, 10 tests): decoding a valid PNG and a
+  valid JPEG; rejecting empty/non-image bytes; `Auto` page size
+  deriving correctly from image pixel dimensions; A4 portrait/
+  landscape sizing; `Contain` centering and preserving aspect ratio;
+  `Fill` stretching to the exact page size; a real end-to-end PDF
+  (PNG + JPEG pages) reopening with the right page count.
+- **Playwright** (`e2e/documentToolsImagesToPdf.spec.ts`, WebKit, 4
+  tests): combining two real images into a PDF with non-default
+  options (A4, High quality) applied; removing a selected image; an
+  invalid file rejected with a real inline error; a real
+  network-request audit.
+
+### Known Gaps
+
+- No image preview thumbnails in the selection list (filename/size
+  only) — a real screenshot/rendered preview would need either a
+  client-side decode-to-canvas step or a round-trip through Rust; not
+  built this slice.
+- No margin control (the originating directive's "5.1 Input UI" also
+  lists "Margin selection" — `Contain` fit already avoids images
+  touching the page edge whenever the aspect ratio doesn't exactly
+  match the page's, but there is no independent, user-adjustable
+  margin setting).
+
+## PDF-to-Images, PDF Metadata — Not Started
 
 See [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
 "Known Gaps."

@@ -401,7 +401,7 @@ phases build on earlier phases' schema and architecture.
   audit with non-ASCII text entry, a real clipboard-pasted image
   surviving a full editor remount, and a real rendered PNG thumbnail.
 
-## Phase K — Document Tools (PDF Utility Suite) — **PDF Merge, Split, and Organize complete; everything else not started**
+## Phase K — Document Tools (PDF Utility Suite) — **PDF Merge, Split, Organize, and Images-to-PDF complete; everything else not started**
 
 - **Goal**: a first-class "Document Tools" workspace section (local PDF
   utilities, office conversion, NexaNote export) — see
@@ -425,36 +425,42 @@ phases build on earlier phases' schema and architecture.
   (left/right, accumulating correctly modulo 360)/remove-with-restore
   a single PDF's pages non-destructively, then Export (disabled once
   every page is removed, re-enabled the instant one is restored) — same
-  "no visual thumbnails yet" partial-completeness caveat as Split.
-  `lopdf` added for local, pure-Rust PDF manipulation (see
-  [DEPENDENCIES.md](DEPENDENCIES.md)). Every job's output is written to
-  a dedicated sandboxed `document_tools_output` directory (bytes-in/
-  bytes-out over Tauri IPC, no new filesystem-access capability,
-  no absolute path ever persisted to SQLite).
-- **Explicitly not included this slice**: Images-to-PDF, PDF-to-Images,
-  the PDF metadata inspector, LibreOffice detection, DOC/DOCX-to-PDF,
+  "no visual thumbnails yet" partial-completeness caveat as Split;
+  **Images to PDF** — combine JPEG/PNG/WebP images into one PDF (one
+  image per page) via direct `lopdf` object construction, with real
+  page-size (Auto/A4/Letter)/orientation/fit (Contain/Fill)/quality
+  (Lossless/High/Medium/Low, JPEG re-encode via the already-present
+  `image` crate) options. `lopdf` added for local, pure-Rust PDF
+  manipulation (see [DEPENDENCIES.md](DEPENDENCIES.md)). Every job's
+  output is written to a dedicated sandboxed `document_tools_output`
+  directory (bytes-in/bytes-out over Tauri IPC, no new
+  filesystem-access capability, no absolute path ever persisted to
+  SQLite).
+- **Explicitly not included this slice**: PDF-to-Images, the PDF
+  metadata inspector, LibreOffice detection, DOC/DOCX-to-PDF,
   text-focused PDF-to-DOCX, and NexaNote page export (PDF/DOCX/
   Markdown/HTML/text/JSON) — see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
   "Known Gaps."
 - **Main files/modules**: `src-tauri/src/document_tools/` (`mod.rs`,
-  `merge.rs`, `split.rs`, `organize.rs`), `src/lib/documentTools/`
-  (`jobTypes.ts`, `documentToolsErrors.ts`, `pdfMerge.ts`,
-  `pdfSplit.ts`, `pdfOrganize.ts`, `pageRanges.ts`),
-  `src/components/documentTools/` (`ToolCard.tsx`,
+  `merge.rs`, `split.rs`, `organize.rs`, `images_to_pdf.rs`),
+  `src/lib/documentTools/` (`jobTypes.ts`, `documentToolsErrors.ts`,
+  `pdfMerge.ts`, `pdfSplit.ts`, `pdfOrganize.ts`, `imagesToPdf.ts`,
+  `pageRanges.ts`), `src/components/documentTools/` (`ToolCard.tsx`,
   `ConversionProgress.tsx`, `OutputActions.tsx`,
   `OutputListActions.tsx`, `ConversionError.tsx`),
   `src/views/DocumentToolsHomeView.tsx`,
   `src/views/documentTools/` (`PdfMergeView.tsx`, `PdfSplitView.tsx`,
-  `PdfOrganizeView.tsx`).
+  `PdfOrganizeView.tsx`, `ImagesToPdfView.tsx`).
 - **Database changes**: none — job output is never persisted to
   SQLite, only to a sandboxed filesystem directory (see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)).
-- **Tests**: 30 Rust tests (`src-tauri/src/document_tools/`), 19
-  Vitest tests (`pageRanges.test.ts`), 12 Playwright tests
+- **Tests**: 40 Rust tests (`src-tauri/src/document_tools/`), 19
+  Vitest tests (`pageRanges.test.ts`), 16 Playwright tests
   (`e2e/documentToolsPdfMerge.spec.ts`,
   `e2e/documentToolsPdfSplit.spec.ts`,
-  `e2e/documentToolsPdfOrganize.spec.ts`) — including three real
+  `e2e/documentToolsPdfOrganize.spec.ts`,
+  `e2e/documentToolsImagesToPdf.spec.ts`) — including four real
   network-request audits.
 
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**

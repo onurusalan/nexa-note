@@ -25,6 +25,9 @@ other user content — only repository/process state.
   3. "Add NexaNote PDF page organizer" (non-destructive reorder/
      rotate/remove-with-restore, then Export; partially complete —
      same "no visual thumbnails yet" caveat as Split)
+  4. "Add NexaNote images to PDF" (combine JPEG/PNG/WebP images into
+     one PDF, direct lopdf object construction, no printpdf; page
+     size/orientation/fit/quality options)
 
 ### This session's directive (context for future continuation)
 
@@ -173,6 +176,33 @@ working end-to-end operation").
   (122 prior + 9 new); `npm run test -- --run` 659 passing (unchanged —
   no Vitest-covered code touched this slice); `npx playwright test` 113
   passing (110 prior + 3 new); `npm run build` and `npm run tauri
+  build -- --debug` both succeeded (a new native command was added).
+
+## This session's Slice 4 — Images to PDF (commit "Add NexaNote images to PDF")
+
+- **Built**: `src-tauri/src/document_tools/images_to_pdf.rs`'s
+  `images_to_pdf` command — direct `lopdf` object construction (each
+  image becomes an `Image` XObject on its own page via a `cm`/`Do`
+  content-stream pair), no `printpdf`. `quality: "lossless"` embeds
+  raw RGB8 samples (any input format), relying on
+  `Document::compress()` to FlateDecode; any other quality re-encodes
+  as a fresh baseline JPEG via `image::codecs::jpeg::JpegEncoder`
+  (already a dependency) and embeds with `/Filter /DCTDecode`
+  (`compress()` skips streams that already have a filter, so no
+  double-compression). Page size (`Auto`/`A4`/`Letter`), orientation
+  (`Auto`/`Portrait`/`Landscape`), and fit (`Contain`/`Fill`) are all
+  real, independently tested geometry functions. Validation mirrors
+  `attachments.rs`'s own image checks exactly (same size/dimension/
+  pixel-count constants).
+- **Frontend**: `ImagesToPdfView.tsx` — select images, reorder (Move
+  up/down), remove, four option selects, **Create PDF**, real Open/
+  Reveal/Start-another.
+- **Tests**: 10 new Rust tests, 4 new Playwright tests
+  (`e2e/documentToolsImagesToPdf.spec.ts`).
+- **Gates**: typecheck/lint/fmt/clippy clean; `cargo test` 141 passing
+  (131 prior + 10 new); `npm run test -- --run` 659 passing (unchanged
+  — no Vitest-covered code touched this slice); `npx playwright test`
+  117 passing (113 prior + 4 new); `npm run build` and `npm run tauri
   build -- --debug` both succeeded (a new native command was added).
 
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
@@ -340,29 +370,28 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 3 (PDF Page Organizer)
+## Validation gate after this session's Slice 4 (Images to PDF)
 
 - `npx vitest run`: **59 test files, 659 tests, all passing**
-  (unchanged from Slice 2 — no Vitest-covered code touched this slice).
-- `npx playwright test`: **113 tests, all passing** (110 prior + 3 new
-  `e2e/documentToolsPdfOrganize.spec.ts` tests).
+  (unchanged from Slice 3 — no Vitest-covered code touched this slice).
+- `npx playwright test`: **117 tests, all passing** (113 prior + 4 new
+  `e2e/documentToolsImagesToPdf.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check`: clean.
 - `cargo clippy --all-targets --all-features -- -D warnings`: clean.
-- `cargo test` (from `src-tauri/`): **131 passing** (122 prior + 9 new
-  `organize.rs` tests).
+- `cargo test` (from `src-tauri/`): **141 passing** (131 prior + 10 new
+  `images_to_pdf.rs` tests).
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: succeeded (real `.app`/`.dmg`
   produced) — run because this slice added a new native command
-  (`pdf_organize`).
+  (`images_to_pdf`).
 
 ## Explicitly NOT started yet this session
 
 Per the directive's own strict priority order — each is a real,
 separate vertical slice, not started, not stubbed:
 
-- Images to PDF (Phase 5).
 - PDF to Images (Phase 6) — planned to reuse the existing PDF.js
   viewer infrastructure client-side (canvas render → PNG/JPEG export),
   not a new Rust rendering dependency.

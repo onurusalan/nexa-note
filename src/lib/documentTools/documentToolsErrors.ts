@@ -24,6 +24,14 @@ export function mapDocumentToolError(raw: unknown): string {
       return "One of the selected pages doesn't exist in this PDF.";
     case "invalid_rotation":
       return "Rotation must be in 90-degree steps.";
+    case "no_images_selected":
+      return "Select at least one image.";
+    case "invalid_image":
+      return "One of the selected files isn't a valid image.";
+    case "image_too_large":
+      return "One of the selected images is too large.";
+    case "unsupported_image_type":
+      return "Only JPEG, PNG, and WebP images are supported.";
     case "document_tools_write_failure":
       return "Couldn't write the output file.";
     case "invalid_output_reference":

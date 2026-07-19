@@ -401,6 +401,49 @@ function pdfOrganize(args: {
   return { relativePath, fileName, sizeBytes: fakeBytes.length };
 }
 
+function sniffImageMimeTypeForDocTools(bytes: Uint8Array): string | null {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+function imagesToPdf(args: {
+  images: number[][];
+  options: { pageSize: string; orientation: string; fit: string; quality: string };
+  outputFileName: string;
+}): { relativePath: string; fileName: string; sizeBytes: number } {
+  if (args.images.length === 0) throw "no_images_selected";
+  for (const input of args.images) {
+    const bytes = new Uint8Array(input);
+    if (!sniffImageMimeTypeForDocTools(bytes)) throw "unsupported_image_type";
+  }
+  const jobId = crypto.randomUUID();
+  const fileName = args.outputFileName || "images.pdf";
+  const relativePath = `document_tools_output/${jobId}/${fileName}`;
+  const fakeBytes = new TextEncoder().encode(
+    `%PDF-1.4\n% ${args.images.length} image pages (${args.options.quality})\n`,
+  );
+  documentToolOutputs.set(relativePath, { fileName, sizeBytes: fakeBytes.length });
+  blobUrlsByRelativePath.set(
+    relativePath,
+    URL.createObjectURL(new Blob([fakeBytes], { type: "application/pdf" })),
+  );
+  return { relativePath, fileName, sizeBytes: fakeBytes.length };
+}
+
 export function installFakeTauriInternals(): void {
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -430,6 +473,14 @@ export function installFakeTauriInternals(): void {
             args as {
               bytes: number[];
               pages: { sourcePage: number; rotateBy: number }[];
+              outputFileName: string;
+            },
+          );
+        case "images_to_pdf":
+          return imagesToPdf(
+            args as {
+              images: number[][];
+              options: { pageSize: string; orientation: string; fit: string; quality: string };
               outputFileName: string;
             },
           );

@@ -57,6 +57,7 @@ pub fn run() {
             document_tools::merge::pdf_merge,
             document_tools::split::pdf_split,
             document_tools::organize::pdf_organize,
+            document_tools::images_to_pdf::images_to_pdf,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

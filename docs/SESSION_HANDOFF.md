@@ -129,6 +129,19 @@ other user content — only repository/process state.
       against]; exported `extractInlineText` from `pageContentCodec.ts`
       for reuse rather than duplicating heading-text flattening logic;
       no Rust/migration change. See `docs/TABLE_OF_CONTENTS.md`.)
+  19. "Add NexaNote page metrics" (word/character/reading-time and
+      attachment/audio/whiteboard counts, derived alongside the table
+      of contents via the same `onChange` notifier pattern — never
+      stored; save status itself was already fully implemented before
+      this slice, so this adds only the metrics next to it; word
+      counting via `Intl.Segmenter("tr", ...)` [correct for both
+      Turkish and English, including agglutinated/apostrophe-joined
+      Turkish forms] with a whitespace-split fallback, both paths
+      independently unit-tested by directly removing/breaking
+      `Intl.Segmenter`; reading time floored at 1 minute once any
+      words exist, labeled "~N min read" to signal it's a
+      non-scientific estimate; no Rust/migration change. See
+      `docs/PAGE_METRICS.md`.)
 
 ### This session's directive (context for future continuation)
 
@@ -1115,16 +1128,33 @@ future "save my own board as a template" feature.
   process/LibreOffice/migration/new-native-library change occurred,
   matching stated policy.
 
+## Validation gate after this session's Slice 19 (Page Metrics)
+
+- `npx vitest run`: **69 test files, 796 tests, all passing** (778
+  prior + 18 new `pageMetrics.test.ts` tests).
+- `npx playwright test`: **239 tests, all passing** (236 prior + 8 new
+  `e2e/pageMetrics.spec.ts` tests). No real app bug found this slice —
+  all 8 tests passed on the first run.
+- `npm run lint`: clean.
+- `npx tsc --noEmit`: clean.
+- `cargo fmt --check` / `cargo clippy --all-targets --all-features -- -D
+  warnings` / `cargo test`: **157 passing**, unchanged — no Rust code
+  touched this slice.
+- `npm run build`: succeeded.
+- `npm run tauri build -- --debug`: **not run this slice** — no Rust/
+  process/LibreOffice/migration/new-native-library change occurred,
+  matching stated policy.
+
 ## Explicitly NOT started yet this session
 
 Per the "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH" directive's own
 strict priority order — each is a real, separate vertical slice, not
 started, not stubbed. **Text alignment, content positioning, focus
-mode, reading mode, find and replace, and table of contents (Phases
-1-6 of the new directive) are now complete** — page metrics,
+mode, reading mode, find and replace, table of contents, and page
+metrics (Phases 1-7 of the new directive) are now complete** —
 Page-to-PDF export, Page-to-DOCX export, FTS5 search foundation,
 global search UI, Cmd+K command palette, and the final regression
-audit (Phases 7-14 of the new directive) all remain. From the prior
+audit (Phases 8-14 of the new directive) all remain. From the prior
 directive, DOC/DOCX-to-PDF (blocked) also still remains:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
@@ -1143,9 +1173,9 @@ directive, DOC/DOCX-to-PDF (blocked) also still remains:
   a real layout/print engine, or an OOXML writer covering
   headings/lists/tables/images, materially more work than this slice's
   four implemented formats).
-- Page metrics, Page-to-PDF export, Page-to-DOCX export, FTS5 search
-  foundation, global search UI, Cmd+K command palette (new directive
-  Phases 7-13) — not started.
+- Page-to-PDF export, Page-to-DOCX export, FTS5 search foundation,
+  global search UI, Cmd+K command palette (new directive Phases 8-13)
+  — not started.
 - Final integration/regression audit (new directive Phase 14) —
   explicitly gated on every prior phase being complete first.
 

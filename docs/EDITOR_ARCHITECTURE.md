@@ -707,6 +707,15 @@ workspace preference; hidden during Focus Mode (nonessential
 navigation chrome, same treatment as the sidebar); fully functional
 during Reading Mode. Full design: `docs/TABLE_OF_CONTENTS.md`.
 
+## Page Metrics
+
+Word/character/reading-time and attachment/audio/whiteboard counts,
+derived from the live document alongside the table of contents (same
+`onChange`-driven recompute pattern, same "never stored" rule).
+Word counting uses `Intl.Segmenter` (Turkish locale, correct for both
+Turkish and English text) with a tested whitespace-split fallback. See
+`docs/PAGE_METRICS.md`.
+
 ## Known Limitations (Phase 2B)
 
 - Callout, math, and simple-table blocks are deferred — see "Deferred

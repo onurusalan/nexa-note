@@ -17,6 +17,8 @@ import { useFindReplace } from "../../hooks/useFindReplace";
 import { FindReplacePanel } from "./FindReplacePanel";
 import { useTableOfContents } from "../../hooks/useTableOfContents";
 import { TableOfContentsPanel } from "./TableOfContentsPanel";
+import { usePageMetrics } from "../../hooks/usePageMetrics";
+import { PageMetricsBar } from "./PageMetricsBar";
 import { IconButton } from "../ui/IconButton";
 import { List } from "lucide-react";
 import { filterSuggestionItems, getNexaNoteSlashMenuItems } from "../../lib/slashMenuItems";
@@ -97,6 +99,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
     initialBlocks,
   );
   const tableOfContents = useTableOfContents(editor, initialBlocks);
+  const pageMetrics = usePageMetrics(initialBlocks);
 
   useEffect(() => {
     onEditorReady?.(editor);
@@ -116,6 +119,8 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
   notifyRecoveryDraftChangeRef.current = notifyRecoveryDraftChange;
   const tableOfContentsNotifyChangeRef = useRef(tableOfContents.notifyChange);
   tableOfContentsNotifyChangeRef.current = tableOfContents.notifyChange;
+  const pageMetricsNotifyChangeRef = useRef(pageMetrics.notifyChange);
+  pageMetricsNotifyChangeRef.current = pageMetrics.notifyChange;
 
   // Stable identity across renders (BlockNote re-queries items on every
   // keystroke; a fresh function per render would work but stays cleaner
@@ -219,7 +224,9 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
       data-font-size={fontSize}
       data-reading-mode={readingMode}
     >
-      <div className="flex items-center justify-end gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <PageMetricsBar metrics={pageMetrics.metrics} />
+        <div className="flex items-center gap-3">
         <IconButton
           label={showTableOfContents ? "Hide table of contents" : "Show table of contents"}
           active={showTableOfContents}
@@ -230,6 +237,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
         </IconButton>
         <PageWidthToggle />
         <SaveStatusIndicator status={status} errorMessage={errorMessage} />
+        </div>
       </div>
       <FindReplacePanel state={findReplace} editable={!readingMode} />
       <PageContentColumn ref={editorContainerRef} className="flex-1">
@@ -254,6 +262,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
               notifyChangeRef.current(blocks);
               notifyRecoveryDraftChangeRef.current(blocks);
               tableOfContentsNotifyChangeRef.current(blocks);
+              pageMetricsNotifyChangeRef.current(blocks);
             }}
             onDrop={(event) => {
               const files = Array.from(event.dataTransfer?.files ?? []);

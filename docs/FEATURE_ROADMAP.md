@@ -819,6 +819,51 @@ phases build on earlier phases' schema and architecture.
   themes, preference persistence across reload, a no-external-network-
   requests audit).
 
+## Phase S — Page Metrics and Save Status — **complete**
+
+- **Goal**: a derived word/character/reading-time summary next to the
+  existing save-status indicator. Full design:
+  `docs/PAGE_METRICS.md`.
+- **Save status**: already fully implemented before this slice
+  (`SaveStatusIndicator.tsx` covers Saved/Unsaved/Saving/Error) — no
+  new work needed there; this slice adds the metrics that sit next to
+  it.
+- **Word counting**: `src/lib/editor/pageMetrics.ts`'s `countWords`
+  uses `Intl.Segmenter("tr", { granularity: "word" })`, correct for
+  both Turkish and English text (agglutinated and apostrophe-joined
+  Turkish forms counted as single words); falls back to a plain
+  whitespace split when `Intl.Segmenter` is unavailable or throws —
+  both paths independently unit-tested, not just the primary path
+  assumed reliable.
+- **Character count**: length of the existing `extractPlainText`
+  output, trimmed of leading/trailing whitespace only (internal spaces
+  and block-separating newlines counted, matching most word
+  processors' "characters with spaces").
+  **Reading time**: `Math.max(1, round(wordCount/200))` minutes, `0`
+  for an empty page, labeled with a leading `~` in the UI to signal
+  it's a non-scientific estimate.
+- **Attachment/audio/whiteboard counts**: a plain block-type walk
+  (including nested children); shown only when nonzero.
+- **No side effects**: recomputes only from the editor's own
+  `onChange`, alongside the existing autosave/recovery/table-of-
+  contents notifiers — never itself writes to `page_contents`,
+  `page_versions`, `recovery_drafts`, or `updated_at`.
+- **Main files/modules**: `src/lib/editor/pageMetrics.ts`,
+  `src/hooks/usePageMetrics.ts`,
+  `src/components/editor/PageMetricsBar.tsx`,
+  `src/components/editor/BlockNoteEditor.tsx`.
+- **Database changes**: none — entirely derived at render time.
+- **Tests**: 18 new Vitest unit tests (`pageMetrics.test.ts` —
+  English/Turkish word counting, both fallback paths exercised
+  directly, character counting, reading-time floor and multi-minute
+  cases, attachment/audio/whiteboard counting including nested blocks,
+  confirming an attachment's UUID never contributes to a count), 8 new
+  Playwright tests (`e2e/pageMetrics.spec.ts` — zero-state, live
+  updates while typing, Turkish text, reading-time floor, image
+  counted as an attachment, no interference with save status,
+  visibility during Reading Mode, a no-external-network-requests
+  audit).
+
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 
 - **Goal**: a real, user-reported transcription crash and a real,

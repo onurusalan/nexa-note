@@ -50,6 +50,12 @@ other user content — only repository/process state.
      `docs/PAGE_EXPORT.md` "Known Gaps"; no Rust/Tauri IPC involved at
      all — a plain browser Blob download, reusing the whiteboard
      export feature's own pattern)
+  10. "Add NexaNote user-saved whiteboard templates" (save any open
+      whiteboard as a personal reusable template with a privacy scan +
+      keep/remove choice for page links/local images; full CRUD —
+      list/search/use/edit/duplicate/delete/export/import; extends the
+      previously-reserved `whiteboards.is_template`/`template_category`
+      columns via one new nullable column, migration 0010)
 
 ### This session's directive (context for future continuation)
 
@@ -440,6 +446,78 @@ working end-to-end operation").
 - **Docs**: created `docs/PAGE_EXPORT.md`; updated
   `docs/DOCUMENT_TOOLS_ARCHITECTURE.md` and `docs/FEATURE_ROADMAP.md`.
 
+## This session's Slice 10 — User-Saved Whiteboard Templates (commit "Add NexaNote user-saved whiteboard templates")
+
+- **Extends, never replaces**: `whiteboards.is_template`/
+  `template_category` were reserved-but-unused since migration 0007
+  (built-in template gallery). This slice adds exactly one new column
+  (`template_description`, migration 0010, plain `ADD COLUMN`) and puts
+  the other two to real use for the first time — a template is simply
+  a `whiteboards` row with `is_template = 1`.
+- **Repository**: 6 new `WhiteboardRepository` methods
+  (`listUserTemplates`, `saveWhiteboardAsTemplate`,
+  `updateTemplateMetadata`, `duplicateTemplate`,
+  `deleteTemplatePermanently`, `createWhiteboardFromTemplate`), all
+  built on the existing `whiteboards`/`whiteboard_files` tables — no
+  new table. `saveWhiteboardAsTemplate`/`duplicateTemplate`/
+  `createWhiteboardFromTemplate` each create a **new** row and never
+  mutate their source. `whiteboard_files` rows are duplicated (never
+  physically re-copied — the underlying attachment file is
+  content-addressed and immutable) when the caller opts to keep local
+  images.
+- **Privacy scan** (`src/lib/whiteboard/templatePrivacyScan.ts`): real
+  counts (never fabricated) of page links (`nexanote://page/<uuid>`)
+  and local images (`type: "image"` elements) in a scene, shown to the
+  user only when actually present, with a per-concern keep/remove
+  choice before saving. `stripLocalImages` removes the element
+  entirely rather than leaving a dangling `fileId` — without a copied
+  `whiteboard_files` row it would otherwise render as a permanently
+  broken image.
+- **"Save as template" captures the live canvas**, not a stale
+  autosaved snapshot: `WhiteboardEditorView.tsx`'s handler calls
+  Excalidraw's own `serializeAsJSON` on the open canvas at the moment
+  the dialog opens, so both the privacy scan and the eventual save
+  reflect exactly what's on screen.
+- **UI**: a new "Templates" tab in `WhiteboardsHomeView.tsx` (search,
+  Use/Edit/Duplicate/Export/Delete per card); `TemplatePickerDialog.tsx`
+  ("New from template") now shows a "Your templates" section above the
+  5 built-in ones whenever at least one exists; import reuses
+  Excalidraw's own `loadFromBlob` (same function the editor's own
+  import already used) then prompts for name/description/category via
+  a dedicated dialog.
+- **Real, documented gap**: images embedded in an *imported*
+  `.excalidraw` file are never carried over to the resulting template —
+  there's no `whiteboard_files` source whiteboard id to copy a real
+  attachment file from (the imported file's images live only in
+  Excalidraw's own in-memory `BinaryFiles` map). `ImportTemplateDialog`
+  states this plainly rather than offering a non-functional "keep
+  images" choice. See `docs/USER_WHITEBOARD_TEMPLATES.md` "Known Gaps".
+- **Real bug found and fixed in a first draft of this slice's own
+  Playwright test** (not an app bug): a test asserted a template titled
+  "Unrelated Sketch" wouldn't match a search for "planning" — but its
+  category defaulted to the select's first option, "Planning," so it
+  legitimately matched. Fixed by explicitly selecting a different
+  category ("Software") for that template in the test, not by changing
+  app behavior.
+- **Tests**: 4 new Vitest migration tests (`migration0010.test.ts`), 8
+  new Vitest repository tests (`whiteboardRepository.test.ts`'s
+  "user-saved templates" describe block), 12 new Vitest
+  `templatePrivacyScan.test.ts` tests, 6 new Playwright tests
+  (`e2e/userWhiteboardTemplates.spec.ts`) — full save→use→edit→
+  duplicate→delete→import loop plus a real network-request audit. Full
+  suite after this slice: 63 Vitest files / 703 tests, 144 Playwright
+  tests, all passing.
+- **Docs**: created `docs/USER_WHITEBOARD_TEMPLATES.md`; updated
+  `docs/WHITEBOARD_ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.md`,
+  `docs/FEATURE_ROADMAP.md` (Phase J now "complete, including
+  user-saved templates").
+- **No Rust source changed this slice**, but this slice did add a new
+  migration (0010) — per this session's own standing validation rule,
+  `npm run tauri build -- --debug` is run after any migration
+  regardless of language, to confirm the packaged app boots and
+  migrates a real on-disk database cleanly, not just the Node-based
+  migration test harness.
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -605,33 +683,35 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 9 (NexaNote Page Export)
+## Validation gate after this session's Slice 10 (User-Saved Whiteboard Templates)
 
-- `npx vitest run`: **61 test files, 679 tests, all passing** (659
-  prior + 16 new `exportBlocks.test.ts` + 4 new
-  `PageExportMenu.test.tsx`).
-- `npx playwright test`: **138 tests, all passing** (131 prior + 7 new
-  `e2e/pageExport.spec.ts` tests).
+- `npx vitest run`: **63 test files, 703 tests, all passing** (679
+  prior + 4 new `migration0010.test.ts` + 8 new repository "user-saved
+  templates" tests + 12 new `templatePrivacyScan.test.ts`).
+- `npx playwright test`: **144 tests, all passing** (138 prior + 6 new
+  `e2e/userWhiteboardTemplates.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
-- `cargo fmt --check` / `cargo clippy` / `cargo test`: unchanged from
-  Slice 8 (157 passing) — no Rust code touched this slice.
+- `cargo fmt --check`: clean.
+- `cargo clippy --all-targets --all-features -- -D warnings`: clean.
+- `cargo test` (from `src-tauri/`): **157 passing**, unchanged — no
+  Rust source touched this slice.
 - `npm run build`: succeeded.
-- `npm run tauri build -- --debug`: **not run this slice** — no Rust/
-  process/LibreOffice/migration/new-native-library change occurred
-  (page export is pure TypeScript + a plain browser download), matching
-  this session's own stated policy of only requiring a debug Tauri
-  build after such changes.
+- `npm run tauri build -- --debug`: **run and succeeded** (real
+  `.app`/`.dmg` produced) — per this session's own validation rule,
+  required after any migration regardless of language; this slice
+  added migration 0010.
 
 ## Explicitly NOT started yet this session
 
 Per the directive's own strict priority order — each is a real,
 separate vertical slice, not started, not stubbed. **The entire PDF
 Tools category (Phases 2-7), LibreOffice detection (Phase 8),
-text-focused PDF-to-DOCX (Phase 10), and NexaNote page export for 4 of
-6 formats (Phase 11) are now complete** — only DOC/DOCX-to-PDF
-(Phase 9, blocked), Page-to-PDF/Page-to-DOCX (part of Phase 11), and
-everything after Phase 11 remain:
+text-focused PDF-to-DOCX (Phase 10), NexaNote page export for 4 of 6
+formats (Phase 11), and user-saved whiteboard templates (Phase 12) are
+now complete** — only DOC/DOCX-to-PDF (Phase 9, blocked),
+Page-to-PDF/Page-to-DOCX (part of Phase 11), and everything after
+Phase 12 remain:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
   `/Applications/LibreOffice.app` does not exist on this machine
@@ -649,9 +729,6 @@ everything after Phase 11 remain:
   a real layout/print engine, or an OOXML writer covering
   headings/lists/tables/images, materially more work than this slice's
   four implemented formats).
-- User-saved whiteboard templates (Phase 12) — extends the existing
-  whiteboard architecture (`whiteboards.is_template`/
-  `template_category`, unused so far), does not replace it.
 - Expanded built-in whiteboard template gallery (Phase 13) — 15 more
   templates beyond the existing 5 (Kanban/SWOT/Retro/Mind Map/
   Flowchart).

@@ -54,6 +54,7 @@ export function createInMemoryWhiteboardRepository(): WhiteboardRepository {
         isFavorite: false,
         isTemplate: false,
         templateCategory: null,
+        templateDescription: null,
         thumbnailDataUrl: null,
         createdAt: now(),
         updatedAt: now(),
@@ -128,6 +129,103 @@ export function createInMemoryWhiteboardRepository(): WhiteboardRepository {
     async saveWhiteboardThumbnail(id, thumbnailDataUrl) {
       const board = { ...getOrThrow(id), thumbnailDataUrl };
       boards.set(id, board);
+    },
+    async listUserTemplates() {
+      return Array.from(boards.values())
+        .filter((b) => !b.trashedAt && b.isTemplate)
+        .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+    },
+    async saveWhiteboardAsTemplate(input) {
+      counter += 1;
+      const id = `template-${counter}`;
+      const board: Whiteboard = {
+        id,
+        title: input.title,
+        sceneJson: input.sceneJson,
+        sceneHash: "template-hash",
+        isFavorite: false,
+        isTemplate: true,
+        templateCategory: input.category,
+        templateDescription: input.description,
+        thumbnailDataUrl: null,
+        createdAt: now(),
+        updatedAt: now(),
+        trashedAt: null,
+      };
+      boards.set(id, board);
+      if (input.duplicateFilesFrom) {
+        for (const file of Array.from(files.values())) {
+          if (file.whiteboardId === input.duplicateFilesFrom) {
+            files.set(`${id}:${file.fileId}`, { ...file, whiteboardId: id, createdAt: now() });
+          }
+        }
+      }
+      return board;
+    },
+    async updateTemplateMetadata(id, input) {
+      const existing = getOrThrow(id);
+      if (!existing.isTemplate) throw new Error("not a template");
+      const board = {
+        ...existing,
+        title: input.title,
+        templateCategory: input.category,
+        templateDescription: input.description,
+        updatedAt: now(),
+      };
+      boards.set(id, board);
+      return board;
+    },
+    async duplicateTemplate(id) {
+      const source = getOrThrow(id);
+      if (!source.isTemplate) throw new Error("not a template");
+      counter += 1;
+      const newId = `template-${counter}`;
+      const board: Whiteboard = {
+        ...source,
+        id: newId,
+        title: `${source.title} copy`,
+        createdAt: now(),
+        updatedAt: now(),
+      };
+      boards.set(newId, board);
+      for (const file of Array.from(files.values())) {
+        if (file.whiteboardId === id) {
+          files.set(`${newId}:${file.fileId}`, { ...file, whiteboardId: newId, createdAt: now() });
+        }
+      }
+      return board;
+    },
+    async deleteTemplatePermanently(id) {
+      const existing = getOrThrow(id);
+      if (!existing.isTemplate) throw new Error("not a template");
+      boards.delete(id);
+    },
+    async createWhiteboardFromTemplate(templateId, title) {
+      const template = getOrThrow(templateId);
+      if (!template.isTemplate) throw new Error("not a template");
+      counter += 1;
+      const newId = `whiteboard-${counter}`;
+      const board: Whiteboard = {
+        id: newId,
+        title: title ?? template.title,
+        sceneJson: template.sceneJson,
+        sceneHash: template.sceneHash,
+        isFavorite: false,
+        isTemplate: false,
+        templateCategory: null,
+        templateDescription: null,
+        thumbnailDataUrl: null,
+        createdAt: now(),
+        updatedAt: now(),
+        trashedAt: null,
+      };
+      boards.set(newId, board);
+      for (const file of Array.from(files.values())) {
+        if (file.whiteboardId === templateId) {
+          files.set(`${newId}:${file.fileId}`, { ...file, whiteboardId: newId, createdAt: now() });
+        }
+      }
+      return board;
     },
   };
 }

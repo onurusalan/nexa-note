@@ -1,6 +1,16 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Download, FileJson, Image as ImageIcon, Link2, Loader2, Star, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  BookmarkPlus,
+  Download,
+  FileJson,
+  Image as ImageIcon,
+  Link2,
+  Loader2,
+  Star,
+  Upload,
+} from "lucide-react";
 import { useWhiteboardRepository } from "../app/RepositoryContext";
 import { useWhiteboardAutosave } from "../hooks/useWhiteboardAutosave";
 import { useThemeStore } from "../state/themeStore";
@@ -12,9 +22,14 @@ import { logDevError, toUserMessage } from "../lib/errorMessages";
 // `WhiteboardCanvas` itself relies on — see the handlers below for why
 // *that* component's own dependencies must stay dynamic.
 import { PageLinkPickerDialog } from "../components/whiteboard/PageLinkPickerDialog";
+import {
+  SaveAsTemplateDialog,
+  type SaveAsTemplateSubmission,
+} from "../components/whiteboard/SaveAsTemplateDialog";
 import { makePageLink } from "../lib/whiteboard/pageLink";
 import { loadWhiteboardFiles, persistWhiteboardImageFile } from "../lib/whiteboard/whiteboardImages";
-import type { Whiteboard } from "../domain/whiteboard";
+import { stripLocalImages, stripPageLinks } from "../lib/whiteboard/templatePrivacyScan";
+import { EMPTY_SCENE_JSON, type Whiteboard } from "../domain/whiteboard";
 import type { Page } from "../domain/page";
 import type {
   BinaryFiles,
@@ -73,6 +88,10 @@ export function WhiteboardEditorView() {
   const [importError, setImportError] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkPickerOpen, setLinkPickerOpen] = useState(false);
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [saveTemplateSceneJson, setSaveTemplateSceneJson] = useState(EMPTY_SCENE_JSON);
+  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
   // Fileids already persisted (loaded from `whiteboard_files`, or
   // persisted earlier in this session) — new ones seen in `onFilesChange`
   // are the only ones worth writing to disk again.
@@ -223,6 +242,40 @@ export function WhiteboardEditorView() {
     });
   }
 
+  async function handleOpenSaveAsTemplate() {
+    const api = apiRef.current;
+    if (!api) return;
+    const { serializeAsJSON } = await import("@excalidraw/excalidraw");
+    const sceneJson = serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), "database");
+    setSaveTemplateSceneJson(sceneJson);
+    setTemplateError(null);
+    setSaveTemplateOpen(true);
+  }
+
+  async function handleSaveAsTemplate(submission: SaveAsTemplateSubmission) {
+    if (!whiteboardId) return;
+    setIsSavingTemplate(true);
+    setTemplateError(null);
+    try {
+      let sceneJson = saveTemplateSceneJson;
+      if (!submission.keepPageLinks) sceneJson = stripPageLinks(sceneJson);
+      if (!submission.keepLocalImages) sceneJson = stripLocalImages(sceneJson);
+      await whiteboardRepository.saveWhiteboardAsTemplate({
+        title: submission.title,
+        description: submission.description.length > 0 ? submission.description : null,
+        category: submission.category,
+        sceneJson,
+        duplicateFilesFrom: submission.keepLocalImages ? whiteboardId : null,
+      });
+      setSaveTemplateOpen(false);
+    } catch (error) {
+      logDevError("WhiteboardEditorView.saveAsTemplate", error);
+      setTemplateError(toUserMessage(error));
+    } finally {
+      setIsSavingTemplate(false);
+    }
+  }
+
   function handleOpenLinkPicker() {
     const api = apiRef.current;
     if (!api) return;
@@ -336,6 +389,9 @@ export function WhiteboardEditorView() {
           <IconButton label="Link selection to page" onClick={handleOpenLinkPicker}>
             <Link2 aria-hidden="true" size={16} />
           </IconButton>
+          <IconButton label="Save as template" onClick={() => void handleOpenSaveAsTemplate()}>
+            <BookmarkPlus aria-hidden="true" size={16} />
+          </IconButton>
           {whiteboard && (
             <IconButton
               label={whiteboard.isFavorite ? "Remove from favorites" : "Add to favorites"}
@@ -350,11 +406,19 @@ export function WhiteboardEditorView() {
           )}
         </div>
       </div>
-      {(exportError || importError || linkError) && (
+      {(exportError || importError || linkError || templateError) && (
         <p role="alert" className="border-b border-border px-3 py-1.5 text-xs text-destructive">
-          {exportError ?? importError ?? linkError}
+          {exportError ?? importError ?? linkError ?? templateError}
         </p>
       )}
+      <SaveAsTemplateDialog
+        open={saveTemplateOpen}
+        sourceTitle={whiteboard?.title ?? ""}
+        sceneJson={saveTemplateSceneJson}
+        isSaving={isSavingTemplate}
+        onCancel={() => setSaveTemplateOpen(false)}
+        onSave={(submission) => void handleSaveAsTemplate(submission)}
+      />
       <div className="min-h-0 flex-1">
         {state.status === "ready" && (
           <Suspense

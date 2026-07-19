@@ -348,7 +348,7 @@ phases build on earlier phases' schema and architecture.
   present) + 2 existing Playwright tests updated to expect "Table" in
   the slash menu.
 
-## Phase J — Offline Whiteboards — **complete except user-saved templates**
+## Phase J — Offline Whiteboards — **complete, including user-saved templates**
 
 - **Goal**: a real, offline, Miro-like infinite canvas — full-page
   whiteboards with create/draw/autosave/favorite/trash, verified to
@@ -376,30 +376,48 @@ phases build on earlier phases' schema and architecture.
   Retrospective, Mind Map, Flowchart Starter). Lazy-loaded throughout so
   Excalidraw's bundle is never parsed unless a whiteboard is actually
   opened.
+- **User-saved templates** (added a later session): save any open
+  whiteboard as a personal, reusable template
+  (name/description/category), with a privacy scan + keep/remove
+  choice for page links and local images before saving; a Templates
+  tab (search, Use/Edit/Duplicate/Export/Delete); the "New from
+  template" picker lists user templates above the built-in gallery;
+  import an `.excalidraw` file directly as a new template. Extends
+  (never replaces) the `whiteboards.is_template`/`template_category`
+  columns reserved above — see
+  [USER_WHITEBOARD_TEMPLATES.md](USER_WHITEBOARD_TEMPLATES.md).
 - **Explicitly not included** (see
-  [WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md#known-gaps--deferred-scope)):
-  saving one of your own whiteboards as a reusable user template.
-  `whiteboards.is_template`/`template_category` exist in the schema for
-  this, unused so far.
+  [USER_WHITEBOARD_TEMPLATES.md](USER_WHITEBOARD_TEMPLATES.md#known-gaps)):
+  images embedded in an *imported* `.excalidraw` file are never carried
+  over to the resulting template (no source `whiteboard_files` to copy
+  from); templates have no thumbnail generation of their own yet.
 - **Main files/modules**: `src/db/migrations/0007_whiteboards.ts`,
   `0008_whiteboard_files.ts`, `0009_whiteboard_thumbnails.ts`,
+  `0010_whiteboard_template_description.ts`,
   `src/domain/whiteboard.ts`, `src/repositories/whiteboardRepository.ts`,
-  `src/hooks/useWhiteboards.ts`, `src/hooks/useWhiteboardAutosave.ts`,
+  `src/hooks/useWhiteboards.ts`, `src/hooks/useUserTemplates.ts`,
+  `src/hooks/useWhiteboardAutosave.ts`,
   `src/components/whiteboard/` (`WhiteboardCanvas.tsx`,
   `PageLinkPickerDialog.tsx`, `WhiteboardPickerDialog.tsx`,
-  `TemplatePickerDialog.tsx`), `src/lib/whiteboard/` (`pageLink.ts`,
-  `whiteboardExportImport.ts`, `whiteboardImages.ts`,
-  `whiteboardThumbnail.ts`, `templates.ts`),
-  `src/lib/blocks/whiteboardBlock.tsx`,
+  `TemplatePickerDialog.tsx`, `SaveAsTemplateDialog.tsx`,
+  `EditTemplateMetadataDialog.tsx`, `ImportTemplateDialog.tsx`),
+  `src/lib/whiteboard/` (`pageLink.ts`, `whiteboardExportImport.ts`,
+  `whiteboardImages.ts`, `whiteboardThumbnail.ts`, `templates.ts`,
+  `templatePrivacyScan.ts`), `src/lib/blocks/whiteboardBlock.tsx`,
   `src/views/WhiteboardsHomeView.tsx`, `src/views/WhiteboardEditorView.tsx`.
-- **Database changes**: migrations `0007`/`0008`/`0009` (all additive
-  only — `0008` a new table, `0009` a single nullable `ADD COLUMN`).
-- **Tests**: 18 Vitest migration tests (0007/0008/0009), 27 Vitest
-  repository tests, 5 Vitest `pageLink` tests, 5 Vitest `templates`
-  tests, 15 Playwright tests across `e2e/whiteboards.spec.ts` and
-  `e2e/whiteboardBlock.spec.ts` — including a real network-request
-  audit with non-ASCII text entry, a real clipboard-pasted image
-  surviving a full editor remount, and a real rendered PNG thumbnail.
+- **Database changes**: migrations `0007`/`0008`/`0009`/`0010` (all
+  additive only — `0008` a new table, `0009`/`0010` a single nullable
+  `ADD COLUMN` each).
+- **Tests**: 22 Vitest migration tests (0007/0008/0009/0010), 35 Vitest
+  repository tests (27 prior + 8 new template methods), 5 Vitest
+  `pageLink` tests, 5 Vitest `templates` tests, 12 Vitest
+  `templatePrivacyScan` tests, 21 Playwright tests across
+  `e2e/whiteboards.spec.ts`, `e2e/whiteboardBlock.spec.ts`, and
+  `e2e/userWhiteboardTemplates.spec.ts` — including a real
+  network-request audit with non-ASCII text entry, a real
+  clipboard-pasted image surviving a full editor remount, a real
+  rendered PNG thumbnail, and a real save-as-template → use →
+  edit/duplicate/delete → import loop.
 
 ## Phase K — Document Tools (PDF Utility Suite) — **Full PDF Tools suite, LibreOffice detection, text-focused PDF-to-DOCX, and NexaNote page export (4 of 6 formats) complete; DOC/DOCX-to-PDF conversion and Page-to-PDF/Page-to-DOCX not started**
 

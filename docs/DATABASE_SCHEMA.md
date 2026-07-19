@@ -34,7 +34,13 @@ fully additive) mapping a whiteboard's local pasted/dropped images to
 physical files stored through the same attachment-import pipeline, and
 **added a nullable `thumbnail_data_url` column to `whiteboards`**
 (migration `0009_whiteboard_thumbnails`, a plain `ADD COLUMN`) caching
-a small locally-rendered PNG preview of the whiteboard's scene.
+a small locally-rendered PNG preview of the whiteboard's scene. **A
+later session added a nullable `template_description` column to
+`whiteboards`** (migration `0010_whiteboard_template_description`, a
+plain `ADD COLUMN`) to support user-saved templates — see
+[USER_WHITEBOARD_TEMPLATES.md](USER_WHITEBOARD_TEMPLATES.md). This put
+the previously-reserved `is_template`/`template_category` columns
+(from migration `0007`) to use for the first time.
 `application_settings` and `search_index` remain design-only, not yet
 created by any migration.
 

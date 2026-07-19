@@ -34,5 +34,15 @@ export function createStubWhiteboardRepository(
     linkPageWhiteboard: overrides.linkPageWhiteboard ?? (() => Promise.resolve()),
     saveWhiteboardThumbnail:
       overrides.saveWhiteboardThumbnail ?? notImplemented("saveWhiteboardThumbnail"),
+    listUserTemplates: overrides.listUserTemplates ?? notImplemented("listUserTemplates"),
+    saveWhiteboardAsTemplate:
+      overrides.saveWhiteboardAsTemplate ?? notImplemented("saveWhiteboardAsTemplate"),
+    updateTemplateMetadata:
+      overrides.updateTemplateMetadata ?? notImplemented("updateTemplateMetadata"),
+    duplicateTemplate: overrides.duplicateTemplate ?? notImplemented("duplicateTemplate"),
+    deleteTemplatePermanently:
+      overrides.deleteTemplatePermanently ?? notImplemented("deleteTemplatePermanently"),
+    createWhiteboardFromTemplate:
+      overrides.createWhiteboardFromTemplate ?? notImplemented("createWhiteboardFromTemplate"),
   };
 }

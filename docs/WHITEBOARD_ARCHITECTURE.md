@@ -420,20 +420,25 @@ every template has more than one element.
   already accepted an initial scene from the core slice; only
   `useWhiteboards`' `createWhiteboard` hook needed widening to pass
   those two optional arguments through.
-- `whiteboards.is_template`/`template_category` remain deliberately
-  unused: they exist for a possible future "save my own whiteboard as
-  a reusable template" feature, which is a materially different,
-  separate feature from a static built-in gallery and out of scope
-  this session (see "Known Gaps").
+- `whiteboards.is_template`/`template_category` were reserved (unused)
+  when the built-in gallery above shipped, and are now used by
+  **user-saved templates** — see
+  [USER_WHITEBOARD_TEMPLATES.md](USER_WHITEBOARD_TEMPLATES.md).
+
+## User-Saved Templates
+
+Turning one of *your own* whiteboards into a reusable template — a
+materially different, separate feature from the static built-in
+gallery above. Full details, including the privacy-scan/strip flow for
+page links and local images, in
+[USER_WHITEBOARD_TEMPLATES.md](USER_WHITEBOARD_TEMPLATES.md).
 
 ## Known Gaps / Deferred Scope
 
-Explicitly not implemented this session, and not silently stubbed:
-
-- **User-saved templates** — turning one of *your own* whiteboards
-  into a reusable template (as opposed to the 5 static built-in ones
-  above). `whiteboards.is_template`/`template_category` exist in the
-  schema for this, unused so far.
+Explicitly not implemented, and not silently stubbed — see
+[USER_WHITEBOARD_TEMPLATES.md](USER_WHITEBOARD_TEMPLATES.md) "Known
+Gaps" for user-template-specific gaps (e.g. imported images are not
+carried over).
 
 ## Testing
 

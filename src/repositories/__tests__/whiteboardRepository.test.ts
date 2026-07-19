@@ -299,4 +299,182 @@ describe("whiteboardRepository", () => {
       expect(rows).toEqual([{ whiteboard_id: second.id }]);
     });
   });
+
+  describe("user-saved templates (Phase 12)", () => {
+    it("saveWhiteboardAsTemplate creates a new template row and leaves the source whiteboard untouched", async () => {
+      const source = await repo.createWhiteboard("My board", WHITEBOARD_TEMPLATES[0].sceneJson);
+      const template = await repo.saveWhiteboardAsTemplate({
+        title: "My template",
+        description: "A real description",
+        category: "Planning",
+        sceneJson: source.sceneJson,
+        duplicateFilesFrom: null,
+      });
+      expect(template.id).not.toBe(source.id);
+      expect(template.isTemplate).toBe(true);
+      expect(template.templateCategory).toBe("Planning");
+      expect(template.templateDescription).toBe("A real description");
+      expect(template.sceneJson).toBe(source.sceneJson);
+
+      const untouchedSource = await repo.getWhiteboardById(source.id);
+      expect(untouchedSource.isTemplate).toBe(false);
+      expect(untouchedSource.title).toBe("My board");
+    });
+
+    it("listUserTemplates lists only templates, excludes ordinary whiteboards and trashed templates", async () => {
+      await repo.createWhiteboard("Ordinary board");
+      const template = await repo.saveWhiteboardAsTemplate({
+        title: "Template A",
+        description: null,
+        category: null,
+        sceneJson: EMPTY_SCENE_JSON,
+        duplicateFilesFrom: null,
+      });
+      const list = await repo.listUserTemplates();
+      expect(list.map((t) => t.id)).toEqual([template.id]);
+    });
+
+    it("saveWhiteboardAsTemplate duplicates whiteboard_files rows when duplicateFilesFrom is given", async () => {
+      const source = await repo.createWhiteboard("Board with an image");
+      await repo.saveWhiteboardFile({
+        whiteboardId: source.id,
+        fileId: "file-1",
+        relativePath: "attachments/aa/bb/hash.png",
+        mimeType: "image/png",
+        sizeBytes: 100,
+        sha256: "a".repeat(64),
+        width: 10,
+        height: 10,
+      });
+      const template = await repo.saveWhiteboardAsTemplate({
+        title: "Template with image",
+        description: null,
+        category: null,
+        sceneJson: source.sceneJson,
+        duplicateFilesFrom: source.id,
+      });
+      const templateFiles = await repo.listWhiteboardFiles(template.id);
+      expect(templateFiles).toHaveLength(1);
+      expect(templateFiles[0].fileId).toBe("file-1");
+      expect(templateFiles[0].relativePath).toBe("attachments/aa/bb/hash.png");
+      // The source's own files row is untouched, not moved.
+      const sourceFiles = await repo.listWhiteboardFiles(source.id);
+      expect(sourceFiles).toHaveLength(1);
+    });
+
+    it("updateTemplateMetadata updates title/description/category and refuses on a non-template", async () => {
+      const template = await repo.saveWhiteboardAsTemplate({
+        title: "Old title",
+        description: "Old description",
+        category: "Planning",
+        sceneJson: EMPTY_SCENE_JSON,
+        duplicateFilesFrom: null,
+      });
+      const updated = await repo.updateTemplateMetadata(template.id, {
+        title: "New title",
+        description: "New description",
+        category: "Business",
+      });
+      expect(updated.title).toBe("New title");
+      expect(updated.templateDescription).toBe("New description");
+      expect(updated.templateCategory).toBe("Business");
+
+      const board = await repo.createWhiteboard();
+      await expect(
+        repo.updateTemplateMetadata(board.id, { title: "X", description: null, category: null }),
+      ).rejects.toThrow();
+    });
+
+    it("duplicateTemplate deep-copies scene and files into a new template titled '<title> copy'", async () => {
+      const template = await repo.saveWhiteboardAsTemplate({
+        title: "Original",
+        description: "desc",
+        category: "Software",
+        sceneJson: WHITEBOARD_TEMPLATES[0].sceneJson,
+        duplicateFilesFrom: null,
+      });
+      await repo.saveWhiteboardFile({
+        whiteboardId: template.id,
+        fileId: "file-1",
+        relativePath: "attachments/aa/bb/hash.png",
+        mimeType: "image/png",
+        sizeBytes: 100,
+        sha256: "a".repeat(64),
+        width: 10,
+        height: 10,
+      });
+
+      const copy = await repo.duplicateTemplate(template.id);
+      expect(copy.id).not.toBe(template.id);
+      expect(copy.title).toBe("Original copy");
+      expect(copy.isTemplate).toBe(true);
+      expect(copy.templateCategory).toBe("Software");
+      expect(copy.sceneJson).toBe(template.sceneJson);
+      const copyFiles = await repo.listWhiteboardFiles(copy.id);
+      expect(copyFiles.map((f) => f.fileId)).toEqual(["file-1"]);
+
+      const board = await repo.createWhiteboard();
+      await expect(repo.duplicateTemplate(board.id)).rejects.toThrow();
+    });
+
+    it("deleteTemplatePermanently removes the row immediately, with no Trash step, and refuses on a non-template", async () => {
+      const template = await repo.saveWhiteboardAsTemplate({
+        title: "Doomed template",
+        description: null,
+        category: null,
+        sceneJson: EMPTY_SCENE_JSON,
+        duplicateFilesFrom: null,
+      });
+      await repo.deleteTemplatePermanently(template.id);
+      await expect(repo.getWhiteboardById(template.id)).rejects.toBeInstanceOf(WhiteboardNotFoundError);
+
+      const board = await repo.createWhiteboard();
+      await expect(repo.deleteTemplatePermanently(board.id)).rejects.toThrow();
+      // The ordinary whiteboard must survive the refused call.
+      await expect(repo.getWhiteboardById(board.id)).resolves.toBeTruthy();
+    });
+
+    it("createWhiteboardFromTemplate creates a brand-new ordinary whiteboard and never mutates the template", async () => {
+      const template = await repo.saveWhiteboardAsTemplate({
+        title: "Starter",
+        description: null,
+        category: null,
+        sceneJson: WHITEBOARD_TEMPLATES[0].sceneJson,
+        duplicateFilesFrom: null,
+      });
+      await repo.saveWhiteboardFile({
+        whiteboardId: template.id,
+        fileId: "file-1",
+        relativePath: "attachments/aa/bb/hash.png",
+        mimeType: "image/png",
+        sizeBytes: 100,
+        sha256: "a".repeat(64),
+        width: 10,
+        height: 10,
+      });
+
+      const created = await repo.createWhiteboardFromTemplate(template.id, "My new board");
+      expect(created.id).not.toBe(template.id);
+      expect(created.title).toBe("My new board");
+      expect(created.isTemplate).toBe(false);
+      expect(created.sceneJson).toBe(template.sceneJson);
+      const createdFiles = await repo.listWhiteboardFiles(created.id);
+      expect(createdFiles.map((f) => f.fileId)).toEqual(["file-1"]);
+
+      const listed = await repo.listWhiteboards();
+      expect(listed.map((w) => w.id)).toContain(created.id);
+
+      const untouchedTemplate = await repo.getWhiteboardById(template.id);
+      expect(untouchedTemplate.title).toBe("Starter");
+      expect(untouchedTemplate.isTemplate).toBe(true);
+
+      const defaulted = await repo.createWhiteboardFromTemplate(template.id);
+      expect(defaulted.title).toBe("Starter");
+    });
+
+    it("createWhiteboardFromTemplate refuses on a non-template id", async () => {
+      const board = await repo.createWhiteboard();
+      await expect(repo.createWhiteboardFromTemplate(board.id)).rejects.toThrow();
+    });
+  });
 });

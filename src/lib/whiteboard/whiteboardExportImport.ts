@@ -66,6 +66,19 @@ export async function exportWhiteboardAsSvg(
   triggerDownload(blob, `${sanitizeFilename(title)}.svg`);
 }
 
+/**
+ * Downloads an already-serialized scene (e.g. a saved template's own
+ * `scene_json`, or a whiteboard's) directly as a `.excalidraw` file —
+ * no live Excalidraw canvas/API required, since the string is already
+ * in the exact format `exportWhiteboardAsExcalidrawFile` itself
+ * produces via `serializeAsJSON`. Used by the template manager, where
+ * there's no open canvas to read `elements`/`appState`/`files` from.
+ */
+export function exportSceneJsonAsExcalidrawFile(sceneJson: string, title: string): void {
+  const blob = new Blob([sceneJson], { type: "application/json" });
+  triggerDownload(blob, `${sanitizeFilename(title)}.excalidraw`);
+}
+
 function sanitizeFilename(title: string): string {
   const trimmed = title.trim() || "whiteboard";
   return trimmed.replace(/[/\\?%*:|"<>]/g, "-").slice(0, 120);

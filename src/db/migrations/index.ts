@@ -8,6 +8,7 @@ import { migration0006AudioAttachments } from "./0006_audio_attachments";
 import { migration0007Whiteboards } from "./0007_whiteboards";
 import { migration0008WhiteboardFiles } from "./0008_whiteboard_files";
 import { migration0009WhiteboardThumbnails } from "./0009_whiteboard_thumbnails";
+import { migration0010WhiteboardTemplateDescription } from "./0010_whiteboard_template_description";
 
 /**
  * All migrations, in the order they must be considered by the runner.
@@ -30,4 +31,5 @@ export const migrations: readonly Migration[] = [
   migration0007Whiteboards,
   migration0008WhiteboardFiles,
   migration0009WhiteboardThumbnails,
+  migration0010WhiteboardTemplateDescription,
 ];

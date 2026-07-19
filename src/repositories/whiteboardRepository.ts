@@ -81,6 +81,39 @@ export interface WhiteboardRepository {
    * content change the "recently updated" sort should react to.
    */
   saveWhiteboardThumbnail(id: string, thumbnailDataUrl: string): Promise<void>;
+
+  /** User-saved templates (Phase 12) — see docs/USER_WHITEBOARD_TEMPLATES.md. Newest-updated first, excluding trashed. */
+  listUserTemplates(): Promise<Whiteboard[]>;
+  /**
+   * Creates a **new** whiteboard row (`is_template = 1`) from
+   * `sceneJson` — never mutates the source whiteboard. `sceneJson` is
+   * whatever the caller decided to save (already stripped of page
+   * links/local images if the user chose "Remove" in the privacy
+   * prompt — see `templatePrivacyScan.ts`). If `duplicateFilesFrom` is
+   * given, every `whiteboard_files` row for that whiteboard id is
+   * copied to the new template's id (same `relative_path` — the
+   * underlying attachment file is content-addressed and immutable, so
+   * multiple whiteboard/template rows can safely reference it without
+   * copying bytes).
+   */
+  saveWhiteboardAsTemplate(input: {
+    title: string;
+    description: string | null;
+    category: string | null;
+    sceneJson: string;
+    duplicateFilesFrom: string | null;
+  }): Promise<Whiteboard>;
+  /** Updates a template's own metadata — never touches `scene_json`. Throws if `id` is not a template. */
+  updateTemplateMetadata(
+    id: string,
+    input: { title: string; description: string | null; category: string | null },
+  ): Promise<Whiteboard>;
+  /** Deep-copies a template (scene + `whiteboard_files` rows) into a new template row titled "<title> copy". */
+  duplicateTemplate(id: string): Promise<Whiteboard>;
+  /** Permanently deletes a template and its `whiteboard_files` rows. Templates have no Trash step — deletion is immediate, gated only by a UI confirmation dialog. Throws if `id` is not a template. */
+  deleteTemplatePermanently(id: string): Promise<void>;
+  /** Creates a brand-new ordinary whiteboard (`is_template = 0`) from a template's current scene — the "Use this template" action. Never mutates the template. */
+  createWhiteboardFromTemplate(templateId: string, title?: string): Promise<Whiteboard>;
 }
 
 async function withErrorWrapping<T>(fn: () => Promise<T>): Promise<T> {
@@ -149,6 +182,36 @@ async function insertRevision(
   });
 }
 
+async function copyWhiteboardFiles(
+  driver: SqlDriver,
+  fromWhiteboardId: string,
+  toWhiteboardId: string,
+): Promise<void> {
+  const rows = await driver.select<unknown>("SELECT * FROM whiteboard_files WHERE whiteboard_id = ?", [
+    fromWhiteboardId,
+  ]);
+  const files = rows.map(parseWhiteboardFileRow);
+  const now = nowIso();
+  for (const file of files) {
+    await driver.execute(
+      `INSERT INTO whiteboard_files
+         (whiteboard_id, file_id, relative_path, mime_type, size_bytes, sha256, width, height, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        toWhiteboardId,
+        file.fileId,
+        file.relativePath,
+        file.mimeType,
+        file.sizeBytes,
+        file.sha256,
+        file.width,
+        file.height,
+        now,
+      ],
+    );
+  }
+}
+
 export function createWhiteboardRepository(driver: SqlDriver): WhiteboardRepository {
   return {
     listWhiteboards: () =>
@@ -183,8 +246,8 @@ export function createWhiteboardRepository(driver: SqlDriver): WhiteboardReposit
         const finalScene = sceneJson ?? EMPTY_SCENE_JSON;
         const sceneHash = await computeSceneHash(finalScene);
         await driver.execute(
-          `INSERT INTO whiteboards (id, title, scene_json, scene_hash, is_favorite, is_template, template_category, created_at, updated_at, trashed_at)
-           VALUES (?, ?, ?, ?, 0, 0, NULL, ?, ?, NULL)`,
+          `INSERT INTO whiteboards (id, title, scene_json, scene_hash, is_favorite, is_template, template_category, template_description, created_at, updated_at, trashed_at)
+           VALUES (?, ?, ?, ?, 0, 0, NULL, NULL, ?, ?, NULL)`,
           [id, finalTitle, finalScene, sceneHash, now, now],
         );
         return parseWhiteboardRow(await getWhiteboardRowOrThrow(driver, id));
@@ -354,6 +417,98 @@ export function createWhiteboardRepository(driver: SqlDriver): WhiteboardReposit
           thumbnailDataUrl,
           id,
         ]);
+      }),
+
+    listUserTemplates: () =>
+      withErrorWrapping(async () => {
+        const rows = await driver.select<unknown>(
+          "SELECT * FROM whiteboards WHERE trashed_at IS NULL AND is_template = 1 ORDER BY updated_at DESC, rowid DESC",
+        );
+        return rows.map(parseWhiteboardRow);
+      }),
+
+    saveWhiteboardAsTemplate: (input) =>
+      withErrorWrapping(async () => {
+        const id = generateId();
+        const now = nowIso();
+        const sceneHash = await computeSceneHash(input.sceneJson);
+        await driver.execute(
+          `INSERT INTO whiteboards
+             (id, title, scene_json, scene_hash, is_favorite, is_template, template_category, template_description, created_at, updated_at, trashed_at)
+           VALUES (?, ?, ?, ?, 0, 1, ?, ?, ?, ?, NULL)`,
+          [id, input.title, input.sceneJson, sceneHash, input.category, input.description, now, now],
+        );
+        if (input.duplicateFilesFrom) {
+          await copyWhiteboardFiles(driver, input.duplicateFilesFrom, id);
+        }
+        return parseWhiteboardRow(await getWhiteboardRowOrThrow(driver, id));
+      }),
+
+    updateTemplateMetadata: (id, input) =>
+      withErrorWrapping(async () => {
+        const existing = parseWhiteboardRow(await getWhiteboardRowOrThrow(driver, id));
+        if (!existing.isTemplate) {
+          throw new DatabaseError("Refusing to update template metadata on a non-template whiteboard");
+        }
+        const now = nowIso();
+        await driver.execute(
+          "UPDATE whiteboards SET title = ?, template_category = ?, template_description = ?, updated_at = ? WHERE id = ?",
+          [input.title, input.category, input.description, now, id],
+        );
+        return parseWhiteboardRow(await getWhiteboardRowOrThrow(driver, id));
+      }),
+
+    duplicateTemplate: (id) =>
+      withErrorWrapping(async () => {
+        const source = parseWhiteboardRow(await getWhiteboardRowOrThrow(driver, id));
+        if (!source.isTemplate) {
+          throw new DatabaseError("Refusing to duplicate a non-template whiteboard as a template");
+        }
+        const newId = generateId();
+        const now = nowIso();
+        await driver.execute(
+          `INSERT INTO whiteboards
+             (id, title, scene_json, scene_hash, is_favorite, is_template, template_category, template_description, created_at, updated_at, trashed_at)
+           VALUES (?, ?, ?, ?, 0, 1, ?, ?, ?, ?, NULL)`,
+          [
+            newId,
+            `${source.title} copy`,
+            source.sceneJson,
+            source.sceneHash,
+            source.templateCategory,
+            source.templateDescription,
+            now,
+            now,
+          ],
+        );
+        await copyWhiteboardFiles(driver, id, newId);
+        return parseWhiteboardRow(await getWhiteboardRowOrThrow(driver, newId));
+      }),
+
+    deleteTemplatePermanently: (id) =>
+      withErrorWrapping(async () => {
+        const existing = parseWhiteboardRow(await getWhiteboardRowOrThrow(driver, id));
+        if (!existing.isTemplate) {
+          throw new DatabaseError("Refusing to delete a non-template whiteboard via deleteTemplatePermanently");
+        }
+        await driver.execute("DELETE FROM whiteboards WHERE id = ?", [id]);
+      }),
+
+    createWhiteboardFromTemplate: (templateId, title) =>
+      withErrorWrapping(async () => {
+        const template = parseWhiteboardRow(await getWhiteboardRowOrThrow(driver, templateId));
+        if (!template.isTemplate) {
+          throw new DatabaseError("Refusing to create a whiteboard from a non-template whiteboard");
+        }
+        const newId = generateId();
+        const now = nowIso();
+        await driver.execute(
+          `INSERT INTO whiteboards (id, title, scene_json, scene_hash, is_favorite, is_template, template_category, template_description, created_at, updated_at, trashed_at)
+           VALUES (?, ?, ?, ?, 0, 0, NULL, NULL, ?, ?, NULL)`,
+          [newId, title ?? template.title, template.sceneJson, template.sceneHash, now, now],
+        );
+        await copyWhiteboardFiles(driver, templateId, newId);
+        return parseWhiteboardRow(await getWhiteboardRowOrThrow(driver, newId));
       }),
   };
 }

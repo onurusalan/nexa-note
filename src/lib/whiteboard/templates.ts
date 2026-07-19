@@ -104,6 +104,24 @@ export interface WhiteboardTemplate {
   sceneJson: string;
 }
 
+/**
+ * Shared category vocabulary for both built-in and user-saved templates
+ * (`whiteboards.template_category`, migration 0007) — a free-text
+ * column, but the UI only ever offers this fixed list plus "Other" so
+ * the template manager's category filter stays meaningful instead of
+ * accumulating one-off strings.
+ */
+export const TEMPLATE_CATEGORIES = [
+  "Planning",
+  "Business",
+  "Software",
+  "Education",
+  "Meetings",
+  "Brainstorming",
+  "Other",
+] as const;
+export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
+
 function kanbanBoard(): WhiteboardTemplate {
   const columns = [
     { title: "To Do", x: 60, color: "#ffc9c9" },

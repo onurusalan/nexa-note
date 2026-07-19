@@ -128,6 +128,26 @@ function tableCellText(cell: unknown): string {
 function tableCellPlainText(cell: unknown): string {
   return inlineToPlainText(tableCellInline(cell));
 }
+function tableCellAlign(cell: unknown): string | null {
+  if (cell && typeof cell === "object" && !Array.isArray(cell)) {
+    const props = (cell as { props?: { textAlignment?: unknown } }).props;
+    return textAlignStyleValue(props?.textAlignment);
+  }
+  return null;
+}
+
+const VALID_TEXT_ALIGNMENTS = new Set(["left", "center", "right", "justify"]);
+
+/** Returns a CSS `text-align` value for a non-default, valid alignment prop, or `null` for "left"/missing/invalid — HTML export never emits a redundant/unsafe style attribute. */
+function textAlignStyleValue(value: unknown): string | null {
+  if (typeof value !== "string" || value === "left" || !VALID_TEXT_ALIGNMENTS.has(value)) return null;
+  return value;
+}
+
+function textAlignAttr(props: Record<string, unknown> | undefined): string {
+  const align = textAlignStyleValue(props?.textAlignment);
+  return align ? ` style="text-align:${align}"` : "";
+}
 
 function fileLabel(props: Record<string, unknown> | undefined, kind: string): string {
   const name = typeof props?.name === "string" && props.name ? props.name : null;
@@ -310,29 +330,44 @@ function blockToHtml(block: EditorBlock, imageDataUrls: Map<string, string>): st
   const children = Array.isArray(b.children) ? (b.children as EditorBlock[]) : [];
   const childHtml = children.length > 0 ? `<div style="margin-left:1.5em">${children.map((c) => blockToHtml(c, imageDataUrls)).join("")}</div>` : "";
 
+  const align = textAlignAttr(b.props);
+
   switch (b.type) {
     case "heading": {
       const level = Math.min(Math.max(Number(b.props?.level) || 1, 1), 6);
-      return `<h${level}>${inlineToHtml(b.content)}</h${level}>${childHtml}`;
+      return `<h${level}${align}>${inlineToHtml(b.content)}</h${level}>${childHtml}`;
     }
     case "bulletListItem":
-      return `<ul><li>${inlineToHtml(b.content)}</li></ul>${childHtml}`;
+      return `<ul><li${align}>${inlineToHtml(b.content)}</li></ul>${childHtml}`;
     case "numberedListItem":
-      return `<ol><li>${inlineToHtml(b.content)}</li></ol>${childHtml}`;
+      return `<ol><li${align}>${inlineToHtml(b.content)}</li></ol>${childHtml}`;
     case "checkListItem":
-      return `<p><input type="checkbox" disabled ${b.props?.checked ? "checked" : ""}/> ${inlineToHtml(b.content)}</p>${childHtml}`;
+      return `<p${align}><input type="checkbox" disabled ${b.props?.checked ? "checked" : ""}/> ${inlineToHtml(b.content)}</p>${childHtml}`;
     case "toggleListItem":
-      return `<p>${inlineToHtml(b.content)}</p>${childHtml}`;
+      return `<p${align}>${inlineToHtml(b.content)}</p>${childHtml}`;
     case "quote":
-      return `<blockquote>${inlineToHtml(b.content)}</blockquote>${childHtml}`;
+      return `<blockquote${align}>${inlineToHtml(b.content)}</blockquote>${childHtml}`;
     case "codeBlock":
+      // Code blocks never carry a textAlignment prop (their propSchema
+      // has no such field — see docs/EDITOR_TEXT_ALIGNMENT.md), so
+      // `align` here is always empty; left as-is deliberately rather
+      // than special-cased, since there is nothing to strip.
       return `<pre><code>${escapeHtml(extractCodeText(b.content))}</code></pre>${childHtml}`;
     case "divider":
       return `<hr/>`;
     case "table": {
       const rows = tableRows(b.content);
       const rowsHtml = rows
-        .map((row) => `<tr>${(row.cells ?? []).map((c) => `<td>${escapeHtml(tableCellText(c))}</td>`).join("")}</tr>`)
+        .map(
+          (row) =>
+            `<tr>${(row.cells ?? [])
+              .map((c) => {
+                const cellAlign = tableCellAlign(c);
+                const style = cellAlign ? ` style="text-align:${cellAlign}"` : "";
+                return `<td${style}>${escapeHtml(tableCellText(c))}</td>`;
+              })
+              .join("")}</tr>`,
+        )
         .join("");
       return `<table>${rowsHtml}</table>${childHtml}`;
     }
@@ -352,7 +387,7 @@ function blockToHtml(block: EditorBlock, imageDataUrls: Map<string, string>): st
     case "whiteboardNote":
       return `<p><em>[Whiteboard]</em></p>`;
     default:
-      return `<p>${inlineToHtml(b.content)}</p>${childHtml}`;
+      return `<p${align}>${inlineToHtml(b.content)}</p>${childHtml}`;
   }
 }
 

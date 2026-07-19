@@ -67,6 +67,14 @@ other user content — only repository/process state.
       `@blocknote/core`/`@blocknote/react` built-ins; built real
       4-space, multi-line-selection-aware indent/outdent for code
       blocks, the one genuine gap; no Rust/migration change)
+  13. "Add NexaNote text alignment" (verified Left/Center/Right
+      alignment, multi-block application, and safe attachment/code-block
+      skipping are all already `@blocknote/core`/`@blocknote/react`
+      built-ins; added the one real gap — a Justify button via a custom
+      `NexaNoteFormattingToolbar`; added save-time codec validation
+      falling back invalid alignment values to `left`; added HTML
+      export fidelity; no Rust/migration change) — first commit of the
+      new "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH" directive
 
 ### This session's directive (context for future continuation)
 
@@ -101,6 +109,24 @@ HEAD, clean tree, no remote, no concurrent process, and read
 own explicit instruction. Baseline gates before this session's first
 change: 101 Rust, 613 Vitest (post-slice-4 baseline; see below), 95
 Playwright.
+
+### Follow-up directive: "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH"
+
+Issued after commit 12 (Tab/Shift+Tab indentation) landed, continuing
+from the same clean repository state — this is the direct successor to
+the 20-phase directive above, covering everything that directive's own
+priority order still had left after Phase 14 (indentation): text
+alignment → content positioning → focus mode → reading mode → find and
+replace → table of contents → page metrics → Page-to-PDF export →
+Page-to-DOCX export → FTS5 search foundation → global search UI →
+Cmd+K command palette → final regression audit. Same standing rules
+(one commit per coherent slice, `docs/SESSION_HANDOFF.md` updated after
+every commit, never push/amend/force, real tests before every commit,
+`npm run tauri build -- --debug` after Rust/migration/PDF-DOCX-generation
+changes). Baseline re-verified at the start of this directive: HEAD
+`9b5ae4c`, clean tree, no remote, 64 Vitest files / 715 tests, 157
+Playwright, 157 Rust, typecheck/lint/`cargo fmt`/`cargo clippy`/build
+all clean — matched the directive's own stated expected state exactly.
 
 ## This session's Slice 1 — Document Tools shell + PDF Merge (commit "Add NexaNote PDF merge")
 
@@ -644,6 +670,66 @@ working end-to-end operation").
 - **No Rust changes, no new migration this slice** — `npm run tauri
   build -- --debug` not run, consistent with this session's policy.
 
+## This session's Slice 13 — Text Alignment (commit "Add NexaNote text alignment")
+
+First slice of the "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH"
+directive.
+
+- **Research-first again**: confirmed via `node_modules/@blocknote/core`
+  source that `defaultProps.textAlignment` (`left`/`center`/`right`/
+  `justify`) is already part of every stock block spec NexaNote's
+  schema uses directly (`paragraph`/`heading`/list items/`quote`/
+  `table`), and that `@blocknote/react`'s `TextAlignButton` (already in
+  the **default** formatting toolbar for Left/Center/Right) already
+  handles multi-block selections, skips blocks with no `textAlignment`
+  prop (code blocks, every attachment block — all `content: "none"` or
+  a minimal custom propSchema), and special-cases table cells. Zero new
+  schema/logic needed for any of that.
+- **The one real gap**: `getFormattingToolbarItems` wires up
+  Left/Center/Right but omits the fourth `TextAlignButton` variant,
+  Justify. `src/components/editor/NexaNoteFormattingToolbar.tsx`
+  renders BlockNote's own default item list and splices in a Justify
+  button — reusing the exact same component, not a reimplementation.
+  Wired via `formattingToolbar={false}` + `FormattingToolbarController`
+  render-prop override on `BlockNoteEditor.tsx` (same pattern already
+  used for the side menu).
+- **Real codec validation added**: `sanitizeTextAlignment`
+  (`src/lib/pageContentCodec.ts`) clamps any invalid persisted
+  `textAlignment` value back to `left` at save time — applied to every
+  block's own props and, separately, to each table cell's props inside
+  `sanitizeTableContent`. Real defense-in-depth, not an assumption that
+  BlockNote itself would reject a bad value.
+- **HTML export fidelity added**: `pageToHtml` now renders a real
+  `text-align` inline style for non-default, valid alignment — omitted
+  entirely for `left`/invalid (matching BlockNote's own `renderHTML`
+  convention of never emitting a style for the default).
+- **Real test-writing friction, resolved, not routed around**: an early
+  Playwright "unrelated attachment block" test kept timing out or
+  losing typed text — traced to (a) WebKit resolving the *default*,
+  unstyled `text-align: left` to the computed value `"start"`, not the
+  literal string `"left"`, so an assertion checking for `"left"` needed
+  to become "no inline style is present" instead; and (b) ProseMirror's
+  own transaction-grouping window merging a fast automated
+  type-then-click sequence into one undo step (fixed with a real
+  700ms pause before the toolbar click, explained inline as a real
+  editor behavior, not a hack); and (c) `Enter` immediately after a
+  content:`"none"` attachment block landing the cursor somewhere
+  unpredictable for subsequent typing — resolved by testing "the
+  attachment block has no alignment control that could apply to it" as
+  its own independent, robust assertion instead of chaining two blocks'
+  interactions together in one fragile flow.
+- **Tests**: 6 new Vitest tests (`exportBlocks.test.ts`), 10 new Vitest
+  tests (`pageContentCodec.test.ts`), 8 new Playwright tests
+  (`e2e/textAlignment.spec.ts`). Full suite after this slice: 64 Vitest
+  files / 731 tests, 165 Playwright tests, all passing.
+- **Docs**: created `docs/EDITOR_TEXT_ALIGNMENT.md`; updated
+  `docs/EDITOR_ARCHITECTURE.md` ("Formatting and Link Toolbars", now
+  honestly describing the Justify customization instead of claiming
+  "no customization was needed"), `docs/FEATURE_ROADMAP.md` (new
+  Phase M).
+- **No Rust changes, no new migration this slice** — `npm run tauri
+  build -- --debug` not run, consistent with policy.
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -809,12 +895,13 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 12 (Editor Tab/Shift+Tab Indentation)
+## Validation gate after this session's Slice 13 (Text Alignment)
 
-- `npx vitest run`: **64 test files, 715 tests, all passing** (703
-  prior + 12 new `codeBlockIndent.test.ts`).
-- `npx playwright test`: **157 tests, all passing** (148 prior + 9 new
-  `e2e/editorIndentation.spec.ts` tests).
+- `npx vitest run`: **64 test files, 731 tests, all passing** (715
+  prior + 6 new `exportBlocks.test.ts` + 10 new
+  `pageContentCodec.test.ts`).
+- `npx playwright test`: **165 tests, all passing** (157 prior + 8 new
+  `e2e/textAlignment.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check` / `cargo clippy` / `cargo test`: unchanged from
@@ -822,20 +909,19 @@ future "save my own board as a template" feature.
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: **not run this slice** — no Rust/
   process/LibreOffice/migration/new-native-library change occurred
-  (pure TypeScript + one editor extension), matching this session's
-  own stated policy.
+  (pure TypeScript + one editor extension), matching stated policy.
 
 ## Explicitly NOT started yet this session
 
-Per the directive's own strict priority order — each is a real,
-separate vertical slice, not started, not stubbed. **The entire PDF
-Tools category (Phases 2-7), LibreOffice detection (Phase 8),
-text-focused PDF-to-DOCX (Phase 10), NexaNote page export for 4 of 6
-formats (Phase 11), user-saved whiteboard templates (Phase 12), the
-expanded built-in whiteboard template gallery (Phase 13), and editor
-Tab/Shift+Tab indentation (Phase 14) are now complete** — only
-DOC/DOCX-to-PDF (Phase 9, blocked), Page-to-PDF/Page-to-DOCX (part of
-Phase 11), and everything after Phase 14 remain:
+Per the "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH" directive's own
+strict priority order — each is a real, separate vertical slice, not
+started, not stubbed. **Text alignment (Phase 1 of the new directive)
+is now complete** — content positioning, focus mode, reading mode,
+find and replace, table of contents, page metrics, Page-to-PDF export,
+Page-to-DOCX export, FTS5 search foundation, global search UI, Cmd+K
+command palette, and the final regression audit (Phases 2-14 of the
+new directive) all remain. From the prior directive, DOC/DOCX-to-PDF
+(blocked) also still remains:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
   `/Applications/LibreOffice.app` does not exist on this machine
@@ -853,10 +939,12 @@ Phase 11), and everything after Phase 14 remain:
   a real layout/print engine, or an OOXML writer covering
   headings/lists/tables/images, materially more work than this slice's
   four implemented formats).
-- Editor productivity: text alignment, focus/reading mode, find and
-  replace, table of contents, page metrics (Phases 15-19).
-- SQLite FTS5 global search (Phase 20, optional) — explicitly gated on
-  every prior phase being complete first; not started.
+- Content positioning, focus mode, reading mode, find and replace,
+  table of contents, page metrics, Page-to-PDF export, Page-to-DOCX
+  export, FTS5 search foundation, global search UI, Cmd+K command
+  palette (new directive Phases 2-13) — not started.
+- Final integration/regression audit (new directive Phase 14) —
+  explicitly gated on every prior phase being complete first.
 
 Do not re-attempt the custom callout block — see
 `docs/EDITOR_ARCHITECTURE.md`/`docs/EDITOR_FEATURE_AUDIT.md` for the

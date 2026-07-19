@@ -155,6 +155,26 @@ function sanitizePdfBlockProps(props: unknown): unknown {
   return { ...sanitized, displayMode, initialFitMode };
 }
 
+const VALID_TEXT_ALIGNMENTS = new Set(["left", "center", "right", "justify"]);
+
+/**
+ * `props.textAlignment` (BlockNote's own `defaultProps.textAlignment`,
+ * present on paragraph/heading/list/quote/table-cell blocks) must
+ * always be one of `left`/`center`/`right`/`justify` — any other stored
+ * value (corrupted content, a future rollback, a hand-edited backup
+ * restored) falls back to `left`, BlockNote's own default, rather than
+ * being trusted as-is. See docs/EDITOR_TEXT_ALIGNMENT.md "Codec
+ * Validation".
+ */
+function sanitizeTextAlignment(props: unknown): unknown {
+  if (!props || typeof props !== "object") return props;
+  const p = props as { textAlignment?: unknown };
+  if (p.textAlignment !== undefined && !VALID_TEXT_ALIGNMENTS.has(p.textAlignment as string)) {
+    return { ...p, textAlignment: "left" };
+  }
+  return props;
+}
+
 /**
  * A `table` block's `content` is `{ type: "tableContent", rows: [{ cells:
  * [...] }] }`, not an inline-content array — `sanitizeInlineContent`
@@ -164,6 +184,8 @@ function sanitizePdfBlockProps(props: unknown): unknown {
  * cell is either a raw inline-content array or a `{ type: "tableCell",
  * content: [...] }` wrapper (see `extractTableCellText`'s doc comment for
  * the same shape) — both are sanitized in place, structure preserved.
+ * Cell-level `props.textAlignment` is validated the same way block-level
+ * alignment is (see `sanitizeTextAlignment`).
  */
 function sanitizeTableContent(content: unknown): unknown {
   if (!content || typeof content !== "object") return content;
@@ -175,7 +197,12 @@ function sanitizeTableContent(content: unknown): unknown {
     const cells = r.cells.map((cell) => {
       if (Array.isArray(cell)) return sanitizeInlineContent(cell);
       if (cell && typeof cell === "object" && Array.isArray((cell as { content?: unknown }).content)) {
-        return { ...cell, content: sanitizeInlineContent((cell as { content: unknown }).content) };
+        const c = cell as { content: unknown; props?: unknown };
+        return {
+          ...cell,
+          content: sanitizeInlineContent(c.content),
+          ...(c.props !== undefined ? { props: sanitizeTextAlignment(c.props) } : {}),
+        };
       }
       return cell;
     });
@@ -199,7 +226,9 @@ function sanitizeBlocks(blocks: EditorBlock[]): EditorBlock[] {
         ? { props: sanitizePdfBlockProps(b.props) }
         : type && ATTACHMENT_BLOCK_TYPES.has(type)
           ? { props: sanitizeAttachmentBlockProps(b.props) }
-          : {}),
+          : b.props !== undefined
+            ? { props: sanitizeTextAlignment(b.props) }
+            : {}),
       ...(Array.isArray(b.children)
         ? { children: sanitizeBlocks(b.children as EditorBlock[]) }
         : {}),

@@ -571,6 +571,39 @@ phases build on earlier phases' schema and architecture.
   scenarios including a genuine two-line selection, an attachment
   no-op check, a real network-request audit).
 
+## Phase M — Text Alignment — **complete**
+
+- **Goal**: real block text alignment (Left/Center/Right/Justify) via
+  BlockNote's own official `textAlignment` prop and controls — see
+  [EDITOR_TEXT_ALIGNMENT.md](EDITOR_TEXT_ALIGNMENT.md).
+- **Included**: verified (not reimplemented) that Left/Center/Right
+  alignment on paragraph/heading/list/quote/table-cell blocks, real
+  multi-block application, and safe skipping of code blocks and every
+  attachment block are all already `@blocknote/core`/`@blocknote/react`
+  built-ins (`defaultProps.textAlignment`, `TextAlignButton`); added
+  the one real gap — a Justify button, via a new
+  `NexaNoteFormattingToolbar.tsx` splicing BlockNote's own
+  `TextAlignButton` (Justify variant) into the default toolbar item
+  list; added real save-time codec validation
+  (`sanitizeTextAlignment` in `src/lib/pageContentCodec.ts`, block-level
+  and per-table-cell) falling back invalid persisted values to `left`;
+  added HTML export fidelity (a real `text-align` style, omitted for
+  the default/invalid case) to `pageToHtml`.
+- **Main files/modules**: `src/components/editor/NexaNoteFormattingToolbar.tsx`,
+  `src/components/editor/BlockNoteEditor.tsx` (wires
+  `formattingToolbar={false}` + `FormattingToolbarController`),
+  `src/lib/pageContentCodec.ts` (`sanitizeTextAlignment`),
+  `src/lib/pageExport/exportBlocks.ts` (`textAlignAttr`/`tableCellAlign`).
+- **Database changes**: none — `textAlignment` is an existing BlockNote
+  prop already flowing through the same `content_json` column every
+  other block prop uses.
+- **Tests**: 6 new Vitest tests (`exportBlocks.test.ts`), 10 new Vitest
+  tests (`pageContentCodec.test.ts`), 8 Playwright tests
+  (`e2e/textAlignment.spec.ts` — all four controls present with real
+  accessible labels, a real visual update + autosave, Justify, heading
+  alignment, an attachment block proven unaffected, undo restoring the
+  default unstyled state, both themes, a real network-request audit).
+
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 
 - **Goal**: a real, user-reported transcription crash and a real,

@@ -781,6 +781,102 @@ describe("pageContentCodec: pdf block serialization", () => {
   });
 });
 
+describe("pageContentCodec: text alignment", () => {
+  function paragraphWithAlignment(textAlignment: unknown): unknown {
+    return {
+      id: "p1",
+      type: "paragraph",
+      props: { textAlignment },
+      content: [{ type: "text", text: "hi", styles: {} }],
+      children: [],
+    };
+  }
+
+  it.each(["left", "center", "right", "justify"])(
+    "preserves a valid alignment (%s) through a round trip",
+    (alignment) => {
+      const json = serializeBlocks([paragraphWithAlignment(alignment) as never]);
+      expect(JSON.parse(json)[0].props.textAlignment).toBe(alignment);
+    },
+  );
+
+  it("falls back an invalid stored alignment to 'left'", () => {
+    const json = serializeBlocks([paragraphWithAlignment("diagonal") as never]);
+    expect(JSON.parse(json)[0].props.textAlignment).toBe("left");
+  });
+
+  it("falls back a non-string stored alignment to 'left'", () => {
+    const json = serializeBlocks([paragraphWithAlignment(42) as never]);
+    expect(JSON.parse(json)[0].props.textAlignment).toBe("left");
+  });
+
+  it("applies the same fallback to headings", () => {
+    const heading = {
+      id: "h1",
+      type: "heading",
+      props: { level: 1, textAlignment: "not-real" },
+      content: [{ type: "text", text: "Title", styles: {} }],
+      children: [],
+    };
+    const json = serializeBlocks([heading as never]);
+    const props = JSON.parse(json)[0].props;
+    expect(props.textAlignment).toBe("left");
+    // Unrelated props are untouched by the fallback.
+    expect(props.level).toBe(1);
+  });
+
+  it("applies the same fallback to individual table cells", () => {
+    const table = {
+      id: "t1",
+      type: "table",
+      props: {},
+      content: {
+        type: "tableContent",
+        rows: [
+          {
+            cells: [
+              {
+                type: "tableCell",
+                content: [{ type: "text", text: "A", styles: {} }],
+                props: { textAlignment: "bogus" },
+              },
+            ],
+          },
+        ],
+      },
+      children: [],
+    };
+    const json = serializeBlocks([table as never]);
+    const cellProps = JSON.parse(json)[0].content.rows[0].cells[0].props;
+    expect(cellProps.textAlignment).toBe("left");
+  });
+
+  it("does not add a textAlignment prop to a block that never had one", () => {
+    const code = {
+      id: "c1",
+      type: "codeBlock",
+      props: { language: "ts" },
+      content: [{ type: "text", text: "const x = 1;", styles: {} }],
+      children: [],
+    };
+    const json = serializeBlocks([code as never]);
+    const props = JSON.parse(json)[0].props;
+    expect(props).not.toHaveProperty("textAlignment");
+  });
+
+  it("sanitizes alignment on nested children too", () => {
+    const parent = {
+      id: "p1",
+      type: "paragraph",
+      props: {},
+      content: [{ type: "text", text: "parent", styles: {} }],
+      children: [paragraphWithAlignment("invalid")],
+    };
+    const json = serializeBlocks([parent as never]);
+    expect(JSON.parse(json)[0].children[0].props.textAlignment).toBe("left");
+  });
+});
+
 describe("pageContentCodec: generic file block serialization", () => {
   it("serializes and round-trips a generic file block", () => {
     const json = serializeBlocks([genericFileBlock()]);

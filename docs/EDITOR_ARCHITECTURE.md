@@ -478,17 +478,29 @@ gap, not a regression from any prior phase.
 
 ## Formatting and Link Toolbars
 
-No customization was needed: BlockNote's default formatting toolbar
-(unmodified — `@blocknote/shadcn`'s stock `BlockNoteView`) already only
-exposes Bold/Italic/Underline/Strike/Code, text/background color, text
-alignment, a block-type select scoped to `nexaNoteBlockSchema`, and a
-link button — verified via `e2e/toolbar.spec.ts`, which asserts the
-toolbar never contains "AI"/"Comment"/"Share"/"Export"/"Upload"/
-"Collaborat[ion]" text, confirms Bold updates the document and persists,
-and confirms the toolbar hides once the selection clears. No AI/export/
-upload/collaboration control exists in the installed open-source
-packages in the first place (those require separate commercial/XL
-packages, never installed).
+Initially no customization was needed: BlockNote's default formatting
+toolbar (`@blocknote/shadcn`'s stock `BlockNoteView`) already only
+exposed Bold/Italic/Underline/Strike/Code, text/background color, text
+alignment (Left/Center/Right), a block-type select scoped to
+`nexaNoteBlockSchema`, and a link button — verified via
+`e2e/toolbar.spec.ts`, which asserts the toolbar never contains
+"AI"/"Comment"/"Share"/"Export"/"Upload"/"Collaborat[ion]" text,
+confirms Bold updates the document and persists, and confirms the
+toolbar hides once the selection clears. No AI/export/upload/
+collaboration control exists in the installed open-source packages in
+the first place (those require separate commercial/XL packages, never
+installed).
+
+A later session added exactly one customization:
+`src/components/editor/NexaNoteFormattingToolbar.tsx` renders
+BlockNote's own default toolbar item list
+(`getFormattingToolbarItems()`) and splices in a fourth
+`TextAlignButton` (Justify) that BlockNote's default list omits —
+wired via `formattingToolbar={false}` on `BlockNoteView` plus a
+`FormattingToolbarController` render-prop override, the same pattern
+already used for the side menu. See
+[EDITOR_TEXT_ALIGNMENT.md](EDITOR_TEXT_ALIGNMENT.md) for the full
+alignment feature.
 
 **Link safety** (`sanitizeBlocks` in `src/lib/pageContentCodec.ts`,
 invoked unconditionally inside `serializeBlocks`): every link's `href` is

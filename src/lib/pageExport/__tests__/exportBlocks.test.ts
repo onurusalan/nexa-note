@@ -307,6 +307,99 @@ describe("pageToHtml", () => {
     expect(html).not.toContain("javascript:");
     expect(html).toContain('href="#"');
   });
+
+  it("renders a non-default text alignment as a real text-align style", async () => {
+    const centered: EditorBlock = {
+      id: "p1",
+      type: "paragraph",
+      props: { textAlignment: "center" },
+      content: [{ type: "text", text: "hi", styles: {} }],
+      children: [],
+    } as unknown as EditorBlock;
+    const html = await pageToHtml("T", [centered], emptyRepo);
+    expect(html).toContain('<p style="text-align:center">hi</p>');
+  });
+
+  it("omits the style attribute entirely for left alignment (the default)", async () => {
+    const left: EditorBlock = {
+      id: "p1",
+      type: "paragraph",
+      props: { textAlignment: "left" },
+      content: [{ type: "text", text: "hi", styles: {} }],
+      children: [],
+    } as unknown as EditorBlock;
+    const html = await pageToHtml("T", [left], emptyRepo);
+    expect(html).toContain("<p>hi</p>");
+    expect(html).not.toContain("text-align");
+  });
+
+  it("falls back safely (no style attribute) for an invalid persisted alignment value", async () => {
+    const invalid: EditorBlock = {
+      id: "p1",
+      type: "paragraph",
+      props: { textAlignment: "diagonal" },
+      content: [{ type: "text", text: "hi", styles: {} }],
+      children: [],
+    } as unknown as EditorBlock;
+    const html = await pageToHtml("T", [invalid], emptyRepo);
+    expect(html).toContain("<p>hi</p>");
+    expect(html).not.toContain("text-align");
+  });
+
+  it("applies alignment to headings, quotes, and list items", async () => {
+    const rightHeading: EditorBlock = {
+      id: "h1",
+      type: "heading",
+      props: { level: 1, textAlignment: "right" },
+      content: [{ type: "text", text: "Title", styles: {} }],
+      children: [],
+    } as unknown as EditorBlock;
+    const justifiedQuote: EditorBlock = {
+      id: "q1",
+      type: "quote",
+      props: { textAlignment: "justify" },
+      content: [{ type: "text", text: "wise words", styles: {} }],
+      children: [],
+    } as unknown as EditorBlock;
+    const html = await pageToHtml("T", [rightHeading, justifiedQuote], emptyRepo);
+    expect(html).toContain('<h1 style="text-align:right">Title</h1>');
+    expect(html).toContain('<blockquote style="text-align:justify">wise words</blockquote>');
+  });
+
+  it("applies alignment to individual table cells independently", async () => {
+    const table: EditorBlock = {
+      id: "tbl",
+      type: "table",
+      props: {},
+      content: {
+        type: "tableContent",
+        rows: [
+          {
+            cells: [
+              { type: "tableCell", content: [{ type: "text", text: "A", styles: {} }], props: { textAlignment: "center" } },
+              { type: "tableCell", content: [{ type: "text", text: "B", styles: {} }], props: { textAlignment: "left" } },
+            ],
+          },
+        ],
+      },
+      children: [],
+    } as unknown as EditorBlock;
+    const html = await pageToHtml("T", [table], emptyRepo);
+    expect(html).toContain('<td style="text-align:center">A</td>');
+    expect(html).toContain("<td>B</td>");
+  });
+
+  it("never applies a text-align style to a code block", async () => {
+    const code: EditorBlock = {
+      id: "c1",
+      type: "codeBlock",
+      props: { language: "ts" },
+      content: [{ type: "text", text: "const x = 1;", styles: {} }],
+      children: [],
+    } as unknown as EditorBlock;
+    const html = await pageToHtml("T", [code], emptyRepo);
+    expect(html).not.toContain("text-align");
+  });
 });
 
 describe("pageToNexaNoteJson", () => {

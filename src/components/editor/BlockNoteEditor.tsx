@@ -4,7 +4,9 @@ import {
   SuggestionMenuController,
   SideMenuController,
   SideMenu,
+  FormattingToolbarController,
 } from "@blocknote/react";
+import { NexaNoteFormattingToolbar } from "./NexaNoteFormattingToolbar";
 import { BlockNoteView } from "@blocknote/shadcn";
 import "@blocknote/shadcn/style.css";
 import { nexaNoteBlockSchema, type NexaNoteEditor } from "../../lib/blockNoteSchema";
@@ -197,6 +199,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
             slashMenu={false}
             sideMenu={false}
             filePanel={false}
+            formattingToolbar={false}
             onChange={() => {
               const blocks = [...editor.document];
               notifyChangeRef.current(blocks);
@@ -223,6 +226,7 @@ export function BlockNoteEditor({ pageId, title, initialBlocks, onEditorReady }:
             <SideMenuController
               sideMenu={(props) => <SideMenu {...props} dragHandleMenu={NexaNoteDragHandleMenu} />}
             />
+            <FormattingToolbarController formattingToolbar={NexaNoteFormattingToolbar} />
           </BlockNoteView>
         </PageIdProvider>
       </div>

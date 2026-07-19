@@ -228,7 +228,74 @@ multi-output job).
 - No cancellation (same rationale as Merge — fast enough operations
   that no real cancel hook exists yet).
 
-## Organize, Images-to-PDF, PDF-to-Images, Metadata — Not Started
+## PDF Page Organizer — Implemented
+
+`/document-tools/pdf-organize`. Non-destructively reorders, rotates,
+and/or removes pages from a single PDF, then exports one new PDF, via
+`src-tauri/src/document_tools/organize.rs`'s `pdf_organize` command.
+
+### How It Works
+
+`pdf_organize` takes an ordered list of `{ sourcePage, rotateBy }`
+entries — one per *surviving* page, in final order; any source page
+simply not included is the delete. `build_organized_document` (closely
+mirroring `split.rs`'s `extract_pages`) builds a brand-new
+`lopdf::Document`, copying each requested page's dictionary (with its
+`Parent` repointed and `/Rotate` incremented — `((current + delta) %
+360 + 360) % 360`, so e.g. requesting +450° on a page already rotated
+270° correctly lands on 360→0°+90°=... — verified by a dedicated test)
+plus every resource it references. The source document is read-only
+throughout (verified by a test asserting its object count is unchanged
+afterward).
+
+### UI
+
+`PdfOrganizeView.tsx`: select one PDF, see every page listed with its
+current rotation; **Move up/down** (reorder), **Rotate left/right**,
+**Remove**/**Restore** (a removed page is greyed out, not deleted from
+the list — undoable any time before export, per "4.1 Supported pending
+operations"); **Export organized PDF** is disabled once every page is
+removed, and re-enabled the instant one is restored. Nothing is
+written until Export is clicked.
+
+### Validation
+
+Same PDF-level checks as Merge/Split (signature, size, parseable, not
+encrypted), plus: at least one page must remain selected
+(`no_pages_selected`), every `rotateBy` must be a multiple of 90
+(`invalid_rotation`), every `sourcePage` must be within the real page
+count (`page_out_of_range`) — all enforced Rust-side regardless of
+what the frontend already prevents.
+
+### Testing
+
+- **Rust** (`organize.rs`, 9 tests): reordering; rotating a page;
+  rotation accumulating correctly modulo 360; deleting pages not
+  included; rejecting an all-deleted (empty) selection; rejecting a
+  non-90°-multiple rotation; rejecting an out-of-range page; a combined
+  reorder+rotate+delete reopening correctly; the source document's
+  object count provably unchanged after building the organized output.
+- **Playwright** (`e2e/documentToolsPdfOrganize.spec.ts`, WebKit, 3
+  tests): reordering, rotating, and removing a page then exporting
+  produces one real output file; removing every page disables Export
+  and restoring one re-enables it; a real network-request audit.
+
+### Known Gaps
+
+- **No visual page-thumbnail interface** (same reasoning as PDF
+  Split's "Known Gaps" — a numbered list with accessible Move-up/down/
+  rotate/remove controls delivers the same underlying capability
+  without the substantial additional work of lazy-rendered PDF.js
+  thumbnails with drag handles). Reported as partially complete for
+  this reason, not complete.
+- No dedicated undo/redo stack beyond Remove/Restore toggling — reorder
+  and rotation changes are only reversible by manually reversing them
+  (e.g. rotating back the other way), not a multi-step undo history.
+  The originating directive marks redo as conditional ("where
+  architecture remains simple") — a full undo/redo stack was judged not
+  simple enough to include this slice.
+
+## Images-to-PDF, PDF-to-Images, Metadata — Not Started
 
 See [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
 "Known Gaps."

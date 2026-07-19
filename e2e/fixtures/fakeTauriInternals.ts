@@ -373,6 +373,34 @@ function pdfSplit(args: {
   });
 }
 
+function pdfOrganize(args: {
+  bytes: number[];
+  pages: { sourcePage: number; rotateBy: number }[];
+  outputFileName: string;
+}): { relativePath: string; fileName: string; sizeBytes: number } {
+  const bytes = new Uint8Array(args.bytes);
+  assertPdfSignature(bytes);
+  if (isPdfEncrypted(bytes)) throw "encrypted_pdf_not_supported";
+  const pageCount = countPdfPages(bytes);
+  if (args.pages.length === 0) throw "no_pages_selected";
+  for (const p of args.pages) {
+    if (p.rotateBy % 90 !== 0) throw "invalid_rotation";
+    if (p.sourcePage === 0 || p.sourcePage > pageCount) throw "page_out_of_range";
+  }
+  const jobId = crypto.randomUUID();
+  const fileName = args.outputFileName || "organized.pdf";
+  const relativePath = `document_tools_output/${jobId}/${fileName}`;
+  const fakeBytes = new TextEncoder().encode(
+    `%PDF-1.4\n% organized ${args.pages.length} pages\n`,
+  );
+  documentToolOutputs.set(relativePath, { fileName, sizeBytes: fakeBytes.length });
+  blobUrlsByRelativePath.set(
+    relativePath,
+    URL.createObjectURL(new Blob([fakeBytes], { type: "application/pdf" })),
+  );
+  return { relativePath, fileName, sizeBytes: fakeBytes.length };
+}
+
 export function installFakeTauriInternals(): void {
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -396,6 +424,14 @@ export function installFakeTauriInternals(): void {
         case "pdf_split":
           return pdfSplit(
             args as { bytes: number[]; ranges: { fileStem: string; pages: number[] }[] },
+          );
+        case "pdf_organize":
+          return pdfOrganize(
+            args as {
+              bytes: number[];
+              pages: { sourcePage: number; rotateBy: number }[];
+              outputFileName: string;
+            },
           );
         case "reveal_document_tool_output":
         case "open_document_tool_output": {

@@ -22,6 +22,9 @@ other user content — only repository/process state.
      — every-page/custom-ranges/combine-into-one-file modes, a fully
      tested page-range parser; partially complete — no visual
      thumbnail selector yet, see `docs/PDF_TOOLS.md` "Known Gaps")
+  3. "Add NexaNote PDF page organizer" (non-destructive reorder/
+     rotate/remove-with-restore, then Export; partially complete —
+     same "no visual thumbnails yet" caveat as Split)
 
 ### This session's directive (context for future continuation)
 
@@ -145,6 +148,32 @@ working end-to-end operation").
   19 new); `npx playwright test` 110 passing (106 prior + 4 new);
   `npm run build` and `npm run tauri build -- --debug` both succeeded
   (a new native command was added).
+
+## This session's Slice 3 — PDF Page Organizer (commit "Add NexaNote PDF page organizer")
+
+- **Built**: `src-tauri/src/document_tools/organize.rs`'s `pdf_organize`
+  command — takes an ordered list of `{ sourcePage, rotateBy }` (one
+  per surviving page, in final order; any source page simply not
+  included is deleted), closely mirroring `split.rs`'s
+  `extract_pages` approach (brand-new `lopdf::Document`, resources
+  recursively copied, source never mutated). Rotation accumulates onto
+  whatever `/Rotate` a page already has, modulo 360.
+  `PdfOrganizeView.tsx`: a numbered page list with Move up/down,
+  Rotate left/right, Remove/Restore (a removed page stays visible,
+  greyed out, undoable any time before export — nothing is written
+  until Export is clicked); Export disables once every page is
+  removed, re-enables the instant one is restored.
+- **Explicitly not built this slice**: a visual page-thumbnail
+  interface (same reasoning as Split — the accessible numbered-list
+  controls deliver the same underlying capability); a full undo/redo
+  stack beyond Remove/Restore toggling.
+- **Tests**: 9 new Rust tests, 3 new Playwright tests
+  (`e2e/documentToolsPdfOrganize.spec.ts`).
+- **Gates**: typecheck/lint/fmt/clippy clean; `cargo test` 131 passing
+  (122 prior + 9 new); `npm run test -- --run` 659 passing (unchanged —
+  no Vitest-covered code touched this slice); `npx playwright test` 113
+  passing (110 prior + 3 new); `npm run build` and `npm run tauri
+  build -- --debug` both succeeded (a new native command was added).
 
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
@@ -311,29 +340,28 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 2 (PDF Split)
+## Validation gate after this session's Slice 3 (PDF Page Organizer)
 
-- `npx vitest run`: **59 test files, 659 tests, all passing** (640
-  prior + 19 new `pageRanges.test.ts` tests).
-- `npx playwright test`: **110 tests, all passing** (106 prior + 4 new
-  `e2e/documentToolsPdfSplit.spec.ts` tests).
+- `npx vitest run`: **59 test files, 659 tests, all passing**
+  (unchanged from Slice 2 — no Vitest-covered code touched this slice).
+- `npx playwright test`: **113 tests, all passing** (110 prior + 3 new
+  `e2e/documentToolsPdfOrganize.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check`: clean.
 - `cargo clippy --all-targets --all-features -- -D warnings`: clean.
-- `cargo test` (from `src-tauri/`): **122 passing** (115 prior + 7 new
-  `split.rs` tests).
+- `cargo test` (from `src-tauri/`): **131 passing** (122 prior + 9 new
+  `organize.rs` tests).
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: succeeded (real `.app`/`.dmg`
   produced) — run because this slice added a new native command
-  (`pdf_split`).
+  (`pdf_organize`).
 
 ## Explicitly NOT started yet this session
 
 Per the directive's own strict priority order — each is a real,
 separate vertical slice, not started, not stubbed:
 
-- PDF page organizer — reorder/rotate/delete (Phase 4).
 - Images to PDF (Phase 5).
 - PDF to Images (Phase 6) — planned to reuse the existing PDF.js
   viewer infrastructure client-side (canvas render → PNG/JPEG export),

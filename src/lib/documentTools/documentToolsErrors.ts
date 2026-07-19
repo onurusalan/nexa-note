@@ -22,6 +22,8 @@ export function mapDocumentToolError(raw: unknown): string {
       return "Select at least one page.";
     case "page_out_of_range":
       return "One of the selected pages doesn't exist in this PDF.";
+    case "invalid_rotation":
+      return "Rotation must be in 90-degree steps.";
     case "document_tools_write_failure":
       return "Couldn't write the output file.";
     case "invalid_output_reference":

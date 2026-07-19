@@ -50,7 +50,8 @@ export function DocumentToolsHomeView() {
             icon={<FileCog aria-hidden="true" size={18} />}
             title="Organize pages"
             description="Reorder, rotate, or remove pages before exporting."
-            available={false}
+            available
+            onClick={() => navigate("/document-tools/pdf-organize")}
           />
           <ToolCard
             icon={<Images aria-hidden="true" size={18} />}

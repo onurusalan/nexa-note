@@ -21,6 +21,7 @@
 //! `attachments.rs::resolve_attachment_path` already uses.
 
 pub mod merge;
+pub mod organize;
 pub mod split;
 
 use crate::attachments::{app_data_dir, verify_path_within_root};

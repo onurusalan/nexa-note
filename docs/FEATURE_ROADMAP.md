@@ -401,7 +401,7 @@ phases build on earlier phases' schema and architecture.
   audit with non-ASCII text entry, a real clipboard-pasted image
   surviving a full editor remount, and a real rendered PNG thumbnail.
 
-## Phase K — Document Tools (PDF Utility Suite) — **PDF Merge and Split complete; everything else not started**
+## Phase K — Document Tools (PDF Utility Suite) — **PDF Merge, Split, and Organize complete; everything else not started**
 
 - **Goal**: a first-class "Document Tools" workspace section (local PDF
   utilities, office conversion, NexaNote export) — see
@@ -421,33 +421,40 @@ phases build on earlier phases' schema and architecture.
   (`1-3,5,8-10` syntax), each output independently Openable/Revealable
   (see [PDF_TOOLS.md](PDF_TOOLS.md) "Known Gaps" — no visual page-
   thumbnail selector yet, reported as partially complete for that
-  reason). `lopdf` added for local, pure-Rust PDF manipulation (see
+  reason); **PDF Page Organizer** — reorder (Move up/down)/rotate
+  (left/right, accumulating correctly modulo 360)/remove-with-restore
+  a single PDF's pages non-destructively, then Export (disabled once
+  every page is removed, re-enabled the instant one is restored) — same
+  "no visual thumbnails yet" partial-completeness caveat as Split.
+  `lopdf` added for local, pure-Rust PDF manipulation (see
   [DEPENDENCIES.md](DEPENDENCIES.md)). Every job's output is written to
   a dedicated sandboxed `document_tools_output` directory (bytes-in/
   bytes-out over Tauri IPC, no new filesystem-access capability,
   no absolute path ever persisted to SQLite).
-- **Explicitly not included this slice**: the page organizer (reorder/
-  rotate/delete), Images-to-PDF, PDF-to-Images, the PDF metadata
-  inspector, LibreOffice detection, DOC/DOCX-to-PDF, text-focused
-  PDF-to-DOCX, and NexaNote page export (PDF/DOCX/Markdown/HTML/text/
-  JSON) — see
+- **Explicitly not included this slice**: Images-to-PDF, PDF-to-Images,
+  the PDF metadata inspector, LibreOffice detection, DOC/DOCX-to-PDF,
+  text-focused PDF-to-DOCX, and NexaNote page export (PDF/DOCX/
+  Markdown/HTML/text/JSON) — see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
   "Known Gaps."
 - **Main files/modules**: `src-tauri/src/document_tools/` (`mod.rs`,
-  `merge.rs`, `split.rs`), `src/lib/documentTools/` (`jobTypes.ts`,
-  `documentToolsErrors.ts`, `pdfMerge.ts`, `pdfSplit.ts`,
-  `pageRanges.ts`), `src/components/documentTools/` (`ToolCard.tsx`,
+  `merge.rs`, `split.rs`, `organize.rs`), `src/lib/documentTools/`
+  (`jobTypes.ts`, `documentToolsErrors.ts`, `pdfMerge.ts`,
+  `pdfSplit.ts`, `pdfOrganize.ts`, `pageRanges.ts`),
+  `src/components/documentTools/` (`ToolCard.tsx`,
   `ConversionProgress.tsx`, `OutputActions.tsx`,
   `OutputListActions.tsx`, `ConversionError.tsx`),
   `src/views/DocumentToolsHomeView.tsx`,
-  `src/views/documentTools/` (`PdfMergeView.tsx`, `PdfSplitView.tsx`).
+  `src/views/documentTools/` (`PdfMergeView.tsx`, `PdfSplitView.tsx`,
+  `PdfOrganizeView.tsx`).
 - **Database changes**: none — job output is never persisted to
   SQLite, only to a sandboxed filesystem directory (see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)).
-- **Tests**: 21 Rust tests (`src-tauri/src/document_tools/`), 19
-  Vitest tests (`pageRanges.test.ts`), 9 Playwright tests
+- **Tests**: 30 Rust tests (`src-tauri/src/document_tools/`), 19
+  Vitest tests (`pageRanges.test.ts`), 12 Playwright tests
   (`e2e/documentToolsPdfMerge.spec.ts`,
-  `e2e/documentToolsPdfSplit.spec.ts`) — including two real
+  `e2e/documentToolsPdfSplit.spec.ts`,
+  `e2e/documentToolsPdfOrganize.spec.ts`) — including three real
   network-request audits.
 
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**

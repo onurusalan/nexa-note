@@ -77,6 +77,59 @@ test("favoriting and moving a whiteboard to Trash updates the home view", async 
   await expect(page.getByText("No whiteboards yet")).toBeVisible();
 });
 
+test("Trash tab: shows an empty state, lists a trashed whiteboard, and supports restore", async ({
+  page,
+}) => {
+  await page.goto("/e2e/fixtures/harness.html#/whiteboards");
+
+  await page.getByRole("tab", { name: "Trash" }).click();
+  await expect(page.getByText("Whiteboard Trash is empty")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Boards" }).click();
+  await page.getByRole("button", { name: /new whiteboard/i }).click();
+  await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+  await page.getByRole("button", { name: /back to whiteboards/i }).click();
+
+  await page
+    .getByRole("list", { name: "Whiteboards" })
+    .getByRole("button", { name: /move to trash/i })
+    .click();
+  await expect(page.getByText("No whiteboards yet")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Trash" }).click();
+  await expect(page.getByRole("list", { name: "Trashed whiteboards" })).toContainText(
+    "Untitled Whiteboard",
+  );
+
+  await page.getByRole("button", { name: /^restore$/i }).click();
+  await expect(page.getByText("Whiteboard Trash is empty")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Boards" }).click();
+  await expect(page.getByRole("list", { name: "Whiteboards" })).toContainText("Untitled Whiteboard");
+});
+
+test("Trash tab: permanently deleting a whiteboard requires confirmation and removes it for good", async ({
+  page,
+}) => {
+  await page.goto("/e2e/fixtures/harness.html#/whiteboards");
+  await page.getByRole("button", { name: /new whiteboard/i }).click();
+  await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+  await page.getByRole("button", { name: /back to whiteboards/i }).click();
+
+  await page
+    .getByRole("list", { name: "Whiteboards" })
+    .getByRole("button", { name: /move to trash/i })
+    .click();
+
+  await page.getByRole("tab", { name: "Trash" }).click();
+  await page.getByRole("button", { name: /delete permanently/i }).click();
+
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await page.getByRole("alertdialog").getByRole("button", { name: /delete permanently/i }).click();
+
+  await expect(page.getByText("Whiteboard Trash is empty")).toBeVisible();
+});
+
 test("no external network requests occur while creating, drawing on, and saving a whiteboard", async ({
   page,
 }) => {

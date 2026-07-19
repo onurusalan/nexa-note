@@ -11,6 +11,7 @@ export type WhiteboardListState =
 export interface UseWhiteboardsResult {
   listState: WhiteboardListState;
   favoritesState: WhiteboardListState;
+  trashState: WhiteboardListState;
   reload: () => void;
   isCreating: boolean;
   createError: string | null;
@@ -19,13 +20,16 @@ export interface UseWhiteboardsResult {
   actionError: string | null;
   toggleFavorite: (id: string, isFavorite: boolean) => Promise<void>;
   moveToTrash: (id: string) => Promise<void>;
+  restoreFromTrash: (id: string) => Promise<void>;
+  deletePermanently: (id: string) => Promise<void>;
 }
 
-/** Owns the Whiteboards home view's data: list, favorites, create, favorite-toggle, trash. */
+/** Owns the Whiteboards home view's data: list, favorites, trash, create, favorite-toggle, trash/restore/delete. */
 export function useWhiteboards(): UseWhiteboardsResult {
   const whiteboardRepository = useWhiteboardRepository();
   const [listState, setListState] = useState<WhiteboardListState>({ status: "loading" });
   const [favoritesState, setFavoritesState] = useState<WhiteboardListState>({ status: "loading" });
+  const [trashState, setTrashState] = useState<WhiteboardListState>({ status: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -38,6 +42,7 @@ export function useWhiteboards(): UseWhiteboardsResult {
     let cancelled = false;
     setListState({ status: "loading" });
     setFavoritesState({ status: "loading" });
+    setTrashState({ status: "loading" });
     whiteboardRepository
       .listWhiteboards()
       .then((data) => {
@@ -57,6 +62,16 @@ export function useWhiteboards(): UseWhiteboardsResult {
         if (cancelled) return;
         logDevError("useWhiteboards.favorites", error);
         setFavoritesState({ status: "error", message: toUserMessage(error) });
+      });
+    whiteboardRepository
+      .listTrashedWhiteboards()
+      .then((data) => {
+        if (!cancelled) setTrashState({ status: "success", data });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        logDevError("useWhiteboards.trash", error);
+        setTrashState({ status: "error", message: toUserMessage(error) });
       });
     return () => {
       cancelled = true;
@@ -113,9 +128,44 @@ export function useWhiteboards(): UseWhiteboardsResult {
     [whiteboardRepository, reload],
   );
 
+  const restoreFromTrash = useCallback(
+    async (id: string) => {
+      setBusyWhiteboardId(id);
+      setActionError(null);
+      try {
+        await whiteboardRepository.restoreFromTrash(id);
+        reload();
+      } catch (error) {
+        logDevError("useWhiteboards.restoreFromTrash", error);
+        setActionError(toUserMessage(error));
+      } finally {
+        setBusyWhiteboardId(null);
+      }
+    },
+    [whiteboardRepository, reload],
+  );
+
+  const deletePermanently = useCallback(
+    async (id: string) => {
+      setBusyWhiteboardId(id);
+      setActionError(null);
+      try {
+        await whiteboardRepository.deletePermanently(id);
+        reload();
+      } catch (error) {
+        logDevError("useWhiteboards.deletePermanently", error);
+        setActionError(toUserMessage(error));
+      } finally {
+        setBusyWhiteboardId(null);
+      }
+    },
+    [whiteboardRepository, reload],
+  );
+
   return {
     listState,
     favoritesState,
+    trashState,
     reload,
     isCreating,
     createError,
@@ -124,5 +174,7 @@ export function useWhiteboards(): UseWhiteboardsResult {
     actionError,
     toggleFavorite,
     moveToTrash,
+    restoreFromTrash,
+    deletePermanently,
   };
 }

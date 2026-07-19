@@ -32,3 +32,15 @@ export type JobState =
   | { stage: "completed"; output: DocumentToolOutput }
   | { stage: "cancelled" }
   | { stage: "failed"; message: string };
+
+/** Same shape as {@link JobState}, for a tool whose single operation produces several output files at once (e.g. PDF Split). */
+export type MultiOutputJobState =
+  | { stage: "idle" }
+  | { stage: "selecting" }
+  | { stage: "validating" }
+  | { stage: "preparing" }
+  | { stage: "processing" }
+  | { stage: "finalizing" }
+  | { stage: "completed"; outputs: DocumentToolOutput[] }
+  | { stage: "cancelled" }
+  | { stage: "failed"; message: string };

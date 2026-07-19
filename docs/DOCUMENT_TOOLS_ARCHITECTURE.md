@@ -90,12 +90,12 @@ user-facing message — mirroring `attachmentService.ts`'s
 
 ## Per-Tool Documentation
 
-- **PDF Merge** — see [PDF_TOOLS.md](PDF_TOOLS.md).
+- **PDF Merge**, **PDF Split/Extraction** — see [PDF_TOOLS.md](PDF_TOOLS.md).
 
 ## Known Gaps / Deferred Scope
 
-Everything on the Document Tools home screen beyond PDF Merge: Split,
-Organize, Images-to-PDF, PDF-to-Images, PDF metadata, DOC/DOCX
+Everything on the Document Tools home screen beyond PDF Merge and PDF
+Split: Organize, Images-to-PDF, PDF-to-Images, PDF metadata, DOC/DOCX
 conversion, PDF-to-DOCX, and NexaNote page export. Each is its own
 future vertical slice, built on this same job-state/bytes-in-bytes-out/
 sandboxed-output foundation.

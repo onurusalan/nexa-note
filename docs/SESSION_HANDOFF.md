@@ -18,6 +18,10 @@ other user content — only repository/process state.
 - **Commits from this session so far:**
   1. "Add NexaNote PDF merge" (Document Tools shell + PDF Merge, the
      first complete Document Tools vertical slice)
+  2. "Add NexaNote PDF split and extraction" (PDF Split/page-extraction
+     — every-page/custom-ranges/combine-into-one-file modes, a fully
+     tested page-range parser; partially complete — no visual
+     thumbnail selector yet, see `docs/PDF_TOOLS.md` "Known Gaps")
 
 ### This session's directive (context for future continuation)
 
@@ -102,6 +106,45 @@ working end-to-end operation").
   NexaNote page export. See
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
   "Known Gaps."
+
+## This session's Slice 2 — PDF Split and Extraction (commit "Add NexaNote PDF split and extraction")
+
+- **Built**: `src-tauri/src/document_tools/split.rs`'s `pdf_split`
+  command — one primitive (`ranges: Vec<{file_stem, pages}>`) covering
+  every mode: every-page-separate (N single-page ranges), custom
+  ranges (one per user-entered segment), combine-into-one-file (one
+  range with several page numbers). Extracted pages come from a
+  brand-new `lopdf::Document` per range — the source is never mutated
+  (verified by a test asserting its object count is unchanged
+  afterward) — with referenced resources (fonts, streams, images)
+  recursively copied so each extracted page renders standalone.
+  `write_job_output`/`write_job_outputs` generalized so multiple
+  outputs from one operation share a single job directory.
+- **Frontend**: `src/lib/documentTools/pageRanges.ts`'s
+  `parsePageRanges` — a small, pure, PDF-library-independent parser for
+  `1-3,5,8-10` syntax, handling every edge case from the originating
+  directive (empty, page zero, negative, reversed, out-of-range,
+  duplicate/overlap dedup, invalid punctuation, empty segment,
+  non-numeric, extremely long). `PdfSplitView.tsx` — select one PDF,
+  choose a mode, live preview (file count or a real validation error)
+  as you type, real per-output Open/Reveal actions
+  (`OutputListActions`, generalizing `OutputActions`).
+- **Explicitly not built this slice**: the visual page-thumbnail
+  selector (lazy PDF.js thumbnails, click/keyboard multi-select) the
+  originating directive's "3.4" describes — the text-range input
+  already delivers the same underlying capability (including
+  non-contiguous combine-into-one-file), but this is genuinely a
+  **partially complete** tool per this project's own honest-reporting
+  rule, not a complete one. See `docs/PDF_TOOLS.md` "Known Gaps" for
+  the full reasoning.
+- **Tests**: 7 new Rust tests, 19 new Vitest tests (`pageRanges.test.ts`
+  — the range parser, exhaustively), 4 new Playwright tests
+  (`e2e/documentToolsPdfSplit.spec.ts`).
+- **Gates**: typecheck/lint/fmt/clippy clean; `cargo test` 122 passing
+  (115 prior + 7 new); `npm run test -- --run` 659 passing (640 prior +
+  19 new); `npx playwright test` 110 passing (106 prior + 4 new);
+  `npm run build` and `npm run tauri build -- --debug` both succeeded
+  (a new native command was added).
 
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
@@ -268,31 +311,28 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 1 (PDF Merge)
+## Validation gate after this session's Slice 2 (PDF Split)
 
-- `npx vitest run`: **58 test files, 640 tests, all passing** (unchanged
-  from session start — no Vitest-covered code touched this slice).
-- `npx playwright test`: **106 tests, all passing** (101 baseline + 5
-  new `e2e/documentToolsPdfMerge.spec.ts` tests).
+- `npx vitest run`: **59 test files, 659 tests, all passing** (640
+  prior + 19 new `pageRanges.test.ts` tests).
+- `npx playwright test`: **110 tests, all passing** (106 prior + 4 new
+  `e2e/documentToolsPdfSplit.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check`: clean.
 - `cargo clippy --all-targets --all-features -- -D warnings`: clean.
-- `cargo test` (from `src-tauri/`): **115 passing** (101 baseline + 14
-  new `document_tools` tests).
+- `cargo test` (from `src-tauri/`): **122 passing** (115 prior + 7 new
+  `split.rs` tests).
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: succeeded (real `.app`/`.dmg`
-  produced) — run because this slice added a new native crate
-  dependency (`lopdf`) and new native commands, matching this
-  project's own established policy of requiring a real Tauri build
-  whenever native code changes.
+  produced) — run because this slice added a new native command
+  (`pdf_split`).
 
 ## Explicitly NOT started yet this session
 
 Per the directive's own strict priority order — each is a real,
 separate vertical slice, not started, not stubbed:
 
-- PDF Split and page extraction (Phase 3).
 - PDF page organizer — reorder/rotate/delete (Phase 4).
 - Images to PDF (Phase 5).
 - PDF to Images (Phase 6) — planned to reuse the existing PDF.js

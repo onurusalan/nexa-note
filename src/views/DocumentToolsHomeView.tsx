@@ -43,7 +43,8 @@ export function DocumentToolsHomeView() {
             icon={<Scissors aria-hidden="true" size={18} />}
             title="Split PDF"
             description="Extract pages or split a PDF into several files."
-            available={false}
+            available
+            onClick={() => navigate("/document-tools/pdf-split")}
           />
           <ToolCard
             icon={<FileCog aria-hidden="true" size={18} />}

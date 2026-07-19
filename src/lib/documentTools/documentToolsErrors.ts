@@ -18,6 +18,10 @@ export function mapDocumentToolError(raw: unknown): string {
       return "Select at least two PDFs to merge.";
     case "encrypted_pdf_not_supported":
       return "This PDF is password-protected and can't be processed yet.";
+    case "no_pages_selected":
+      return "Select at least one page.";
+    case "page_out_of_range":
+      return "One of the selected pages doesn't exist in this PDF.";
     case "document_tools_write_failure":
       return "Couldn't write the output file.";
     case "invalid_output_reference":

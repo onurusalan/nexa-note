@@ -21,6 +21,7 @@
 //! `attachments.rs::resolve_attachment_path` already uses.
 
 pub mod merge;
+pub mod split;
 
 use crate::attachments::{app_data_dir, verify_path_within_root};
 use serde::Serialize;
@@ -67,6 +68,28 @@ fn sanitize_file_name(hint: &str, fallback_ext: &str) -> String {
     }
 }
 
+/// Same sanitization as `sanitize_file_name`, but for a caller-supplied
+/// *stem* the caller itself will append a fixed extension to (e.g.
+/// `split.rs`'s `{stem}.pdf`) — no fallback extension guessing needed.
+pub(crate) fn sanitize_output_stem(hint: &str) -> String {
+    let cleaned: String = hint
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().to_string();
+    if trimmed.is_empty() {
+        "output".to_string()
+    } else {
+        trimmed
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentToolOutput {
@@ -85,21 +108,43 @@ pub(crate) fn write_job_output(
     file_name_hint: &str,
     fallback_ext: &str,
 ) -> Result<DocumentToolOutput, String> {
+    let file_name = sanitize_file_name(file_name_hint, fallback_ext);
+    let mut outputs = write_job_outputs(app, vec![(file_name, bytes.to_vec())])?;
+    Ok(outputs.remove(0))
+}
+
+/// Writes every `(file name, bytes)` pair into one *shared* fresh job
+/// directory under `document_tools_output` (used by tools that produce
+/// several outputs from a single operation, e.g. PDF split producing one
+/// file per page/range) — each write is still temp-then-rename atomic,
+/// but they share one job id/directory so "Reveal in Finder" on any one
+/// of them shows the whole batch together. `file_name` must already be
+/// fully sanitized by the caller (every caller in this module goes
+/// through `sanitize_file_name`/`sanitize_output_stem` first) — this
+/// function only writes, it does not re-derive an extension.
+pub(crate) fn write_job_outputs(
+    app: &AppHandle,
+    files: Vec<(String, Vec<u8>)>,
+) -> Result<Vec<DocumentToolOutput>, String> {
     let root = document_tools_root(app)?;
     let job_id = uuid::Uuid::new_v4().to_string();
     let job_dir = root.join(&job_id);
     fs::create_dir_all(&job_dir).map_err(|_| "document_tools_write_failure".to_string())?;
-    let file_name = sanitize_file_name(file_name_hint, fallback_ext);
-    let final_path = job_dir.join(&file_name);
-    let temp_path = job_dir.join(format!("{file_name}.tmp"));
-    fs::write(&temp_path, bytes).map_err(|_| "document_tools_write_failure".to_string())?;
-    fs::rename(&temp_path, &final_path).map_err(|_| "document_tools_write_failure".to_string())?;
-    let relative_path = format!("document_tools_output/{job_id}/{file_name}");
-    Ok(DocumentToolOutput {
-        relative_path,
-        file_name,
-        size_bytes: bytes.len() as u64,
-    })
+
+    let mut outputs = Vec::with_capacity(files.len());
+    for (file_name, bytes) in files {
+        let final_path = job_dir.join(&file_name);
+        let temp_path = job_dir.join(format!("{file_name}.tmp"));
+        fs::write(&temp_path, &bytes).map_err(|_| "document_tools_write_failure".to_string())?;
+        fs::rename(&temp_path, &final_path)
+            .map_err(|_| "document_tools_write_failure".to_string())?;
+        outputs.push(DocumentToolOutput {
+            relative_path: format!("document_tools_output/{job_id}/{file_name}"),
+            file_name,
+            size_bytes: bytes.len() as u64,
+        });
+    }
+    Ok(outputs)
 }
 
 fn resolve_output_path(app: &AppHandle, relative_path: &str) -> Result<PathBuf, String> {

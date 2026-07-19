@@ -117,7 +117,118 @@ real **Open**/**Reveal in Finder**/**Start another operation**
   slower operation (e.g. PDF-to-Images across hundreds of pages) is
   where real mid-operation cancellation will first be needed.
 
-## Split, Organize, Images-to-PDF, PDF-to-Images, Metadata — Not Started
+## PDF Split and Page Extraction — Implemented
+
+`/document-tools/pdf-split`. Extracts pages from a single PDF into one
+or more output files, via `src-tauri/src/document_tools/split.rs`'s
+`pdf_split` command.
+
+### One Primitive Covers Every Mode
+
+`pdf_split` takes a single `ranges: Vec<SplitRange>` — each entry an
+ordered, 1-indexed page-number list plus a file-name stem. This one
+shape covers:
+
+- **Every page as a separate file**: N ranges, each a single page.
+- **Custom ranges, one file per range**: one range per user-entered
+  comma-separated segment.
+- **Combine selected pages into one file**: a single range containing
+  every selected page number, in order.
+
+`extract_pages` (in `split.rs`) builds a brand-new, independent
+`lopdf::Document` per range — the source document is never mutated
+(read-only `get_pages`/`get_object` calls only; verified directly by a
+test asserting the source's object count is unchanged after
+extraction). Referenced resources (fonts, content streams, images) are
+recursively copied into the new document so each extracted page
+renders correctly standalone, not just its own page dictionary.
+
+### Range Parser (Frontend)
+
+`src/lib/documentTools/pageRanges.ts`'s `parsePageRanges(input,
+maxPage)` is a small, pure, dependency-free parser — deliberately
+separate from any PDF-specific code so it stays trivially unit-testable
+and reusable by a future tool needing the same `1-3,5,8-10` syntax
+(e.g. a future PDF-to-Images page range). Handles every edge case the
+originating directive called out: empty/whitespace-only input, page
+zero, negative pages, a reversed range (`5-3`), an out-of-range page,
+duplicate/overlapping ranges (deduped, first-seen order preserved),
+invalid punctuation, an empty segment from a stray comma, non-numeric
+text, and an extremely long expression (rejected past 2000 characters).
+19 Vitest tests cover this exhaustively.
+
+### Validation
+
+Same PDF-level checks as Merge (signature, size, parseable, not
+encrypted) before any extraction begins, plus:
+
+- Every requested range must be non-empty.
+- Every page number in every range must be within `1..=page_count`
+  (checked both by the frontend parser, against the real page count
+  from `pdf_quick_info`, and independently by the Rust command itself
+  — defense in depth, since the frontend check alone could in principle
+  be bypassed).
+
+### Output Naming
+
+Safe, human-readable stems derived from the source file name — e.g.
+`report-page-3.pdf`, `report-pages-1-3.pdf`, `report-extracted.pdf` —
+never an internal UUID (only the *directory* they live in is a UUID,
+per `write_job_outputs`; the file names themselves are always
+readable). `sanitize_output_stem` (shared with any future tool needing
+a safe stem-only sanitizer) strips anything outside
+`[A-Za-z0-9_ -]`.
+
+### Multiple Outputs, One Job Directory
+
+`write_job_outputs` (generalized from `write_job_output` this slice)
+writes every output from one operation into a single shared job
+directory, so "Reveal in Finder" on any one output shows the whole
+batch together — each individual file write is still independently
+temp-then-rename atomic.
+
+### UI
+
+`PdfSplitView.tsx`: select one PDF, see its real page count; choose
+"split every page" or "custom ranges"; for custom ranges, a live
+preview shows either the resulting file count or a real validation
+error as you type, plus a "combine into a single file" checkbox;
+**Split PDF** produces real output files, each with its own
+Open/Reveal (`OutputListActions`, generalizing `OutputActions` for a
+multi-output job).
+
+### Testing
+
+- **Rust** (`split.rs`, 7 tests): single-page extraction; extracting
+  pages in caller-requested order (not source order); combining a
+  non-contiguous selection into one output; rejecting an out-of-range
+  page and an empty page list; the extracted document reopening with
+  the right page count; the source document's object count provably
+  unchanged after extraction.
+- **Playwright** (`e2e/documentToolsPdfSplit.spec.ts`, WebKit, 4 tests):
+  "every page" mode producing one file per page of a real 3-page
+  fixture PDF; custom ranges producing one file per range with a live
+  preview and a real out-of-range validation error; combining selected
+  pages into a single file; a real network-request audit.
+
+### Known Gaps
+
+- **No visual page-thumbnail selector.** The originating directive's
+  "3.4 Page thumbnail selector" (lazy PDF.js-rendered thumbnails,
+  click/keyboard multi-select, select all/clear all) was deliberately
+  not built this slice — the text-based range input already delivers
+  the same underlying capability (arbitrary page selection, including
+  non-contiguous combine-into-one-file), and a real thumbnail grid
+  (lazy rendering, virtualization for large documents, keyboard
+  roving-tabindex selection) is substantial, separate UI work in its
+  own right. **This tool is genuinely usable without it, but is not
+  the fully-specified feature** — reported as partially complete, not
+  complete, per this project's own "do not mark partial features
+  complete" rule.
+- No cancellation (same rationale as Merge — fast enough operations
+  that no real cancel hook exists yet).
+
+## Organize, Images-to-PDF, PDF-to-Images, Metadata — Not Started
 
 See [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
 "Known Gaps."

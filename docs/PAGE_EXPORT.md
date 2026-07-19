@@ -1,16 +1,21 @@
-# NexaNote Page Export — Implemented (Markdown, Plain Text, HTML, JSON)
+# NexaNote Page Export — Implemented (Markdown, Plain Text, HTML, JSON, PDF)
 
 An "Export page" control in the page header (`src/components/pageHeader/PageExportMenu.tsx`,
-wired into `PageHeaderActions.tsx` next to Version History), offering four
+wired into `PageHeaderActions.tsx` next to Version History), offering five
 formats:
 
 - **Markdown (.md)**
 - **Plain text (.txt)**
 - **HTML (.html)**
 - **NexaNote JSON (.json)**
+- **PDF (.pdf)** — real, local layout via `lopdf`; see
+  [PAGE_TO_PDF_EXPORT.md](PAGE_TO_PDF_EXPORT.md) for the full design.
+  Unlike the other four formats (a plain browser download), PDF
+  generation goes through Rust and is offered via Open/Reveal, the
+  same convention every other Document Tools output uses.
 
-**PDF and DOCX page export are a deliberate, documented gap this slice** —
-see "Known Gaps" below.
+**DOCX page export is a deliberate, documented gap this slice** — see
+"Known Gaps" below.
 
 ## No Tauri IPC — a Plain Browser Download
 
@@ -91,17 +96,15 @@ injection surface to defend against in the first place.
 
 ## Known Gaps
 
-- **Page-to-PDF and Page-to-DOCX are not implemented this slice.**
-  Both require substantially more machinery than the four formats
-  here: a real layout/print engine for PDF (this session already
-  evaluated and rejected `printpdf` for exactly this kind of
-  page-layout work — see `docs/DEPENDENCIES.md`), or extending the
-  PDF-to-DOCX OOXML writer (`src-tauri/src/document_tools/pdf_to_docx.rs`)
-  to cover headings/lists/tables/images, which is materially more work
-  than that writer's current flat-paragraph text dump. This is an
-  honest, documented gap, not a hidden or half-built feature — no
-  "Page to PDF"/"Page to DOCX" UI entry point exists; only the four
-  implemented formats are offered.
+- **Page-to-DOCX is not implemented this slice.** Page-to-PDF *is*
+  implemented (see [PAGE_TO_PDF_EXPORT.md](PAGE_TO_PDF_EXPORT.md)) —
+  DOCX remains the gap, requiring extending the PDF-to-DOCX OOXML
+  writer (`src-tauri/src/document_tools/pdf_to_docx.rs`) to cover
+  headings/lists/tables/images, materially more work than that
+  writer's current flat-paragraph text dump. This is an honest,
+  documented gap, not a hidden or half-built feature — no "Page to
+  DOCX" UI entry point exists; only the five implemented formats are
+  offered.
 - **Export reflects the page's last-*loaded* content snapshot, not
   live in-progress edits in the current editor session.** This is a
   pre-existing characteristic of `PageHeaderActions`' `currentBlocks`

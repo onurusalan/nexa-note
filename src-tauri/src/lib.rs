@@ -58,6 +58,7 @@ pub fn run() {
             document_tools::split::pdf_split,
             document_tools::organize::pdf_organize,
             document_tools::images_to_pdf::images_to_pdf,
+            document_tools::page_to_pdf::page_to_pdf,
             document_tools::save_document_tool_outputs,
             document_tools::metadata::pdf_inspect,
             document_tools::libreoffice::check_libreoffice_availability,

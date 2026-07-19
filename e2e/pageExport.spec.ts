@@ -2,10 +2,15 @@ import { test, expect } from "@playwright/test";
 
 /**
  * Real-browser (WebKit) coverage for NexaNote page export — Markdown,
- * plain text, HTML, and NexaNote JSON. Uses the same in-memory
+ * plain text, HTML, NexaNote JSON, and PDF. Uses the same in-memory
  * Playwright fixture as the other specs (`e2e/fixtures/harnessMain.tsx`).
- * PDF and DOCX export are a documented, deliberate gap for this slice
- * (see docs/PAGE_EXPORT.md) and have no coverage here.
+ * PDF generation itself goes through Rust (`page_to_pdf`, mocked here
+ * the same way every other Document Tools command is mocked in
+ * `e2e/fixtures/fakeTauriInternals.ts` — see `docs/PAGE_TO_PDF_EXPORT.md`
+ * for the real generation's own Rust-level test coverage, since a real
+ * `lopdf` PDF can't be generated inside this browser-only harness).
+ * DOCX export is a documented, deliberate gap for this slice (see
+ * docs/PAGE_EXPORT.md) and has no coverage here.
  *
  * Export is a plain `<a download>` Blob click — no Tauri IPC — so these
  * tests capture Playwright's real `download` event and read the actual
@@ -42,7 +47,7 @@ test.describe("page export", () => {
     await expect(page.locator("[contenteditable=true]")).toContainText(text);
   }
 
-  test("the Export page control is present once content has loaded, with all four formats", async ({ page }) => {
+  test("the Export page control is present once content has loaded, with all five formats", async ({ page }) => {
     await expect(page.getByLabel("Export page")).toBeVisible();
     await page.getByLabel("Export page").click();
     const menu = page.getByRole("menu", { name: /export page as/i });
@@ -51,7 +56,7 @@ test.describe("page export", () => {
     await expect(menu.getByRole("menuitem", { name: /plain text/i })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: /^html/i })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: /nexanote json/i })).toBeVisible();
-    await expect(menu.getByText(/\bpdf\b/i)).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: /^pdf/i })).toBeVisible();
     await expect(menu.getByText(/\bdocx\b/i)).toHaveCount(0);
   });
 
@@ -134,6 +139,29 @@ test.describe("page export", () => {
     expect(parsed.version).toBe(1);
     expect(parsed.page).toHaveProperty("title");
     expect(JSON.stringify(parsed.blocks)).toContain("JSON export check");
+  });
+
+  test("exporting as PDF generates a real output file with Open and Reveal actions", async ({ page }) => {
+    await typeAndPersist(page, "PDF export check");
+
+    await page.getByLabel("Export page").click();
+    await page.getByRole("menuitem", { name: /^pdf/i }).click();
+
+    await expect(page.getByText(/\.pdf$/)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole("button", { name: /^open$/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /reveal in finder/i })).toBeVisible();
+  });
+
+  test("closing and reopening the export menu clears a previous PDF result", async ({ page }) => {
+    await typeAndPersist(page, "PDF export check");
+
+    await page.getByLabel("Export page").click();
+    await page.getByRole("menuitem", { name: /^pdf/i }).click();
+    await expect(page.getByText(/\.pdf$/)).toBeVisible({ timeout: 5000 });
+
+    await page.getByLabel("Export page", { exact: true }).click(); // close
+    await page.getByLabel("Export page", { exact: true }).click(); // reopen
+    await expect(page.getByText(/\.pdf$/)).toHaveCount(0);
   });
 
   test("no external network requests during export", async ({ page }) => {

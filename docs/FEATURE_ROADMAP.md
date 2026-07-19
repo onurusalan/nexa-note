@@ -864,6 +864,64 @@ phases build on earlier phases' schema and architecture.
   visibility during Reading Mode, a no-external-network-requests
   audit).
 
+## Phase T — Page to PDF Export — **complete**
+
+- **Goal**: a real, local, controllable PDF export for the current
+  page — no browser print dialog, no cloud, no screenshot. Full
+  design: `docs/PAGE_TO_PDF_EXPORT.md`.
+- **Architecture**: TypeScript (`src/lib/pageExport/pdfDrawPlan.ts`)
+  walks the block tree (reusing the same attachment/whiteboard
+  repositories every other page feature uses) into a JSON draw plan;
+  Rust (`src-tauri/src/document_tools/page_to_pdf.rs`) performs the
+  real layout — word wrap, page breaks, headings, list prefixes with
+  real incrementing numbers, quote bars, code-block backgrounds, table
+  grids, real `/Annots` link annotations, and image placement — via
+  direct `lopdf` object construction, reusing `images_to_pdf.rs`'s
+  image-embedding approach. No new dependency.
+- **Fonts**: the PDF standard-14 set (Helvetica family + Courier) with
+  WinAnsiEncoding, no font embedded. Documented limitation: Turkish
+  `ı`/`İ`/`ş`/`ğ` (and capitals) aren't in WinAnsiEncoding and are
+  substituted with their closest ASCII form; `ç`/`ö`/`ü` (and capitals)
+  *are* representable and render correctly.
+- **Two real bugs found and fixed via actually rendering a generated
+  PDF** (`qlmanage -t`, macOS's own QuickLook/PDFKit engine — a real
+  renderer independent of `lopdf`'s own parser, which the Rust unit
+  tests already used for reopening): a bullet glyph rendering as `?`
+  (cp1252's 0x80-0x9F symbol range needed explicit mappings, not just
+  the generic codepoint-equals-byte passthrough), and — more
+  seriously — every non-ASCII character rendering as UTF-8-replacement
+  mojibake, because the content stream was being built as a Rust
+  `String` and WinAnsi bytes aren't valid UTF-8 on their own
+  (`String::from_utf8_lossy` was silently corrupting them). Fixed by
+  changing the content buffer to `Vec<u8>` and splicing encoded bytes
+  in directly, never through a UTF-8 round trip.
+- **Whiteboard snapshot**: a `whiteboardNote` block exports its title
+  plus a real embedded image of its cached thumbnail PNG when one
+  exists (reusing the same image-embedding path as a regular image
+  block) — satisfies the directive's own final-audit example check
+  ("PDF export includes whiteboard snapshot").
+- **Output**: writes to the same sandboxed `document_tools_output`
+  directory every Document Tools command uses (unlike the other four
+  page-export formats, which are plain browser downloads), offered via
+  Open/Reveal in the export menu.
+- **Main files/modules**: `src-tauri/src/document_tools/page_to_pdf.rs`,
+  `src/lib/pageExport/pdfDrawPlan.ts`,
+  `src/lib/documentTools/pageToPdf.ts`,
+  `src/components/pageHeader/PageExportMenu.tsx`.
+- **Database changes**: none.
+- **Tests**: 16 new Rust unit tests (real PDF reopening via
+  `Document::load_mem`, page count/MediaBox/Annots assertions, the
+  bullet-glyph regression, Turkish substitution, image embedding, word
+  wrap, oversized/invalid image rejection), 15 new Vitest unit tests
+  (`pdfDrawPlan.test.ts` — real incrementing numbered-list counters
+  with reset/isolation, style/link runs, attachment/whiteboard
+  references, no UUID/path leakage), 2 new Playwright tests plus the
+  existing page-export suite updated for a fifth format. Beyond
+  machine-checked tests, a real PDF was generated, written to disk,
+  and independently verified with `file` (libmagic) and rendered to an
+  image via `qlmanage -t` — the process that caught both real bugs
+  above.
+
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 
 - **Goal**: a real, user-reported transcription crash and a real,

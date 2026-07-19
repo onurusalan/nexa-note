@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
-import { useAttachmentRepository } from "../../app/RepositoryContext";
+import { Button } from "../ui/Button";
+import { useAttachmentRepository, useWhiteboardRepository } from "../../app/RepositoryContext";
 import { pageToHtml, pageToMarkdown, pageToNexaNoteJson, pageToPlainText } from "../../lib/pageExport/exportBlocks";
+import { buildPdfDrawPlan } from "../../lib/pageExport/pdfDrawPlan";
+import { pageToPdf } from "../../lib/documentTools/pageToPdf";
+import { openDocumentToolOutput, revealDocumentToolOutput } from "../../lib/documentTools/pdfMerge";
+import type { DocumentToolOutput } from "../../lib/documentTools/jobTypes";
 import type { EditorBlock } from "../../domain/pageContent";
 
 export interface PageExportMenuProps {
@@ -23,6 +28,7 @@ const FORMATS: ExportFormat[] = [
   { id: "plainText", label: "Plain text (.txt)", extension: "txt", mimeType: "text/plain" },
   { id: "html", label: "HTML (.html)", extension: "html", mimeType: "text/html" },
   { id: "nexanoteJson", label: "NexaNote JSON (.json)", extension: "json", mimeType: "application/json" },
+  { id: "pdf", label: "PDF (.pdf)", extension: "pdf", mimeType: "application/pdf" },
 ];
 
 /**
@@ -48,18 +54,24 @@ function sanitizeFileNameStem(title: string): string {
 }
 
 /**
- * Page export menu — Markdown, plain text, HTML, and NexaNote JSON.
- * PDF and DOCX export are a documented, deliberate gap for this slice
- * (see docs/PAGE_EXPORT.md "Known Gaps") — both require substantially
- * more machinery (a real layout/print engine, or extending the
- * PDF-to-DOCX OOXML writer to cover headings/lists/tables/images) than
- * the four formats implemented here.
+ * Page export menu — Markdown, plain text, HTML, NexaNote JSON, and
+ * PDF. PDF is generated server-side (real `lopdf` layout, see
+ * docs/PAGE_TO_PDF_EXPORT.md) and written to the same
+ * `document_tools_output` sandbox every Document Tools command uses,
+ * so it's offered via Open/Reveal rather than a browser download like
+ * the other four formats. DOCX export is a documented, deliberate gap
+ * for this slice (see docs/PAGE_EXPORT.md "Known Gaps") — extending
+ * the PDF-to-DOCX OOXML writer to cover headings/lists/tables/images
+ * is materially more work than the formats implemented here.
  */
 export function PageExportMenu({ title, icon, blocks }: PageExportMenuProps) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  const [pdfOutput, setPdfOutput] = useState<DocumentToolOutput | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const attachmentRepository = useAttachmentRepository();
+  const whiteboardRepository = useWhiteboardRepository();
 
   useEffect(() => {
     if (!open) return;
@@ -81,8 +93,15 @@ export function PageExportMenu({ title, icon, blocks }: PageExportMenuProps) {
 
   async function handleExport(format: ExportFormat) {
     setPending(format.id);
+    setPdfError(null);
     try {
       const stem = sanitizeFileNameStem(title);
+      if (format.id === "pdf") {
+        const ops = await buildPdfDrawPlan(blocks, attachmentRepository, whiteboardRepository);
+        const output = await pageToPdf(title, ops, "a4", `${stem}.pdf`);
+        setPdfOutput(output);
+        return;
+      }
       let content: string;
       switch (format.id) {
         case "markdown":
@@ -102,6 +121,10 @@ export function PageExportMenu({ title, icon, blocks }: PageExportMenuProps) {
       }
       triggerDownload(new Blob([content], { type: format.mimeType }), `${stem}.${format.extension}`);
       setOpen(false);
+    } catch (error) {
+      if (format.id === "pdf") {
+        setPdfError(error instanceof Error ? error.message : "Could not generate the PDF.");
+      }
     } finally {
       setPending(null);
     }
@@ -109,14 +132,22 @@ export function PageExportMenu({ title, icon, blocks }: PageExportMenuProps) {
 
   return (
     <div ref={containerRef} className="relative">
-      <IconButton label="Export page" onClick={() => setOpen((v) => !v)} active={open}>
+      <IconButton
+        label="Export page"
+        onClick={() => {
+          setOpen((v) => !v);
+          setPdfOutput(null);
+          setPdfError(null);
+        }}
+        active={open}
+      >
         <Download aria-hidden="true" size={16} />
       </IconButton>
       {open && (
         <div
           role="menu"
           aria-label="Export page as"
-          className="absolute right-0 top-full z-20 mt-1 w-56 rounded-md border border-border
+          className="absolute right-0 top-full z-20 mt-1 w-64 rounded-md border border-border
             bg-popover py-1 shadow-md"
         >
           {FORMATS.map((format) => (
@@ -133,6 +164,32 @@ export function PageExportMenu({ title, icon, blocks }: PageExportMenuProps) {
               {pending === format.id && <span className="text-xs text-muted-foreground">Exporting…</span>}
             </button>
           ))}
+          {pdfError && (
+            <p role="alert" className="border-t border-border px-3 py-2 text-xs text-destructive">
+              {pdfError}
+            </p>
+          )}
+          {pdfOutput && (
+            <div className="flex flex-col gap-1.5 border-t border-border px-3 py-2">
+              <p className="truncate text-xs text-foreground">{pdfOutput.fileName}</p>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void openDocumentToolOutput(pdfOutput.relativePath)}
+                >
+                  Open
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void revealDocumentToolOutput(pdfOutput.relativePath)}
+                >
+                  Reveal in Finder
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

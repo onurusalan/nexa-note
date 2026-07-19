@@ -444,6 +444,26 @@ function imagesToPdf(args: {
   return { relativePath, fileName, sizeBytes: fakeBytes.length };
 }
 
+function pageToPdf(args: {
+  title: string;
+  ops: unknown[];
+  options: { pageSize: string };
+  outputFileName: string;
+}): { relativePath: string; fileName: string; sizeBytes: number } {
+  const jobId = crypto.randomUUID();
+  const fileName = args.outputFileName || "page.pdf";
+  const relativePath = `document_tools_output/${jobId}/${fileName}`;
+  const fakeBytes = new TextEncoder().encode(
+    `%PDF-1.4\n% "${args.title}" — ${args.ops.length} draw ops (${args.options.pageSize})\n`,
+  );
+  documentToolOutputs.set(relativePath, { fileName, sizeBytes: fakeBytes.length });
+  blobUrlsByRelativePath.set(
+    relativePath,
+    URL.createObjectURL(new Blob([fakeBytes], { type: "application/pdf" })),
+  );
+  return { relativePath, fileName, sizeBytes: fakeBytes.length };
+}
+
 function saveDocumentToolOutputs(args: {
   files: { fileName: string; bytes: number[] }[];
 }): { relativePath: string; fileName: string; sizeBytes: number }[] {
@@ -601,6 +621,15 @@ export function installFakeTauriInternals(): void {
             args as {
               images: number[][];
               options: { pageSize: string; orientation: string; fit: string; quality: string };
+              outputFileName: string;
+            },
+          );
+        case "page_to_pdf":
+          return pageToPdf(
+            args as {
+              title: string;
+              ops: unknown[];
+              options: { pageSize: string };
               outputFileName: string;
             },
           );

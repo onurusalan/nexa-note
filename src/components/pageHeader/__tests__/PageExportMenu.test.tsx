@@ -47,7 +47,7 @@ describe("Page export menu (integration)", () => {
     return page;
   }
 
-  it("shows all four implemented export formats and no PDF/DOCX options", async () => {
+  it("shows all five implemented export formats and no DOCX option", async () => {
     await openPageWithContent("Exportable");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /export page/i }));
@@ -57,7 +57,7 @@ describe("Page export menu (integration)", () => {
     expect(menu).toHaveTextContent(/plain text/i);
     expect(menu).toHaveTextContent(/html/i);
     expect(menu).toHaveTextContent(/nexanote json/i);
-    expect(menu).not.toHaveTextContent(/\bpdf\b/i);
+    expect(menu).toHaveTextContent(/\bpdf\b/i);
     expect(menu).not.toHaveTextContent(/\bdocx\b/i);
   });
 

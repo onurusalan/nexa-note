@@ -142,6 +142,32 @@ other user content — only repository/process state.
       words exist, labeled "~N min read" to signal it's a
       non-scientific estimate; no Rust/migration change. See
       `docs/PAGE_METRICS.md`.)
+  20. "Add NexaNote page to PDF export" (real, local PDF generation —
+      no browser print dialog, no cloud, no screenshot — via direct
+      `lopdf` object construction; a TypeScript draw-plan builder
+      [`pdfDrawPlan.ts`] reusing the existing block model and
+      attachment/whiteboard repositories, handed to a new Rust command
+      [`page_to_pdf.rs`] that performs real text layout: word wrap,
+      page breaks, headings, real incrementing numbered-list counters,
+      quote bars, code-block backgrounds, table grids, real `/Annots`
+      link annotations, and image placement; PDF standard-14 fonts
+      with WinAnsiEncoding, no font embedded, Turkish
+      ı/İ/ş/ğ substituted with their closest ASCII form [ç/ö/ü
+      render correctly, already WinAnsi-representable] — a documented,
+      deliberate scope limitation; a whiteboard block exports its
+      cached thumbnail PNG as a real embedded image. **Two real bugs
+      found and fixed via actually rendering a generated PDF** with
+      `qlmanage -t` [macOS's own QuickLook/PDFKit engine, independent
+      of `lopdf`'s own parser]: a bullet glyph rendering as `?`
+      [cp1252's 0x80-0x9F symbol range needed explicit mappings], and
+      — more seriously — every non-ASCII character rendering as UTF-8
+      mojibake because the content stream was built as a Rust `String`
+      and WinAnsi bytes aren't valid UTF-8 alone
+      [`String::from_utf8_lossy` was silently corrupting them; fixed
+      by changing the content buffer to `Vec<u8>` and splicing bytes
+      in directly]. No `printpdf` [already rejected earlier in this
+      project — see `docs/DEPENDENCIES.md`], no new dependency. See
+      `docs/PAGE_TO_PDF_EXPORT.md`.)
 
 ### This session's directive (context for future continuation)
 
@@ -1145,16 +1171,52 @@ future "save my own board as a template" feature.
   process/LibreOffice/migration/new-native-library change occurred,
   matching stated policy.
 
+## Validation gate after this session's Slice 20 (Page to PDF Export)
+
+- `npx vitest run`: **70 test files, 811 tests, all passing** (796
+  prior + 15 new `pdfDrawPlan.test.ts` tests). One existing test
+  (`PageExportMenu.test.tsx`'s format-list assertion) updated to
+  expect PDF now being offered.
+- `npx playwright test`: **241 tests, all passing** (233 prior [after
+  the format-count test in `pageExport.spec.ts` was updated] + 2 new
+  PDF-specific tests, plus a fix for a pre-existing
+  `getByLabel("Export page")` substring ambiguity against the menu's
+  own `aria-label="Export page as"`).
+- `cargo test`: **172 passing** (157 prior + 16 new
+  `page_to_pdf.rs` tests, including the bullet-glyph regression test).
+- `cargo fmt --check` / `cargo clippy --all-targets --all-features -- -D
+  warnings`: clean.
+- `npm run lint` / `npx tsc --noEmit`: clean.
+- `npm run build`: succeeded.
+- `npm run tauri build -- --debug`: **run twice this slice** (Rust
+  changed) — both a real `.app` bundle and `.dmg` produced
+  successfully.
+- **Real PDF generated, written to disk, and independently verified**
+  (beyond the Rust unit tests' own `Document::load_mem` reopening):
+  `file` (libmagic) reported "PDF document, version 1.5, N pages";
+  `qlmanage -t` (macOS's real QuickLook/PDFKit engine) rendered it to
+  an image, which is how both real bugs below were actually found —
+  neither was caught by the reopen-and-assert-structure unit tests
+  alone.
+- **Two real bugs found and fixed this slice** (see
+  `docs/PAGE_TO_PDF_EXPORT.md` "Real Bugs Found and Fixed via Visual
+  Inspection" for the full account): a bullet glyph rendering as `?`
+  (missing cp1252 0x80-0x9F symbol mappings), and every non-ASCII
+  character rendering as UTF-8-replacement mojibake (the content
+  stream was a Rust `String`, and WinAnsi-encoded bytes aren't valid
+  UTF-8 alone — `String::from_utf8_lossy` was silently corrupting
+  them; fixed by switching the content buffer to `Vec<u8>`).
+
 ## Explicitly NOT started yet this session
 
 Per the "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH" directive's own
 strict priority order — each is a real, separate vertical slice, not
 started, not stubbed. **Text alignment, content positioning, focus
-mode, reading mode, find and replace, table of contents, and page
-metrics (Phases 1-7 of the new directive) are now complete** —
-Page-to-PDF export, Page-to-DOCX export, FTS5 search foundation,
-global search UI, Cmd+K command palette, and the final regression
-audit (Phases 8-14 of the new directive) all remain. From the prior
+mode, reading mode, find and replace, table of contents, page
+metrics, and Page-to-PDF export (Phases 1-8 of the new directive) are
+now complete** — Page-to-DOCX export, FTS5 search foundation, global
+search UI, Cmd+K command palette, and the final regression audit
+(Phases 9-14 of the new directive) all remain. From the prior
 directive, DOC/DOCX-to-PDF (blocked) also still remains:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
@@ -1168,14 +1230,14 @@ directive, DOC/DOCX-to-PDF (blocked) also still remains:
   self-test's own conversion invocation in `libreoffice.rs` is already
   the correct template to extend from. **Deliberately skipped in
   priority order** to reach Phase 10 (below), which was not blocked.
-- Page-to-PDF and Page-to-DOCX (part of Phase 11) — a documented,
+- Page-to-DOCX (part of the prior directive's Phase 11) — a documented,
   deliberate gap; see `docs/PAGE_EXPORT.md` "Known Gaps" for why (needs
-  a real layout/print engine, or an OOXML writer covering
-  headings/lists/tables/images, materially more work than this slice's
-  four implemented formats).
-- Page-to-PDF export, Page-to-DOCX export, FTS5 search foundation,
-  global search UI, Cmd+K command palette (new directive Phases 8-13)
-  — not started.
+  an OOXML writer covering headings/lists/tables/images, materially
+  more work than this slice's five implemented formats).
+  Page-to-PDF, also originally scoped here, is now implemented — see
+  `docs/PAGE_TO_PDF_EXPORT.md`.
+- Page-to-DOCX export, FTS5 search foundation, global search UI,
+  Cmd+K command palette (new directive Phases 9-13) — not started.
 - Final integration/regression audit (new directive Phase 14) —
   explicitly gated on every prior phase being complete first.
 

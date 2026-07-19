@@ -15,7 +15,7 @@ export interface UseWhiteboardsResult {
   reload: () => void;
   isCreating: boolean;
   createError: string | null;
-  createWhiteboard: () => Promise<Whiteboard | null>;
+  createWhiteboard: (title?: string, sceneJson?: string) => Promise<Whiteboard | null>;
   busyWhiteboardId: string | null;
   actionError: string | null;
   toggleFavorite: (id: string, isFavorite: boolean) => Promise<void>;
@@ -78,11 +78,11 @@ export function useWhiteboards(): UseWhiteboardsResult {
     };
   }, [whiteboardRepository, reloadToken]);
 
-  const createWhiteboard = useCallback(async (): Promise<Whiteboard | null> => {
+  const createWhiteboard = useCallback(async (title?: string, sceneJson?: string): Promise<Whiteboard | null> => {
     setIsCreating(true);
     setCreateError(null);
     try {
-      const board = await whiteboardRepository.createWhiteboard();
+      const board = await whiteboardRepository.createWhiteboard(title, sceneJson);
       reload();
       return board;
     } catch (error) {

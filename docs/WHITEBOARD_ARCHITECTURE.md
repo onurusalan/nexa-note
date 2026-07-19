@@ -12,12 +12,13 @@ page-links from a whiteboard element to an existing NexaNote page,
 attachment-pipeline-backed local images that survive a reload, an
 embedded `whiteboardNote` block for normal pages (create/choose an
 existing whiteboard, open the full editor from a lightweight preview),
-and locally-rendered PNG thumbnails on the home screen and embedded
-block preview.
+locally-rendered PNG thumbnails on the home screen and embedded block
+preview, and 5 curated built-in starter templates.
 
-**Not yet implemented** (see "Known Gaps" below): the template gallery.
-This is an independent, real slice of remaining work, not a stub or
-placeholder — nothing in the shipped code claims it exists.
+**Not yet implemented** (see "Known Gaps" below): saving one of your
+own whiteboards as a reusable user template. This is an independent,
+real slice of remaining work, not a stub or placeholder — nothing in
+the shipped code claims it exists.
 
 ## Dependency: `@excalidraw/excalidraw`
 
@@ -393,13 +394,46 @@ click was added to the new thumbnail test after this was traced to be
 the actual, load-bearing difference between a flaky and a reliable
 draw-then-verify sequence, not a red herring.
 
+## Templates
+
+`src/lib/whiteboard/templates.ts` defines exactly 5 built-in starter
+templates — deliberately curated, not a rushed 20-item gallery: **Kanban
+Board**, **SWOT Analysis**, **Retrospective**, **Mind Map**, and
+**Flowchart Starter**. Each is a real, pre-arranged layout (columns,
+quadrants, connected shapes with labels) built from plain data, not a
+title dropped on an empty canvas — enforced by a Vitest test asserting
+every template has more than one element.
+
+- **No dependency on `@excalidraw/excalidraw`**: a template is just a
+  hand-built `scene_json` string. This works because Excalidraw's own
+  `restore()` (already called internally whenever any scene loads — see
+  `data/json.ts`'s `restoreElement`/`restoreElementWithProperties`)
+  fills in every element property not specified (`id`, `seed`,
+  `strokeColor`, `roundness`, etc.) with sane defaults, so a template
+  only needs to specify what actually matters: type, position, size,
+  text, and color. This keeps `TemplatePickerDialog.tsx` — opened from
+  the eagerly-loaded `WhiteboardsHomeView.tsx` — completely free of
+  Excalidraw's runtime.
+- **Picking a template creates a brand-new, ordinary whiteboard**
+  (`is_template = 0`), not a reference to some template row — the
+  existing `createWhiteboard(title, sceneJson)` repository method
+  already accepted an initial scene from the core slice; only
+  `useWhiteboards`' `createWhiteboard` hook needed widening to pass
+  those two optional arguments through.
+- `whiteboards.is_template`/`template_category` remain deliberately
+  unused: they exist for a possible future "save my own whiteboard as
+  a reusable template" feature, which is a materially different,
+  separate feature from a static built-in gallery and out of scope
+  this session (see "Known Gaps").
+
 ## Known Gaps / Deferred Scope
 
 Explicitly not implemented this session, and not silently stubbed:
 
-- **Template gallery** (built-in templates, categories, picker, user
-  templates). `whiteboards.is_template`/`template_category` columns
-  exist in the schema for this, unused so far.
+- **User-saved templates** — turning one of *your own* whiteboards
+  into a reusable template (as opposed to the 5 static built-in ones
+  above). `whiteboards.is_template`/`template_category` exist in the
+  schema for this, unused so far.
 
 ## Testing
 
@@ -416,10 +450,15 @@ Explicitly not implemented this session, and not silently stubbed:
   and "interval not yet elapsed" branches, `whiteboard_files` save/list/
   upsert/cascade, `linkPageWhiteboard` insert/upsert, and
   `saveWhiteboardThumbnail` store/retrieve/not-found/leaves-`updated_at`
-  branches), `src/lib/whiteboard/__tests__/pageLink.test.ts` (5 tests —
+  branches, and a full create+get round-trip for every built-in
+  template), `src/lib/whiteboard/__tests__/pageLink.test.ts` (5 tests —
   valid link, null/undefined/empty, external URL rejection, unsafe
-  scheme rejection, malformed URI rejection).
-- **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 14 tests): empty
+  scheme rejection, malformed URI rejection),
+  `src/lib/whiteboard/__tests__/templates.test.ts` (5 tests — exactly
+  4-6 templates, unique ids/non-empty title+description, valid
+  parseable sceneJson with more than one element, unique element ids
+  within a scene, positive width/height on every shape).
+- **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 15 tests): empty
   state → create → real canvas renders; drawing a shape, navigating
   away, and reopening the whiteboard (autosave round-trip); favorite +
   move-to-trash updates the home view; Trash tab empty state + restore;
@@ -434,10 +473,13 @@ Explicitly not implemented this session, and not silently stubbed:
   of the editor view; a locally-rendered PNG thumbnail (a real
   `data:image/png;base64,...`, not a placeholder) replacing the fixed
   icon after drawing and navigating away, and an untouched whiteboard
-  keeping the fixed icon rather than a blank image; **the network
-  audit** (drawing two shapes and typing non-ASCII text, asserting zero
-  external requests) — this is the definitive verification for this
-  entire dependency's offline-safety claim.
+  keeping the fixed icon rather than a blank image; creating a
+  whiteboard from a template (the picker lists between 4 and 6 items,
+  selecting one opens the real editor with the template's title and a
+  real canvas); **the network audit** (drawing two shapes and typing
+  non-ASCII text, asserting zero external requests) — this is the
+  definitive verification for this entire dependency's offline-safety
+  claim.
 - **Playwright** (`e2e/whiteboardBlock.spec.ts`, WebKit, 2 tests): the
   slash menu inserts the block, "Create new whiteboard" leads to
   opening the real full editor from the preview card; a second block on

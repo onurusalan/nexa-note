@@ -458,3 +458,34 @@ test.describe("thumbnails", () => {
     await expect(page.getByRole("list", { name: "Whiteboards" }).locator("img")).toHaveCount(0);
   });
 });
+
+test.describe("templates", () => {
+  test("creating a whiteboard from a template opens the editor with real starter content already drawn", async ({
+    page,
+  }) => {
+    await page.goto("/e2e/fixtures/harness.html#/whiteboards");
+    await page.getByRole("button", { name: /new from template/i }).click();
+
+    await expect(page.getByRole("heading", { name: "New from template" })).toBeVisible();
+    const templateList = page.getByRole("list", { name: "Whiteboard templates" });
+    // A curated set, not a rushed 20-template gallery.
+    const templateCount = await templateList.getByRole("button").count();
+    expect(templateCount).toBeGreaterThanOrEqual(4);
+    expect(templateCount).toBeLessThanOrEqual(6);
+
+    await templateList.getByRole("button", { name: /kanban board/i }).click();
+
+    await expect(page.getByRole("heading", { name: "New from template" })).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/whiteboards\//);
+    await expect(page.getByText("Kanban Board", { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+
+    // Exact element-count verification (this is a real, non-trivial
+    // pre-populated scene, not an empty canvas with a title) is covered
+    // directly against the real template data in
+    // `src/lib/whiteboard/__tests__/templates.test.ts` and the
+    // repository round-trip in `whiteboardRepository.test.ts` — Excalidraw
+    // renders to `<canvas>`, so individual shapes aren't inspectable
+    // from the DOM here.
+  });
+});

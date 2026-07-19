@@ -3,6 +3,7 @@ import { createTestDatabase, type TestDatabase } from "../../db/testing/createTe
 import { createWhiteboardRepository, type WhiteboardRepository } from "../whiteboardRepository";
 import { WhiteboardNotFoundError } from "../../domain/errors";
 import { EMPTY_SCENE_JSON } from "../../domain/whiteboard";
+import { WHITEBOARD_TEMPLATES } from "../../lib/whiteboard/templates";
 
 describe("whiteboardRepository", () => {
   let db: TestDatabase;
@@ -209,6 +210,29 @@ describe("whiteboardRepository", () => {
       await repo.moveToTrash(board.id);
       await repo.deletePermanently(board.id);
       expect(await repo.listWhiteboardFiles(board.id)).toEqual([]);
+    });
+  });
+
+  describe("templates", () => {
+    it("creating a whiteboard from a built-in template stores the exact template scene, not an empty one", async () => {
+      const kanban = WHITEBOARD_TEMPLATES.find((t) => t.id === "kanban-board")!;
+      const board = await repo.createWhiteboard(kanban.title, kanban.sceneJson);
+      expect(board.title).toBe(kanban.title);
+      expect(board.sceneJson).toBe(kanban.sceneJson);
+      const elements = (JSON.parse(board.sceneJson) as { elements: unknown[] }).elements;
+      expect(elements.length).toBeGreaterThan(1);
+
+      const reloaded = await repo.getWhiteboardById(board.id);
+      expect(reloaded.sceneJson).toBe(kanban.sceneJson);
+    });
+
+    it("every built-in template round-trips through create + get unchanged", async () => {
+      for (const template of WHITEBOARD_TEMPLATES) {
+        const board = await repo.createWhiteboard(template.title, template.sceneJson);
+        const reloaded = await repo.getWhiteboardById(board.id);
+        expect(reloaded.sceneJson).toBe(template.sceneJson);
+        expect(reloaded.isTemplate).toBe(false); // a regular whiteboard, not a template row
+      }
     });
   });
 

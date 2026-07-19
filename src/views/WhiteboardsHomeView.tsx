@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { LayoutGrid, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
+import { LayoutGrid, Plus, RotateCcw, Sparkles, Star, Trash2 } from "lucide-react";
 import { useWhiteboards } from "../hooks/useWhiteboards";
 import { Button } from "../components/ui/Button";
 import { IconButton } from "../components/ui/IconButton";
@@ -8,6 +8,8 @@ import { LoadingState } from "../components/ui/LoadingState";
 import { ErrorState } from "../components/ui/ErrorState";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ConfirmationDialog } from "../components/ui/ConfirmationDialog";
+import { TemplatePickerDialog } from "../components/whiteboard/TemplatePickerDialog";
+import type { WhiteboardTemplate } from "../lib/whiteboard/templates";
 import type { Whiteboard } from "../domain/whiteboard";
 
 function formatDate(iso: string): string {
@@ -133,9 +135,16 @@ export function WhiteboardsHomeView() {
   } = useWhiteboards();
   const [tab, setTab] = useState<Tab>("boards");
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
 
   async function handleCreate() {
     const board = await createWhiteboard();
+    if (board) navigate(`/whiteboards/${board.id}`);
+  }
+
+  async function handleUseTemplate(template: WhiteboardTemplate) {
+    setTemplatePickerOpen(false);
+    const board = await createWhiteboard(template.title, template.sceneJson);
     if (board) navigate(`/whiteboards/${board.id}`);
   }
 
@@ -153,10 +162,16 @@ export function WhiteboardsHomeView() {
     <div className="flex h-full flex-col overflow-y-auto px-8 py-6">
       <div className="mb-1 flex items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold text-foreground">Whiteboards</h1>
-        <Button onClick={() => void handleCreate()} disabled={isCreating}>
-          <Plus aria-hidden="true" size={16} className="mr-1.5" />
-          {isCreating ? "Creating…" : "New whiteboard"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={() => setTemplatePickerOpen(true)} disabled={isCreating}>
+            <Sparkles aria-hidden="true" size={16} className="mr-1.5" />
+            New from template
+          </Button>
+          <Button onClick={() => void handleCreate()} disabled={isCreating}>
+            <Plus aria-hidden="true" size={16} className="mr-1.5" />
+            {isCreating ? "Creating…" : "New whiteboard"}
+          </Button>
+        </div>
       </div>
       <p className="mb-4 text-xs text-muted-foreground">
         Infinite offline canvases for diagrams, planning, and brainstorming — fully local, never
@@ -291,6 +306,12 @@ export function WhiteboardsHomeView() {
         isConfirming={busyWhiteboardId === pendingDeleteId}
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setPendingDeleteId(null)}
+      />
+
+      <TemplatePickerDialog
+        open={templatePickerOpen}
+        onClose={() => setTemplatePickerOpen(false)}
+        onSelect={(template) => void handleUseTemplate(template)}
       />
     </div>
   );

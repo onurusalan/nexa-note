@@ -5,7 +5,8 @@ import type {
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
 import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
+import type { AppState, BinaryFiles, ExcalidrawProps } from "@excalidraw/excalidraw/types";
+import { parsePageLink } from "../../lib/whiteboard/pageLink";
 
 /**
  * Thin wrapper over Excalidraw's root component — see
@@ -18,12 +19,27 @@ import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 export function WhiteboardCanvas({
   initialData,
   onSceneChange,
+  onSelectionChange,
   onApiReady,
+  onPageLinkOpen,
   theme,
 }: {
   initialData?: ExcalidrawInitialDataState | null;
   onSceneChange?: (sceneJson: string) => void;
+  /**
+   * Fired on every scene change with the currently selected element ids
+   * — the caller should track this reactively (e.g. in a ref) rather
+   * than calling `ExcalidrawImperativeAPI.getAppState()` fresh at a
+   * later point in time (a click on a toolbar button *outside* the
+   * canvas can itself clear Excalidraw's selection before an external
+   * handler gets a chance to read it — a real, reproducible timing
+   * issue found while building the page-link feature, not a
+   * hypothetical). See docs/WHITEBOARD_ARCHITECTURE.md "Page Links".
+   */
+  onSelectionChange?: (selectedElementIds: Readonly<Record<string, boolean>>) => void;
   onApiReady?: (api: ExcalidrawImperativeAPI) => void;
+  /** Called when the user clicks an element whose link is a `nexanote://page/<uuid>` reference. Any other link (a real external URL) is never opened — see `parsePageLink`. */
+  onPageLinkOpen?: (pageId: string) => void;
   theme?: "light" | "dark";
 }) {
   function handleChange(
@@ -31,9 +47,22 @@ export function WhiteboardCanvas({
     appState: AppState,
     files: BinaryFiles,
   ) {
+    onSelectionChange?.(appState.selectedElementIds);
     if (!onSceneChange) return;
     onSceneChange(serializeAsJSON(elements, appState, files, "database"));
   }
+
+  const handleLinkOpen: NonNullable<ExcalidrawProps["onLinkOpen"]> = (element, event) => {
+    // Prevent Excalidraw's default behavior (opening the link in a new
+    // browser tab via `window.open`) unconditionally — internal page
+    // links are handled explicitly below; every other link (a real
+    // external URL) is deliberately never opened at all in this phase.
+    event.preventDefault();
+    const pageId = parsePageLink(element.link);
+    if (pageId && onPageLinkOpen) {
+      onPageLinkOpen(pageId);
+    }
+  };
 
   return (
     <div className="h-full w-full">
@@ -41,6 +70,7 @@ export function WhiteboardCanvas({
         excalidrawAPI={onApiReady}
         initialData={initialData}
         onChange={handleChange}
+        onLinkOpen={handleLinkOpen}
         theme={theme}
         UIOptions={{
           canvasActions: {

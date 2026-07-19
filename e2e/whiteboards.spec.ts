@@ -307,3 +307,44 @@ test.describe("export and import", () => {
     await expect(page.getByRole("alert")).toContainText(/isn't a valid whiteboard export/i);
   });
 });
+
+test.describe("page links", () => {
+  test("shows a message when nothing is selected, and links a selected element to a real page", async ({
+    page,
+  }) => {
+    await page.goto("/e2e/fixtures/harness.html#/whiteboards");
+    await page.getByRole("button", { name: /new whiteboard/i }).click();
+    await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+
+    // Captured once, before anything (like the error alert below) can
+    // shift the page layout — the canvas's own bounding box moves when
+    // the alert banner appears above it, so computing this afterward
+    // would drag/click at coordinates that no longer match the visible
+    // canvas.
+    const canvas = page.getByText("Drawing canvas");
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("canvas has no bounding box");
+
+    // Nothing selected yet — a clear, non-destructive message, not a
+    // silent no-op or a crash.
+    await page.getByRole("button", { name: /link selection to page/i }).click();
+    await expect(page.getByRole("alert")).toContainText(/select an element first/i);
+
+    await page.getByRole("radio", { name: "Rectangle" }).click({ force: true });
+    await page.mouse.move(box.x + 100, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 220, box.y + 180);
+    await page.mouse.up();
+    // Excalidraw leaves a freshly drawn element selected (its properties
+    // panel — stroke/fill/etc. — is visible immediately after drawing),
+    // so no extra re-select step is needed here.
+
+    await page.getByRole("button", { name: /link selection to page/i }).click();
+    await expect(page.getByRole("heading", { name: "Link to a page" })).toBeVisible();
+    await page.getByRole("button", { name: "Diagnostic Page", exact: true }).click();
+
+    await expect(page.getByRole("heading", { name: "Link to a page" })).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 5000 });
+  });
+});

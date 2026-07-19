@@ -6,13 +6,15 @@
 schema, a full-page whiteboard editor (create, draw, autosave, favorite,
 trash/restore with permanent delete, manual+automatic revisions), a
 Whiteboards home view with sidebar navigation and a Trash tab, live
-theme integration with NexaNote's own theme store, and export/import
-(`.excalidraw`/PNG/SVG, real downloads, real schema-validated import).
+theme integration with NexaNote's own theme store, export/import
+(`.excalidraw`/PNG/SVG, real downloads, real schema-validated import),
+and page-links from a whiteboard element to an existing NexaNote page.
 
 **Not yet implemented** (see "Known Gaps" below): the embedded-in-page
-whiteboard block, the template gallery, and page-links inside a
-whiteboard. These are independent, real slices of remaining work, not
-stubs or placeholders — nothing in the shipped code claims they exist.
+whiteboard block, the template gallery, and attachment-backed local
+image insertion. These are independent, real slices of remaining work,
+not stubs or placeholders — nothing in the shipped code claims they
+exist.
 
 ## Dependency: `@excalidraw/excalidraw`
 
@@ -214,6 +216,53 @@ and **Delete permanently** (`deletePermanently`, behind a real
 Deleting permanently cascades to `whiteboard_revisions` via the
 existing foreign key (verified in `migration0007.test.ts`).
 
+## Page Links
+
+Whiteboard elements can link to an existing NexaNote page. The link is
+stored on the Excalidraw element's own `.link` field as
+`nexanote://page/<uuid>` (`src/lib/whiteboard/pageLink.ts`,
+`makePageLink`/`parsePageLink`) — a stable page id, never a title, so
+renaming the target page never breaks the link.
+
+- **Creating a link**: select an element, click **Link selection to
+  page** in the toolbar. If nothing is selected, an inline error
+  ("Select an element first...") is shown instead of silently doing
+  nothing. `PageLinkPickerDialog` (reusing `SidePanel` and
+  `usePageRepository().listPages()`) lists real page titles only —
+  never raw UUIDs — and excludes trashed pages. Selecting a page
+  writes the `nexanote://page/<uuid>` link onto every currently
+  selected element via `ExcalidrawImperativeAPI.updateScene()`.
+- **Opening a link**: `WhiteboardCanvas`'s `onLinkOpen` calls
+  `event.preventDefault()` unconditionally — Excalidraw's default
+  behavior (opening any link, including a real external URL, in a new
+  tab) never fires. Only a link that `parsePageLink` recognizes as a
+  well-formed `nexanote://page/<uuid>` URI navigates internally (via
+  `navigate("/page/:id")`, after flushing pending autosave). A real
+  external URL, or an unsafe scheme (`javascript:`, `file:`), is never
+  auto-opened.
+- **Deleted/trashed target pages**: no special-cased handling was
+  needed — navigating to a trashed or deleted page id reuses
+  `PageView`'s existing, already-tested error-state branch.
+
+`parsePageLink`/`makePageLink` live in their own dependency-free module
+rather than inside `WhiteboardCanvas.tsx`, so a plain Vitest unit test
+(`src/lib/whiteboard/__tests__/pageLink.test.ts`) can import them
+without pulling in `@excalidraw/excalidraw` (which must stay
+lazy-loaded — see "Lazy Loading" above).
+
+**Bug found and fixed while building this**: reading
+`ExcalidrawImperativeAPI.getAppState().selectedElementIds` fresh at the
+moment the (external, non-canvas) toolbar button is clicked reliably
+returned an empty object, even with an element visibly selected on
+canvas — clicking outside Excalidraw's own DOM appears to clear its
+internal selection before the external click handler runs. Fixed by
+tracking selection reactively: `WhiteboardCanvas` now takes an
+`onSelectionChange` prop fired from the existing `onChange` callback
+(which already receives live `appState` on every scene change,
+selection changes included), and `WhiteboardEditorView` reads the
+selection from a ref updated by that callback instead of querying the
+API fresh.
+
 ## Known Gaps / Deferred Scope
 
 Explicitly not implemented this session, and not silently stubbed:
@@ -224,8 +273,6 @@ Explicitly not implemented this session, and not silently stubbed:
 - **Template gallery** (built-in templates, categories, picker, user
   templates). `whiteboards.is_template`/`template_category` columns
   exist in the schema for this, unused so far.
-- **Page links inside a whiteboard** (`nexanote://page/<uuid>` element
-  links).
 - **Local image insertion** reusing the attachment pipeline (Excalidraw
   supports local image elements out of the box via its own file/paste
   handling using in-memory blob URLs; wiring those to NexaNote's
@@ -239,7 +286,7 @@ Explicitly not implemented this session, and not silently stubbed:
   (15 tests — full CRUD, hash-deduplicated saves, favorite/trash/restore,
   manual + automatic revision policy including the "already up to date"
   and "interval not yet elapsed" branches).
-- **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 10 tests): empty
+- **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 11 tests): empty
   state → create → real canvas renders; drawing a shape, navigating
   away, and reopening the whiteboard (autosave round-trip); favorite +
   move-to-trash updates the home view; Trash tab empty state + restore;
@@ -247,7 +294,12 @@ Explicitly not implemented this session, and not silently stubbed:
   (default light, Dark via Settings, back to Light, all without a
   reload); export as `.excalidraw`/PNG/SVG (real downloads, real
   content asserted); import (a real valid file loads without error, a
-  corrupt file produces a typed error message); **the network audit**
-  (drawing two shapes and typing non-ASCII text, asserting zero
-  external requests) — this is the definitive verification for this
-  entire dependency's offline-safety claim.
+  corrupt file produces a typed error message); page links (an inline
+  error when nothing is selected, then linking a drawn element to a
+  real page via the picker); **the network audit** (drawing two shapes
+  and typing non-ASCII text, asserting zero external requests) — this
+  is the definitive verification for this entire dependency's
+  offline-safety claim.
+- **Vitest**: `src/lib/whiteboard/__tests__/pageLink.test.ts` (5 tests
+  — valid link, null/undefined/empty, external URL rejection, unsafe
+  scheme rejection, malformed URI rejection).

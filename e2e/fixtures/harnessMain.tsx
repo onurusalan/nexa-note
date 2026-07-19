@@ -92,6 +92,22 @@ const repository = createStubRepository({
       updatedAt: new Date().toISOString(),
     });
   },
+  listPages: () => {
+    const p = pages.get(pageId)!;
+    return Promise.resolve([
+      {
+        id: pageId,
+        parentId: null,
+        title: p.title,
+        icon: null,
+        position: 0,
+        isTrashed: p.isTrashed,
+        trashedAt: null,
+        createdAt: now,
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+  },
   getPageTree: () => {
     const p = pages.get(pageId)!;
     return Promise.resolve([

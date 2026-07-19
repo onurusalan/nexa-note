@@ -1,13 +1,20 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Download, FileJson, Image as ImageIcon, Loader2, Star, Upload } from "lucide-react";
+import { ArrowLeft, Download, FileJson, Image as ImageIcon, Link2, Loader2, Star, Upload } from "lucide-react";
 import { useWhiteboardRepository } from "../app/RepositoryContext";
 import { useWhiteboardAutosave } from "../hooks/useWhiteboardAutosave";
 import { useThemeStore } from "../state/themeStore";
 import { IconButton } from "../components/ui/IconButton";
 import { ErrorState } from "../components/ui/ErrorState";
 import { logDevError, toUserMessage } from "../lib/errorMessages";
+// Not Excalidraw-dependent (only `usePageRepository` + generic UI), so
+// safe to import statically without breaking the lazy-load guarantee
+// `WhiteboardCanvas` itself relies on — see the handlers below for why
+// *that* component's own dependencies must stay dynamic.
+import { PageLinkPickerDialog } from "../components/whiteboard/PageLinkPickerDialog";
+import { makePageLink } from "../lib/whiteboard/pageLink";
 import type { Whiteboard } from "../domain/whiteboard";
+import type { Page } from "../domain/page";
 import type { ExcalidrawInitialDataState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 // Lazy-loaded: Excalidraw's bundle should never be parsed on every
@@ -52,8 +59,15 @@ export function WhiteboardEditorView() {
   const initialDataRef = useRef<ExcalidrawInitialDataState | null>(null);
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  // Tracked reactively via `onSelectionChange` rather than read fresh
+  // from `apiRef.current.getAppState()` at click time — see
+  // `WhiteboardCanvas`'s `onSelectionChange` doc comment for the real
+  // timing issue this avoids.
+  const selectedElementIdsRef = useRef<Readonly<Record<string, boolean>>>({});
   const [exportError, setExportError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linkPickerOpen, setLinkPickerOpen] = useState(false);
   const { saveStatus, notifyChange, flush } = useWhiteboardAutosave(whiteboardId ?? null);
   // NexaNote's own theme store is the single source of truth — `resolved`
   // ("light" | "dark") already accounts for the user's "system" preference
@@ -159,6 +173,39 @@ export function WhiteboardEditorView() {
     });
   }
 
+  function handleOpenLinkPicker() {
+    const api = apiRef.current;
+    if (!api) return;
+    const selectedIds = Object.keys(selectedElementIdsRef.current);
+    if (selectedIds.length === 0) {
+      setLinkError("Select an element first, then choose Link to page.");
+      return;
+    }
+    setLinkError(null);
+    setLinkPickerOpen(true);
+  }
+
+  async function handleSelectPageForLink(page: Page) {
+    setLinkPickerOpen(false);
+    const api = apiRef.current;
+    if (!api) return;
+    const { CaptureUpdateAction } = await import("@excalidraw/excalidraw");
+    const selectedIds = selectedElementIdsRef.current;
+    const uri = makePageLink(page.id);
+    const updatedElements = api.getSceneElements().map((element) =>
+      selectedIds[element.id] ? { ...element, link: uri } : element,
+    );
+    api.updateScene({
+      elements: updatedElements,
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }
+
+  async function handlePageLinkOpen(pageId: string) {
+    await flush();
+    navigate(`/page/${pageId}`);
+  }
+
   const saveStatusLabel = useMemo(() => {
     switch (saveStatus) {
       case "saving":
@@ -218,6 +265,9 @@ export function WhiteboardEditorView() {
           <IconButton label="Export as SVG" onClick={() => void handleExport("svg")}>
             <Download aria-hidden="true" size={16} />
           </IconButton>
+          <IconButton label="Link selection to page" onClick={handleOpenLinkPicker}>
+            <Link2 aria-hidden="true" size={16} />
+          </IconButton>
           {whiteboard && (
             <IconButton
               label={whiteboard.isFavorite ? "Remove from favorites" : "Add to favorites"}
@@ -232,9 +282,9 @@ export function WhiteboardEditorView() {
           )}
         </div>
       </div>
-      {(exportError || importError) && (
+      {(exportError || importError || linkError) && (
         <p role="alert" className="border-b border-border px-3 py-1.5 text-xs text-destructive">
-          {exportError ?? importError}
+          {exportError ?? importError ?? linkError}
         </p>
       )}
       <div className="min-h-0 flex-1">
@@ -249,14 +299,23 @@ export function WhiteboardEditorView() {
             <WhiteboardCanvas
               initialData={initialDataRef.current}
               onSceneChange={notifyChange}
+              onSelectionChange={(selectedElementIds) => {
+                selectedElementIdsRef.current = selectedElementIds;
+              }}
               onApiReady={(api) => {
                 apiRef.current = api;
               }}
+              onPageLinkOpen={(pageId) => void handlePageLinkOpen(pageId)}
               theme={resolvedTheme}
             />
           </Suspense>
         )}
       </div>
+      <PageLinkPickerDialog
+        open={linkPickerOpen}
+        onClose={() => setLinkPickerOpen(false)}
+        onSelect={(page) => void handleSelectPageForLink(page)}
+      />
     </div>
   );
 }

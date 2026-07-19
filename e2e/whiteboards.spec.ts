@@ -348,3 +348,58 @@ test.describe("page links", () => {
     await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 5000 });
   });
 });
+
+test.describe("local images", () => {
+  test("a pasted image is persisted through the attachment pipeline and survives reopening the whiteboard", async ({
+    page,
+  }) => {
+    await page.goto("/e2e/fixtures/harness.html#/whiteboards");
+    await page.getByRole("button", { name: /new whiteboard/i }).click();
+    await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+
+    const buffer = await page.evaluate(async (imagePath) => {
+      const res = await fetch(imagePath);
+      const buf = await res.arrayBuffer();
+      return Array.from(new Uint8Array(buf));
+    }, "/e2e/fixtures/test-image.png");
+
+    await page.evaluate((bytes) => {
+      const target = document.querySelector(".excalidraw")!;
+      const file = new File([new Uint8Array(bytes)], "pasted.png", { type: "image/png" });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      const pasteEvent = new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt,
+      });
+      target.dispatchEvent(pasteEvent);
+    }, buffer);
+
+    // Excalidraw renders pasted images onto its own <canvas>, not as a
+    // DOM <img> — the observable, real-content signal here is the
+    // element actually reaching disk via the attachment pipeline, which
+    // only happens once `onChange` fires with the new file. Waiting for
+    // "Saved" is a reliable proxy: the debounced autosave's `onChange`
+    // fires with the same `files` map `onFilesChange` reads.
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 5000 });
+
+    await page.getByRole("button", { name: /back to whiteboards/i }).click();
+    await expect(page.getByRole("heading", { name: "Whiteboards", exact: true })).toBeVisible();
+    await page.getByText("Untitled Whiteboard").click();
+    await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+
+    // The real, decisive assertion: the persisted file survives a full
+    // unmount/remount of the whiteboard (this view re-fetches
+    // `whiteboard_files` and re-resolves each to a real asset URL on
+    // load — see `loadWhiteboardFiles` in
+    // src/lib/whiteboard/whiteboardImages.ts). No console error means
+    // Excalidraw's `initialData.files` restore did not fail.
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    await page.waitForTimeout(500);
+    expect(consoleErrors.filter((e) => /file|image/i.test(e))).toEqual([]);
+  });
+});

@@ -136,4 +136,79 @@ describe("whiteboardRepository", () => {
     expect(repeated).toBeNull();
     expect(await repo.listRevisions(board.id)).toHaveLength(1);
   });
+
+  describe("whiteboard files", () => {
+    it("saves and lists a whiteboard's local image files", async () => {
+      const board = await repo.createWhiteboard();
+      await repo.saveWhiteboardFile({
+        whiteboardId: board.id,
+        fileId: "file-1",
+        relativePath: "images/ab/cdefg.png",
+        mimeType: "image/png",
+        sizeBytes: 1234,
+        sha256: "a".repeat(64),
+        width: 100,
+        height: 200,
+      });
+      const files = await repo.listWhiteboardFiles(board.id);
+      expect(files).toHaveLength(1);
+      expect(files[0]).toMatchObject({
+        whiteboardId: board.id,
+        fileId: "file-1",
+        relativePath: "images/ab/cdefg.png",
+        mimeType: "image/png",
+        width: 100,
+        height: 200,
+      });
+    });
+
+    it("returns an empty list for a whiteboard with no local image files", async () => {
+      const board = await repo.createWhiteboard();
+      expect(await repo.listWhiteboardFiles(board.id)).toEqual([]);
+    });
+
+    it("re-saving the same (whiteboardId, fileId) updates the row instead of erroring", async () => {
+      const board = await repo.createWhiteboard();
+      await repo.saveWhiteboardFile({
+        whiteboardId: board.id,
+        fileId: "file-1",
+        relativePath: "images/ab/first.png",
+        mimeType: "image/png",
+        sizeBytes: 100,
+        sha256: "a".repeat(64),
+        width: 10,
+        height: 10,
+      });
+      await repo.saveWhiteboardFile({
+        whiteboardId: board.id,
+        fileId: "file-1",
+        relativePath: "images/cd/second.png",
+        mimeType: "image/png",
+        sizeBytes: 200,
+        sha256: "b".repeat(64),
+        width: 20,
+        height: 20,
+      });
+      const files = await repo.listWhiteboardFiles(board.id);
+      expect(files).toHaveLength(1);
+      expect(files[0].relativePath).toBe("images/cd/second.png");
+    });
+
+    it("deleting a whiteboard removes its file rows too (cascade)", async () => {
+      const board = await repo.createWhiteboard();
+      await repo.saveWhiteboardFile({
+        whiteboardId: board.id,
+        fileId: "file-1",
+        relativePath: "images/ab/cdefg.png",
+        mimeType: "image/png",
+        sizeBytes: 1234,
+        sha256: "a".repeat(64),
+        width: 100,
+        height: 200,
+      });
+      await repo.moveToTrash(board.id);
+      await repo.deletePermanently(board.id);
+      expect(await repo.listWhiteboardFiles(board.id)).toEqual([]);
+    });
+  });
 });

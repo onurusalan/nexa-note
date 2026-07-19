@@ -6,6 +6,7 @@ import { migration0004GeneralizeAttachments } from "./0004_generalize_attachment
 import { migration0005PageVersions } from "./0005_page_versions";
 import { migration0006AudioAttachments } from "./0006_audio_attachments";
 import { migration0007Whiteboards } from "./0007_whiteboards";
+import { migration0008WhiteboardFiles } from "./0008_whiteboard_files";
 
 /**
  * All migrations, in the order they must be considered by the runner.
@@ -26,4 +27,5 @@ export const migrations: readonly Migration[] = [
   migration0005PageVersions,
   migration0006AudioAttachments,
   migration0007Whiteboards,
+  migration0008WhiteboardFiles,
 ];

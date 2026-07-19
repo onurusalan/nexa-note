@@ -89,3 +89,53 @@ export const EMPTY_SCENE_JSON = JSON.stringify({
 });
 
 export const DEFAULT_WHITEBOARD_TITLE = "Untitled Whiteboard";
+
+/**
+ * A local image pasted/dropped into a whiteboard, stored via the same
+ * Rust `import_attachment_from_bytes` command (hash-derived path,
+ * content-sniffed validation, dedup) every other attachment uses — see
+ * docs/WHITEBOARD_ARCHITECTURE.md "Local Images". `fileId` is
+ * Excalidraw's own file identifier (the key in its `BinaryFiles` map);
+ * this row is the only place that maps it back to a `relative_path` on
+ * disk, since Excalidraw's own persisted scene JSON never embeds file
+ * bytes for whiteboards (`serializeAsJSON(..., "database")` strips
+ * `files` entirely by design).
+ */
+export interface WhiteboardFile {
+  whiteboardId: string;
+  fileId: string;
+  relativePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  width: number;
+  height: number;
+  createdAt: string;
+}
+
+export const whiteboardFileRowSchema = z.object({
+  whiteboard_id: uuidSchema,
+  file_id: z.string().min(1),
+  relative_path: z.string(),
+  mime_type: z.string(),
+  size_bytes: z.number().int().positive(),
+  sha256: z.string().length(64),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  created_at: isoTimestampSchema,
+});
+export type WhiteboardFileRow = z.infer<typeof whiteboardFileRowSchema>;
+
+export function rowToWhiteboardFile(row: WhiteboardFileRow): WhiteboardFile {
+  return {
+    whiteboardId: row.whiteboard_id,
+    fileId: row.file_id,
+    relativePath: row.relative_path,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    sha256: row.sha256,
+    width: row.width,
+    height: row.height,
+    createdAt: row.created_at,
+  };
+}

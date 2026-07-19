@@ -20,6 +20,7 @@ export function WhiteboardCanvas({
   initialData,
   onSceneChange,
   onSelectionChange,
+  onFilesChange,
   onApiReady,
   onPageLinkOpen,
   theme,
@@ -37,6 +38,15 @@ export function WhiteboardCanvas({
    * hypothetical). See docs/WHITEBOARD_ARCHITECTURE.md "Page Links".
    */
   onSelectionChange?: (selectedElementIds: Readonly<Record<string, boolean>>) => void;
+  /**
+   * Fired on every scene change with Excalidraw's own in-memory
+   * `BinaryFiles` map (pasted/dropped local images). `scene_json` never
+   * persists this (see `serializeAsJSON(..., "database")` above), so the
+   * caller is responsible for persisting any new file it doesn't
+   * already know about — see docs/WHITEBOARD_ARCHITECTURE.md "Local
+   * Images".
+   */
+  onFilesChange?: (files: BinaryFiles) => void;
   onApiReady?: (api: ExcalidrawImperativeAPI) => void;
   /** Called when the user clicks an element whose link is a `nexanote://page/<uuid>` reference. Any other link (a real external URL) is never opened — see `parsePageLink`. */
   onPageLinkOpen?: (pageId: string) => void;
@@ -48,6 +58,7 @@ export function WhiteboardCanvas({
     files: BinaryFiles,
   ) {
     onSelectionChange?.(appState.selectedElementIds);
+    onFilesChange?.(files);
     if (!onSceneChange) return;
     onSceneChange(serializeAsJSON(elements, appState, files, "database"));
   }

@@ -28,5 +28,8 @@ export function createStubWhiteboardRepository(
     createAutomaticRevisionIfDue:
       overrides.createAutomaticRevisionIfDue ?? notImplemented("createAutomaticRevisionIfDue"),
     listRevisions: overrides.listRevisions ?? notImplemented("listRevisions"),
+    saveWhiteboardFile: overrides.saveWhiteboardFile ?? notImplemented("saveWhiteboardFile"),
+    listWhiteboardFiles:
+      overrides.listWhiteboardFiles ?? (() => Promise.resolve([])),
   };
 }

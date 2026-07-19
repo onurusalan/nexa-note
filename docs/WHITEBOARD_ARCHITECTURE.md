@@ -8,13 +8,13 @@ trash/restore with permanent delete, manual+automatic revisions), a
 Whiteboards home view with sidebar navigation and a Trash tab, live
 theme integration with NexaNote's own theme store, export/import
 (`.excalidraw`/PNG/SVG, real downloads, real schema-validated import),
-and page-links from a whiteboard element to an existing NexaNote page.
+page-links from a whiteboard element to an existing NexaNote page, and
+attachment-pipeline-backed local images that survive a reload.
 
 **Not yet implemented** (see "Known Gaps" below): the embedded-in-page
-whiteboard block, the template gallery, and attachment-backed local
-image insertion. These are independent, real slices of remaining work,
-not stubs or placeholders — nothing in the shipped code claims they
-exist.
+whiteboard block and the template gallery. These are independent, real
+slices of remaining work, not stubs or placeholders — nothing in the
+shipped code claims they exist.
 
 ## Dependency: `@excalidraw/excalidraw`
 
@@ -263,6 +263,55 @@ selection changes included), and `WhiteboardEditorView` reads the
 selection from a ref updated by that callback instead of querying the
 API fresh.
 
+## Local Images
+
+Excalidraw's own persisted scene format deliberately never embeds file
+bytes for a whiteboard: `serializeAsJSON(elements, appState, files,
+"database")` — the mode `WhiteboardCanvas` always uses — strips `files`
+from the JSON entirely (see `node_modules/@excalidraw/excalidraw`'s
+`data/json.ts`). Without separate handling, an image pasted or dropped
+into a whiteboard would render fine for the rest of that session and
+then disappear the next time the whiteboard was opened.
+
+Real persistence is wired through the *same* physical storage the rest
+of NexaNote's attachments already use — reused, not duplicated:
+
+- Migration `0008_whiteboard_files` adds a small `whiteboard_files`
+  table: `(whiteboard_id, file_id) -> relative_path` (plus mime type,
+  size, sha256, width, height). `file_id` is Excalidraw's own per-scene
+  file identifier (the key in its `BinaryFiles` map).
+- `src/lib/whiteboard/whiteboardImages.ts`'s `persistWhiteboardImageFile`
+  invokes the Rust `import_attachment_from_bytes` command directly
+  (bypassing `src/lib/attachments/attachmentService.ts`, since that
+  module's pipeline requires a `pageId` — a whiteboard is not a page).
+  The same hashing, content-sniffed validation, and hash-derived dedup
+  every other attachment gets applies here too — including
+  cross-feature dedup, since the physical file store is shared.
+- `WhiteboardCanvas` exposes a new `onFilesChange` prop, fired from the
+  same `onChange` callback as scene autosave, carrying Excalidraw's live
+  `BinaryFiles` map. `WhiteboardEditorView` tracks which `fileId`s are
+  already known (loaded on mount, or persisted earlier this session) in
+  a ref and only imports genuinely new ones — a failed persist never
+  blocks drawing or scene autosave, it just means that one file won't
+  survive a reload.
+- On load, `loadWhiteboardFiles` resolves every stored `relative_path`
+  through `resolveAttachmentDisplayUrl` (the exact same
+  `convertFileSrc`-based mechanism `ImageBlock.tsx` already uses for
+  page attachments) and supplies the result as `initialData.files`, so
+  Excalidraw can redraw the image without ever re-reading/re-encoding
+  the bytes as base64.
+
+**Deliberately not done**: widening the existing page-owned
+`attachments` table (`page_id NOT NULL REFERENCES pages(id)`) to also
+accept a whiteboard owner. That table is heavily tested and shipped;
+loosening its `page_id` constraint (nullable + a mutually-exclusive-
+owner CHECK, the standard SQLite table-rebuild migration 0004 already
+used once) is a materially larger, riskier change than this session's
+scope justifies for what is, at the storage layer, just another
+`(owner, file) -> relative_path` mapping. A dedicated, small,
+additive-only table achieves the same reuse of Rust's storage/hash/
+dedup logic with far less blast radius.
+
 ## Known Gaps / Deferred Scope
 
 Explicitly not implemented this session, and not silently stubbed:
@@ -273,20 +322,22 @@ Explicitly not implemented this session, and not silently stubbed:
 - **Template gallery** (built-in templates, categories, picker, user
   templates). `whiteboards.is_template`/`template_category` columns
   exist in the schema for this, unused so far.
-- **Local image insertion** reusing the attachment pipeline (Excalidraw
-  supports local image elements out of the box via its own file/paste
-  handling using in-memory blob URLs; wiring those to NexaNote's
-  attachment table so they persist across reloads is not done).
 
 ## Testing
 
 - **Vitest**: `src/db/__tests__/migration0007.test.ts` (8 tests — fresh
   apply, idempotence, CHECK constraints, cascade deletes on both
-  `whiteboard_id` and `page_id`), `src/repositories/__tests__/whiteboardRepository.test.ts`
-  (15 tests — full CRUD, hash-deduplicated saves, favorite/trash/restore,
-  manual + automatic revision policy including the "already up to date"
-  and "interval not yet elapsed" branches).
-- **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 11 tests): empty
+  `whiteboard_id` and `page_id`), `src/db/__tests__/migration0008.test.ts`
+  (7 tests — fresh apply, idempotence, mime-type CHECK, unknown-owner
+  rejection, cascade delete, cross-whiteboard dedup),
+  `src/repositories/__tests__/whiteboardRepository.test.ts` (19 tests —
+  full CRUD, hash-deduplicated saves, favorite/trash/restore, manual +
+  automatic revision policy including the "already up to date" and
+  "interval not yet elapsed" branches, and `whiteboard_files` save/list/
+  upsert/cascade), `src/lib/whiteboard/__tests__/pageLink.test.ts` (5
+  tests — valid link, null/undefined/empty, external URL rejection,
+  unsafe scheme rejection, malformed URI rejection).
+- **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 12 tests): empty
   state → create → real canvas renders; drawing a shape, navigating
   away, and reopening the whiteboard (autosave round-trip); favorite +
   move-to-trash updates the home view; Trash tab empty state + restore;
@@ -296,10 +347,9 @@ Explicitly not implemented this session, and not silently stubbed:
   content asserted); import (a real valid file loads without error, a
   corrupt file produces a typed error message); page links (an inline
   error when nothing is selected, then linking a drawn element to a
-  real page via the picker); **the network audit** (drawing two shapes
-  and typing non-ASCII text, asserting zero external requests) — this
-  is the definitive verification for this entire dependency's
+  real page via the picker); a real clipboard-pasted image persisted
+  through the attachment pipeline and surviving a full unmount/remount
+  of the editor view; **the network audit** (drawing two shapes and
+  typing non-ASCII text, asserting zero external requests) — this is
+  the definitive verification for this entire dependency's
   offline-safety claim.
-- **Vitest**: `src/lib/whiteboard/__tests__/pageLink.test.ts` (5 tests
-  — valid link, null/undefined/empty, external URL rejection, unsafe
-  scheme rejection, malformed URI rejection).

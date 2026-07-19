@@ -13,9 +13,14 @@ import { logDevError, toUserMessage } from "../lib/errorMessages";
 // *that* component's own dependencies must stay dynamic.
 import { PageLinkPickerDialog } from "../components/whiteboard/PageLinkPickerDialog";
 import { makePageLink } from "../lib/whiteboard/pageLink";
+import { loadWhiteboardFiles, persistWhiteboardImageFile } from "../lib/whiteboard/whiteboardImages";
 import type { Whiteboard } from "../domain/whiteboard";
 import type { Page } from "../domain/page";
-import type { ExcalidrawInitialDataState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type {
+  BinaryFiles,
+  ExcalidrawInitialDataState,
+  ExcalidrawImperativeAPI,
+} from "@excalidraw/excalidraw/types";
 
 // Lazy-loaded: Excalidraw's bundle should never be parsed on every
 // NexaNote startup, only when a whiteboard is actually opened — see
@@ -68,6 +73,10 @@ export function WhiteboardEditorView() {
   const [importError, setImportError] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkPickerOpen, setLinkPickerOpen] = useState(false);
+  // Fileids already persisted (loaded from `whiteboard_files`, or
+  // persisted earlier in this session) — new ones seen in `onFilesChange`
+  // are the only ones worth writing to disk again.
+  const knownFileIdsRef = useRef<Set<string>>(new Set());
   const { saveStatus, notifyChange, flush } = useWhiteboardAutosave(whiteboardId ?? null);
   // NexaNote's own theme store is the single source of truth — `resolved`
   // ("light" | "dark") already accounts for the user's "system" preference
@@ -81,10 +90,16 @@ export function WhiteboardEditorView() {
     setState({ status: "loading" });
     whiteboardRepository
       .getWhiteboardById(whiteboardId)
-      .then((board) => {
+      .then(async (board) => {
         if (cancelled) return;
         setWhiteboard(board);
-        initialDataRef.current = parseInitialData(board.sceneJson);
+        const parsed = parseInitialData(board.sceneJson);
+        const persistedFiles = await loadWhiteboardFiles(whiteboardId, whiteboardRepository);
+        if (cancelled) return;
+        knownFileIdsRef.current = new Set(Object.keys(persistedFiles));
+        initialDataRef.current = parsed
+          ? { ...parsed, files: { ...parsed.files, ...persistedFiles } }
+          : { elements: [], appState: {}, files: persistedFiles };
         setState({ status: "ready" });
       })
       .catch((error: unknown) => {
@@ -206,6 +221,24 @@ export function WhiteboardEditorView() {
     navigate(`/page/${pageId}`);
   }
 
+  function handleFilesChange(files: BinaryFiles) {
+    if (!whiteboardId) return;
+    for (const [fileId, file] of Object.entries(files)) {
+      if (knownFileIdsRef.current.has(fileId)) continue;
+      knownFileIdsRef.current.add(fileId);
+      persistWhiteboardImageFile(whiteboardId, fileId, file.dataURL, whiteboardRepository).catch(
+        (error: unknown) => {
+          // A failed local-image persist should never block drawing or
+          // scene autosave — the element itself is still saved (just
+          // without this backing file surviving a reload). Not
+          // surfaced as a blocking error for the same reason.
+          knownFileIdsRef.current.delete(fileId);
+          logDevError("WhiteboardEditorView.persistImage", error);
+        },
+      );
+    }
+  }
+
   const saveStatusLabel = useMemo(() => {
     switch (saveStatus) {
       case "saving":
@@ -302,6 +335,7 @@ export function WhiteboardEditorView() {
               onSelectionChange={(selectedElementIds) => {
                 selectedElementIdsRef.current = selectedElementIds;
               }}
+              onFilesChange={handleFilesChange}
               onApiReady={(api) => {
                 apiRef.current = api;
               }}

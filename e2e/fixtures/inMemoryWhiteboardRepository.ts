@@ -1,6 +1,11 @@
 import type { WhiteboardRepository } from "../../src/repositories/whiteboardRepository";
 import { WhiteboardNotFoundError } from "../../src/domain/errors";
-import { DEFAULT_WHITEBOARD_TITLE, EMPTY_SCENE_JSON, type Whiteboard } from "../../src/domain/whiteboard";
+import {
+  DEFAULT_WHITEBOARD_TITLE,
+  EMPTY_SCENE_JSON,
+  type Whiteboard,
+  type WhiteboardFile,
+} from "../../src/domain/whiteboard";
 
 /**
  * In-memory `WhiteboardRepository` for the Playwright browser fixture —
@@ -9,6 +14,7 @@ import { DEFAULT_WHITEBOARD_TITLE, EMPTY_SCENE_JSON, type Whiteboard } from "../
  */
 export function createInMemoryWhiteboardRepository(): WhiteboardRepository {
   const boards = new Map<string, Whiteboard>();
+  const files = new Map<string, WhiteboardFile>();
   let counter = 0;
 
   function now(): string {
@@ -106,6 +112,14 @@ export function createInMemoryWhiteboardRepository(): WhiteboardRepository {
     },
     async listRevisions() {
       return [];
+    },
+    async saveWhiteboardFile(input) {
+      const file: WhiteboardFile = { ...input, createdAt: now() };
+      files.set(`${input.whiteboardId}:${input.fileId}`, file);
+      return file;
+    },
+    async listWhiteboardFiles(whiteboardId) {
+      return Array.from(files.values()).filter((f) => f.whiteboardId === whiteboardId);
     },
   };
 }

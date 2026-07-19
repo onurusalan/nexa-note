@@ -5,10 +5,13 @@ import {
   DEFAULT_WHITEBOARD_TITLE,
   EMPTY_SCENE_JSON,
   rowToWhiteboard,
+  rowToWhiteboardFile,
   rowToWhiteboardRevision,
+  whiteboardFileRowSchema,
   whiteboardRevisionRowSchema,
   whiteboardRowSchema,
   type Whiteboard,
+  type WhiteboardFile,
   type WhiteboardRevision,
   type WhiteboardRevisionSource,
 } from "../domain/whiteboard";
@@ -46,6 +49,23 @@ export interface WhiteboardRepository {
    */
   createAutomaticRevisionIfDue(id: string, minIntervalMs: number): Promise<WhiteboardRevision | null>;
   listRevisions(whiteboardId: string): Promise<WhiteboardRevision[]>;
+  /**
+   * Records (or, keyed on `(whiteboardId, fileId)`, replaces) the mapping
+   * from one of Excalidraw's own per-scene file ids to the physical file
+   * already written to disk by the shared attachment-import command —
+   * see docs/WHITEBOARD_ARCHITECTURE.md "Local Images".
+   */
+  saveWhiteboardFile(input: {
+    whiteboardId: string;
+    fileId: string;
+    relativePath: string;
+    mimeType: string;
+    sizeBytes: number;
+    sha256: string;
+    width: number;
+    height: number;
+  }): Promise<WhiteboardFile>;
+  listWhiteboardFiles(whiteboardId: string): Promise<WhiteboardFile[]>;
 }
 
 async function withErrorWrapping<T>(fn: () => Promise<T>): Promise<T> {
@@ -71,6 +91,14 @@ function parseRevisionRow(row: unknown): WhiteboardRevision {
     throw new DatabaseError("Malformed whiteboard revision row", { cause: result.error });
   }
   return rowToWhiteboardRevision(result.data);
+}
+
+function parseWhiteboardFileRow(row: unknown): WhiteboardFile {
+  const result = whiteboardFileRowSchema.safeParse(row);
+  if (!result.success) {
+    throw new DatabaseError("Malformed whiteboard file row", { cause: result.error });
+  }
+  return rowToWhiteboardFile(result.data);
 }
 
 async function getWhiteboardRowOrThrow(driver: SqlDriver, id: string): Promise<unknown> {
@@ -249,6 +277,48 @@ export function createWhiteboardRepository(driver: SqlDriver): WhiteboardReposit
           [whiteboardId],
         );
         return rows.map(parseRevisionRow);
+      }),
+
+    saveWhiteboardFile: (input) =>
+      withErrorWrapping(async () => {
+        const now = nowIso();
+        await driver.execute(
+          `INSERT INTO whiteboard_files
+             (whiteboard_id, file_id, relative_path, mime_type, size_bytes, sha256, width, height, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (whiteboard_id, file_id) DO UPDATE SET
+             relative_path = excluded.relative_path,
+             mime_type = excluded.mime_type,
+             size_bytes = excluded.size_bytes,
+             sha256 = excluded.sha256,
+             width = excluded.width,
+             height = excluded.height`,
+          [
+            input.whiteboardId,
+            input.fileId,
+            input.relativePath,
+            input.mimeType,
+            input.sizeBytes,
+            input.sha256,
+            input.width,
+            input.height,
+            now,
+          ],
+        );
+        const rows = await driver.select<unknown>(
+          "SELECT * FROM whiteboard_files WHERE whiteboard_id = ? AND file_id = ?",
+          [input.whiteboardId, input.fileId],
+        );
+        return parseWhiteboardFileRow(rows[0]);
+      }),
+
+    listWhiteboardFiles: (whiteboardId) =>
+      withErrorWrapping(async () => {
+        const rows = await driver.select<unknown>(
+          "SELECT * FROM whiteboard_files WHERE whiteboard_id = ?",
+          [whiteboardId],
+        );
+        return rows.map(parseWhiteboardFileRow);
       }),
   };
 }

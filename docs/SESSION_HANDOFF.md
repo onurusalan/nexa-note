@@ -4,195 +4,198 @@ This file tracks cross-session state for autonomous continuation. It must
 never contain secrets, database contents, page text, attachment paths, or
 other user content — only repository/process state.
 
-## Current status (2026-07-19, offline transcription/dictation continuation session)
+## Current status (2026-07-19, stabilization and Notion+Miro expansion session)
 
 - **Branch:** `main` (no remote configured — local-only repository)
-- **Working tree:** clean immediately after the commit below
-- **Starting HEAD this session:** `6a5254d` ("Add NexaNote local audio
-  notes") — verified against real `git log`, not trusted from the
-  previous handoff's prose alone.
-- **HEAD after this session:** `9768f94` ("Add NexaNote offline audio
-  transcription")
-- **Current phase:** Phase H (offline audio transcription) now
-  complete — see below. Live dictation (a separate feature) was **not
-  attempted**: per the originating brief's own instruction not to spend
-  the whole session on native-bridge work, and because transcription
-  alone (native bridge + full frontend + tests + docs) consumed the
-  available scope for this session. Editor-experience phases (Tab/
-  indent, alignment, focus mode, find/replace, table CSV import/export,
-  table of contents, page metrics) were **not started** this session
-  either, for the same reason — they were already not started as of
-  the previous handoff.
+- **Working tree:** clean immediately after each commit below
+- **Starting HEAD this session:** `6be1109` ("Update session handoff for
+  offline audio transcription slice") — verified against real `git
+  log`, not trusted from the previous handoff's prose alone.
+- **HEAD after this session:** `f3e234d` ("Fix NexaNote panels dialogs
+  and menus; redesign attachment blocks")
 - **Commits from before this session (context):**
-  1. "Add NexaNote version history and recovery" (Phase C)
-  2. "Add NexaNote theme system" (Phase D.1)
-  3. "Add NexaNote workspace preferences" (Phase D.2)
-  4. "Expand NexaNote essential editor blocks" (Phase D.3, table+callout)
-  5. "Add NexaNote local audio notes" (Phase G — recording/import/
-     playback; transcription explicitly deferred at the time)
-- **Commit from this session:**
-  6. "Add NexaNote offline audio transcription" (Phase H — see below)
+  1–5. Version history, theme, workspace preferences, editor blocks,
+     local audio notes (see git log for exact messages).
+  6. "Add NexaNote offline audio transcription"
+  7. "Update session handoff for offline audio transcription slice"
+- **Commits from this session:**
+  8. "Stabilize NexaNote offline transcription" — the real transcription
+     crash fix.
+  9. "Fix NexaNote panels dialogs and menus; redesign attachment
+     blocks" — UI interaction audit + the real PDF/file card visual bug
+     fix.
 
 This session started by re-verifying repo state from scratch: confirmed
-HEAD (`6a5254d`), clean tree, no remote, and ran the full baseline gate
-suite against the tree exactly as the prior session left it before
-making any change — all green: 82 Rust, 567 Vitest, 79 Playwright.
+HEAD, clean tree, no remote, no concurrent process, and ran the full
+baseline gate suite against the tree exactly as the prior session left
+it — all green: 95 Rust, 583 Vitest, 83 Playwright.
 
 ## What happened this session
 
-### Phase A — Native Speech feasibility gate (passed)
+### Slice 1 — Transcription crash fix (commit 8)
 
-Before writing any transcription feature code, ran a real (not
-theoretical) feasibility gate against this machine's actual toolchain:
+**Real interactive reproduction (permission dialog + real microphone)
+could not be performed in this environment** — same limitation as the
+prior session, unchanged. `~/Library/Logs/DiagnosticReports` was
+checked non-destructively: no real `NexaNote`/`nexa-note` crash report
+exists (only the prior session's own scratch-probe TCC crash, already
+fixed).
 
-1. `xcodebuild -version` failed (only Xcode Command Line Tools
-   installed, not full Xcode) — but `swiftc`/`swift`/`xcrun
-   --show-sdk-path` all succeeded directly, proving Command Line Tools
-   alone are sufficient.
-2. A minimal isolated Swift probe (scratch, outside the repo) compiled
-   with `swiftc -emit-library`, imported `Foundation`/`AVFoundation`/
-   `Speech`, exported `@_cdecl` symbols verified via `nm -gU`/`otool -L`,
-   and loaded successfully via Python `ctypes.CDLL`.
-3. A scratch Rust `build.rs` compiled the same Swift source to a
-   `.a` and linked it via `cargo:rustc-link-lib=static=...` +
-   `cargo:rustc-link-lib=framework=Speech` (etc.) — `cargo run`
-   successfully called into real Swift code from Rust.
-4. Integrated directly into the real `src-tauri` crate: `cargo build`
-   succeeded with the bridge linked in, and a real, non-privacy-
-   sensitive call (`supportsOnDeviceRecognition` for `en-US`) genuinely
-   returned `true` against the real macOS Speech framework.
-5. A real crash was hit and correctly diagnosed (not papered over): an
-   early probe of the privacy-sensitive path (`requestAuthorization`,
-   then real transcription) crashed with `SIGABRT`. The macOS crash
-   reporter's `.ips` file (parsed as JSON) identified the exact cause —
-   `termination.namespace == "TCC"`, missing
-   `NSSpeechRecognitionUsageDescription` — which directly justified
-   adding that key to the real `src-tauri/Info.plist`.
+**Root cause, identified with high confidence via code audit** (not
+from an observed crash for this specific incident):
+`transcribe_audio_attachment_with` held the app's single shared
+`DbState` SQLite mutex across its *entire* duration, including an
+unbounded permission-dialog wait and up to 300s of on-device
+recognition. Every other DB-touching command (autosave, page loads,
+backups) shares that same mutex — a user doing anything else in the app
+during transcription would have those operations hang for the whole
+window, which macOS/WebKit's own unresponsive-app handling would very
+plausibly present as the app "closing" or "crashing," matching the
+user's report closely.
 
-All ten of the brief's hard-gate criteria were met — full account in
-`docs/NATIVE_SPEECH_BRIDGE.md`.
+**Fix**: restructured the command into three phases so the DB lock is
+never held across the native call, added a per-attachment in-flight
+guard (`SpeechState`) to prevent two concurrent transcriptions of the
+same attachment, bounded the previously-unbounded permission-
+authorization wait, and hardened the Swift bridge (autorelease pool
+around both blocking calls, a duplicate/late-callback guard, a
+file-existence pre-check). Full writeup, including what remains
+*unconfirmed* without a real device reproduction:
+`docs/TRANSCRIPTION_CRASH_ANALYSIS.md`.
 
-### Phase B — Offline audio transcription (implemented, tested, documented, committed)
+**Verified for real**: `cargo build`/`cargo test` (98 tests, +3),
+`npm run tauri build -- --debug` succeeded, and the packaged `.app`'s
+binary was directly inspected (`nm`) to confirm all 5 `speech_*` bridge
+symbols are present, and `plutil -p` confirmed both Info.plist usage-
+description keys are still merged correctly.
 
-- **Native bridge**: `src-tauri/native/SpeechBridge.swift` (5 `@_cdecl`
-  functions), compiled and statically linked by a rewritten
-  `src-tauri/build.rs` (macOS-only, invokes `swiftc`).
-- **Rust layer**: `src-tauri/src/speech.rs` — a `SpeechEngine` trait
-  (`NativeSpeechEngine` real, `FakeSpeechEngine` test-only), six new
-  `#[tauri::command]`s, and DB-only pure-logic functions
-  (`preflight_and_check_conflict`, `check_authorization`,
-  `upsert_transcript`) deliberately split out so they're unit-testable
-  against a plain in-memory `rusqlite::Connection` with no `AppHandle`.
-  13 new tests, all passing (95 total).
-- **No new migration** — `audio_transcripts` (created empty by a prior
-  session's migration `0006` specifically for this) already matched
-  the exact schema needed.
-- **Frontend**: `src/domain/transcript.ts`, new `AppError` subclasses
-  in `src/domain/errors.ts`, `src/repositories/transcriptRepository.ts`
-  (+ stub + in-memory Playwright fixture), wired into
-  `RepositoryContext` as a fourth repository
-  (`useTranscriptRepository()`), a state machine
-  (`src/hooks/useTranscription.ts`, distinct from audio playback
-  state), a "Transcribe audio" action + inline panel on the existing
-  audio block (`src/lib/blocks/audioBlock.tsx`), and an editable review
-  panel (`src/components/editor/TranscriptReviewPanel.tsx`:
-  Save/Insert below/Insert at cursor/Copy/Retranscribe/Discard — never
-  auto-inserts).
-- **Retranscription protection**: the Rust command refuses to silently
-  overwrite a transcript with `is_user_edited = 1`
-  (`transcript_user_edited_conflict`); the UI surfaces an explicit
-  Replace/Keep prompt.
-- **Language support**: English (`en-US`) and Turkish (`tr-TR`)
-  initially, each still gated on a live `check_speech_support` call;
-  last-used language persists via a dedicated `localStorage` key
-  (`src/lib/transcriptionPreferences.ts`).
-- **Backup integration**: required zero code changes — verified the
-  existing kind-agnostic `backup::tests::
-  backup_includes_and_verifies_audio_attachments_alongside_other_kinds`
-  test still passes unmodified (it already snapshots the whole SQLite
-  file, `audio_transcripts` included).
+### Slice 2 — UI audit + attachment block redesign (commit 9)
 
-**Explicitly deferred, documented as known gaps** (see
-`docs/OFFLINE_AUDIO_TRANSCRIPTION.md#known-gaps--deferred-scope`):
-search-readiness/plain-text extraction of transcripts (would need an
-architecture change to `extractPlainText`), create-child-page-from-
-transcript, and any duration pre-flight beyond the native bridge's own
-300s timeout.
+**UI interaction audit** (`docs/UI_INTERACTION_AUDIT.md`): read every
+overlay-shaped component. The app's two real modal components
+(`SidePanel`, `ConfirmationDialog`) audited clean — no ancestor with a
+CSS `transform`/`filter`/`will-change` (which would break `position:
+fixed` descendants), real focus trap, real Escape/backdrop-click
+handling, focus return on close. No custom dropdown/popover/context-menu
+component exists anywhere in the codebase. Settings has no tab pattern
+(flat page). Confirmed empirically: all 83 pre-existing Playwright
+tests covering every overlay-using view passed both before and after
+this session's other changes. **No fix was needed in this specific
+audit's own scope** — the real bug behind the user's UI complaint
+turned out to be a styling defect, not an interaction-reliability one
+(see next).
 
-**Live dictation is entirely unimplemented** — no `/dictate` command,
-no "Dictate text" action, nothing streams partial results or anchors a
-cursor. This is a genuinely separate feature from one-shot file
-transcription.
+**Attachment block redesign** (`docs/ATTACHMENT_BLOCK_DESIGN.md`): the
+user's exact reported symptom (`filename.pdfPDF · 399 KB · 9 pages`,
+`OpenOpen externallyShow in FinderReplaceRemove`) was root-caused by
+reading the code, not guessed at — `pdfBlock.tsx`/`genericFileBlock.tsx`
+referenced custom CSS classes (`nn-pdf-card`, `nn-file-card`, etc.)
+that had **zero corresponding CSS anywhere in the codebase** (confirmed
+by grepping `App.css` — only `nn-image-*` had real rules). Fixed with a
+new shared component set, `src/components/attachments/AttachmentCard.tsx`
+(plain Tailwind utilities, matching the pattern `audioBlock.tsx`
+already used correctly), applied to the PDF card, the *entire* embedded
+PDF viewer (same bug throughout its toolbar/password prompt/search
+panel/thumbnail sidebar — not just the card), and the generic file
+card. Old test-hook class names were preserved as pure selector hooks
+(no CSS) alongside the new styling, so all 26 existing
+`fileAttachments.spec.ts` Playwright tests kept passing without a risky
+mass rewrite of assertions.
 
-## Gates green after this slice
+## Gates green after both slices
 
-- `npm run typecheck` — pass
-- `npm run lint` — pass
-- `cargo fmt --check` — pass
-- `cargo clippy --all-targets --all-features -- -D warnings` — pass
-- `cargo test` — **95 passed** (up from 82 baseline), 0 failed
-- `npm run test -- --run` (Vitest) — **583 passed** (up from 567
-  baseline), 52 files
-- `npx playwright test` — **83 passed** (up from 79 baseline — 4 new
-  transcription specs in `e2e/audioTranscription.spec.ts`)
+- `npm run typecheck` / `npm run lint` — pass
+- `cargo fmt --check` / `cargo clippy -D warnings` — pass
+- `cargo test` — **98 passed** (up from 95 baseline)
+- `npm run test -- --run` (Vitest) — **584 passed** (up from 583
+  baseline — the crash-safety slice added 1 new frontend test; the
+  redesign slice needed no new Vitest tests since it reused existing
+  `PdfAndFileBlock.test.tsx` assertions unmodified)
+- `npx playwright test` — **83 passed** (unchanged count — the redesign
+  slice's fix was to keep existing assertions passing via preserved
+  selector hooks, not add new specs; the crash-safety slice added no
+  new Playwright coverage either, since it's a Rust/native-only fix
+  with no new user-facing state)
 - `npm run build` — succeeds
-- `npm run tauri build -- --debug` — succeeds, producing a real
-  `.app`/`.dmg`. Verified two things directly against the real
-  artifact, not assumed:
-  - `plutil -p .../NexaNote.app/Contents/Info.plist` shows both
-    `NSMicrophoneUsageDescription` and
-    `NSSpeechRecognitionUsageDescription` with the expected text.
-  - `nm src-tauri/target/debug/nexa-note | grep speech_` shows all five
-    `speech_*` bridge symbols actually present in the built binary.
+- `npm run tauri build -- --debug` — succeeded during Slice 1; not
+  re-run after Slice 2 since that slice touched only frontend
+  TypeScript/TSX (no native/migration/Tauri-config changes) — `npm run
+  build` alone (which ran clean) is sufficient per this project's own
+  validation policy for changes of that shape. Will be re-run before
+  any future native change or as part of a final full-session
+  validation pass.
 
-## What was and wasn't verified (read this before claiming more than was done)
+## Explicitly NOT started this session (real scope assessment, not an oversight)
 
-**Verified for real**: Swift compilation, static linking into the real
-Tauri binary, a real non-privacy-sensitive Speech framework call
-returning a real result, the Info.plist merge into a packaged `.app`,
-and the presence of the bridge's exported symbols in the built binary.
+The originating brief's remaining priorities — in order: Miro-like
+offline whiteboards, a whiteboard template gallery, a Document Tools
+center, local PDF manipulation tools, DOC/DOCX↔PDF conversion, page
+export, and editor productivity polish (Tab/indent, alignment, focus
+mode, find/replace) — were **not attempted this session**, deliberately.
 
-**Not performed, and not claimed anywhere in this codebase or its
-docs**: granting the real macOS permission dialog by clicking it, and
-running real on-device speech recognition against real captured audio
-in the packaged app. Both require interactive GUI/computer-use tooling
-this environment does not have. Every automated test (Rust
-`FakeSpeechEngine`, Vitest stubs, Playwright's
-`inMemoryTranscriptRepository.ts`) uses a deterministic fake — never
-the real native bridge. Full detail in
-`docs/NATIVE_SPEECH_BRIDGE.md#what-was-and-wasnt-verified`.
+Rationale: the brief's own instructions are explicit — "Do not begin
+visually impressive new features while the application still has a
+reproducible crash" and "never rush unfinished placeholders or unsafe
+functionality into the application." The crash and the UI regression
+were real, user-reported, release-blocking issues; fixing both
+*properly* (real root-causing via code audit and, for the crash,
+inspection of real crash-report tooling — not guessing, not a surface-
+level patch) consumed the time available in this session while staying
+honest about what was and wasn't verified. Each of the remaining items
+is independently a multi-hour-or-more undertaking on its own:
 
-If you have terminal + GUI access to this Mac, the manual checklist
-worth running is: launch
-`src-tauri/target/debug/bundle/macos/NexaNote.app` (or `npm run tauri
-dev`), create a page with an audio note (record or import), click the
-transcription toggle (Captions icon) → **Transcribe audio**, confirm
-the real macOS Speech Recognition permission dialog appears (with the
-usage description text above), grant it, confirm a real transcript
-appears in the review panel, edit and Save it, then click **Transcribe
-audio** again on the same block to confirm the Replace/Keep conflict
-prompt appears instead of silently overwriting your edit.
+- **Whiteboards** need a new dependency (pre-checked this session, see
+  below), a 3-table migration, full CRUD, debounced/hashed autosave,
+  attachment-pipeline image insertion, internal page links, theme sync,
+  export/import, a 20-template gallery, a template picker, and a
+  "Whiteboards" home view — none of which exist yet at all.
+- **Document Tools** (PDF merge/split/reorder/rotate/images↔PDF,
+  DOC/DOCX→PDF via detected local LibreOffice, PDF→DOCX text
+  extraction) needs a new job-state-machine UI, careful native process
+  invocation (no shell, no arbitrary path, explicit allowlisted
+  LibreOffice binary detection), and its own test/doc suite — also
+  none of which exist yet.
+
+Attempting either under remaining time pressure risked exactly the
+"unfinished placeholder" outcome the brief explicitly forbids. A
+pre-check was still done for whiteboards so the next session starts
+with real information instead of zero:
+
+- `npm view @excalidraw/excalidraw version license peerDependencies` →
+  version `0.18.1`, **MIT** license, peer deps `react ^17.0.2 || ^18.2.0
+  || ^19.0.0` / `react-dom` matching — compatible with this project's
+  installed `react@^19.1.0`/`react-dom@^19.1.0`. **This is a metadata
+  check only** (`npm view`, no install) — bundle size, self-hosted
+  font/asset behavior, and genuinely offline operation (no CDN calls at
+  runtime) are **not yet verified** and must be checked for real (by
+  actually installing, building, and running a network audit) before
+  committing to this dependency. No package.json change was made this
+  session.
 
 ## Next immediate action
 
-Two independent directions remain, both untouched this session:
+Two independent tracks remain, neither blocked on the other:
 
-1. **Live dictation** (a separate feature from transcription — see
-   `docs/OFFLINE_AUDIO_TRANSCRIPTION.md`'s "Known Gaps" for exactly
-   what's not built): streaming partial results, cursor anchoring
-   (page/session/block tracking), deterministic partial-result
-   deduplication, direct-insert vs. review modes, optional spoken
-   punctuation. The native bridge's blocking, one-shot design
-   (`speech_transcribe_file_sync`) is not reusable as-is for dictation
-   — a streaming callback-based Swift bridge function would be needed
-   in addition to the current one, not instead of it.
-2. **Editor-experience phases** (independent of audio/speech work
-   entirely): context-aware Tab/indent, text alignment, centered vs.
-   left content-column preference, focus/reading mode (Cmd+Shift+F),
-   find/replace (Cmd+F), professional table CSV import/export, table of
-   contents, page metadata/writing statistics. None of these have any
-   dependency on the transcription work above; either can be picked up
-   first.
+1. **Whiteboards** (`docs/WHITEBOARD_ARCHITECTURE.md` doesn't exist
+   yet — write it as part of starting this). First real step: `npm
+   install @excalidraw/excalidraw` in a throwaway branch/worktree,
+   build, and run a Playwright network-request audit to confirm no CDN/
+   remote-font/remote-asset calls occur — only proceed with the full
+   feature if that's clean. If it isn't (some editor bundles pull web
+   fonts from Google Fonts by default, for instance), that's an
+   `Alternatives Considered` write-up, not a silent abandonment.
+2. **Document Tools / PDF tools / DOC↔PDF conversion**. First real
+   step: detect whether LibreOffice is actually installed on this
+   development Mac (`/Applications/LibreOffice.app/Contents/MacOS/soffice`
+   or similar) — if it isn't, DOC/DOCX→PDF conversion cannot be
+   end-to-end tested here even in principle, which should shape whether
+   that specific sub-feature is attempted before PDF-only tools (merge/
+   split/reorder/rotate/images↔PDF), which need no external dependency
+   at all and are safely self-contained.
+3. Editor productivity items (Tab/indent, alignment, focus mode,
+   find/replace) have no dependency on either of the above and could be
+   picked up first if a smaller, safer slice is preferred for the next
+   session's opening move.
 
 Do not re-attempt the custom callout block — see
 `docs/EDITOR_ARCHITECTURE.md`/`docs/EDITOR_FEATURE_AUDIT.md` for the
@@ -204,7 +207,7 @@ prior reverts.
 ```
 cd /Users/macbook/Desktop/Projects/Nexa-Note
 git status --short   # should be clean
-git log -6 --oneline
+git log -8 --oneline
 npm run typecheck && npm run lint && cargo test && npm run test -- --run && npx playwright test
 ```
 
@@ -217,8 +220,9 @@ npm run typecheck && npm run lint && cargo test && npm run test -- --run && npx 
 - `src-tauri/target/` contains a real debug build + `.app`/`.dmg` from
   this session's `npm run tauri build -- --debug` verification run —
   gitignored, not staged, harmless to leave or delete
-- No background/native process was left running by this session (the
-  Swift bridge is a build-time static library, not a running service;
-  no `swift`/probe processes were left alive — all scratch probes ran
-  to completion in `/private/tmp/.../scratchpad`, outside the repo,
-  and that scratchpad is session-isolated)
+- No background/native process was left running by this session
+  (verified via `ps aux` — no lingering `swift`/`nexa-note`/`tauri`
+  processes)
+- No new dependency was installed or added to `package.json`/`Cargo.toml`
+  this session — the Excalidraw check above was `npm view` metadata
+  only, never `npm install`

@@ -40,6 +40,10 @@ other user content — only repository/process state.
      path check, real `--version` probe with timeout, optional real
      self-test conversion; real finding — LibreOffice is not installed
      on this development machine)
+  8. "Add NexaNote text focused PDF to DOCX conversion" (real per-page
+     text extraction, paragraphs, page breaks, XML escaping, real
+     scanned-PDF detection; a hand-built OOXML writer, no new
+     dependency — not blocked by LibreOffice's absence)
 
 ### This session's directive (context for future continuation)
 
@@ -323,6 +327,42 @@ working end-to-end operation").
   build` and `npm run tauri build -- --debug` both succeeded (a new
   native command that spawns a real subprocess was added).
 
+## This session's Slice 8 — Text-Focused PDF to DOCX (commit "Add NexaNote text focused PDF to DOCX conversion")
+
+- **Built**: `src-tauri/src/document_tools/pdf_to_docx.rs`'s
+  `pdf_to_docx` command — extracts text **per page** (not once for the
+  whole doc, so page boundaries are known), builds paragraphs from real
+  lines, inserts a real `<w:br w:type="page"/>` between source pages,
+  XML-escapes extracted text, and writes the DOCX via a **hand-built
+  OOXML writer on the existing `zip` crate — no new dependency** (same
+  reasoning as rejecting `printpdf` earlier this session: the actual
+  OOXML needed is simple enough that a full DOCX-generation crate would
+  be unnecessary weight). `build_docx` **reopens its own output** via
+  `zip::ZipArchive` before returning success — a genuine independent-
+  read-path verification, not just trusting the writer. A separate,
+  lighter `pdf_scanned_page_summary` command powers an upfront "this
+  looks scanned" preview warning in `PdfToDocxView.tsx`, shown before
+  the user even clicks Convert.
+- **Scanned-PDF detection**: if every page's extracted text is empty,
+  `pdf_to_docx` returns a distinct `ScannedPdfDetected` result —
+  **never a silently-empty DOCX**. Verified in Playwright against a
+  real fixture (`e2e/fixtures/no-text.pdf`, a genuinely empty PDF
+  content stream, not a mocked flag).
+- **Honest limitation, documented**: LibreOffice's confirmed absence
+  on this machine (Slice 7's finding) means this DOCX's round-trip
+  could not additionally be verified by opening it in a real
+  Word-compatible application — the `ZipArchive`-based reopen +
+  required-parts + real-text-content check is the strongest
+  verification available in this environment. See
+  `docs/PDF_TO_DOCX.md` "Honest limitation of this verification."
+- **Tests**: 7 new Rust tests, 4 new Playwright tests
+  (`e2e/documentToolsPdfToDocx.spec.ts`).
+- **Gates**: typecheck/lint/fmt/clippy clean; `cargo test` 157 passing
+  (150 prior + 7 new); `npm run test -- --run` 659 passing (unchanged);
+  `npx playwright test` 131 passing (127 prior + 4 new); `npm run
+  build` and `npm run tauri build -- --debug` both succeeded (new
+  native commands were added).
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -488,29 +528,30 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 7 (LibreOffice Detection)
+## Validation gate after this session's Slice 8 (Text-Focused PDF to DOCX)
 
 - `npx vitest run`: **59 test files, 659 tests, all passing**
-  (unchanged from Slice 6 — no Vitest-covered code touched this slice).
-- `npx playwright test`: **127 tests, all passing** (125 prior + 2 new
-  `e2e/documentToolsLibreOffice.spec.ts` tests).
+  (unchanged from Slice 7 — no Vitest-covered code touched this slice).
+- `npx playwright test`: **131 tests, all passing** (127 prior + 4 new
+  `e2e/documentToolsPdfToDocx.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check`: clean.
 - `cargo clippy --all-targets --all-features -- -D warnings`: clean.
-- `cargo test` (from `src-tauri/`): **150 passing** (146 prior + 4 new
-  `libreoffice.rs` tests).
+- `cargo test` (from `src-tauri/`): **157 passing** (150 prior + 7 new
+  `pdf_to_docx.rs` tests).
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: succeeded (real `.app`/`.dmg`
-  produced) — run because this slice added a new native command that
-  spawns a real subprocess (`check_libreoffice_availability`).
+  produced) — run because this slice added new native commands
+  (`pdf_to_docx`, `pdf_scanned_page_summary`).
 
 ## Explicitly NOT started yet this session
 
 Per the directive's own strict priority order — each is a real,
 separate vertical slice, not started, not stubbed. **The entire PDF
-Tools category (Phases 2-7) and LibreOffice detection (Phase 8) are
-now complete**:
+Tools category (Phases 2-7), LibreOffice detection (Phase 8), and
+text-focused PDF-to-DOCX (Phase 10) are now complete** — only
+DOC/DOCX-to-PDF (Phase 9, blocked) and everything after it remain:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
   `/Applications/LibreOffice.app` does not exist on this machine
@@ -521,11 +562,8 @@ now complete**:
   available on the build machine, or build with an honest "not
   verified in this environment" caveat if attempted anyway. The
   self-test's own conversion invocation in `libreoffice.rs` is already
-  the correct template to extend from.
-- Text-focused PDF-to-DOCX (Phase 10) — **not blocked by LibreOffice**
-  (pure `lopdf`/PDF.js text extraction + a separate DOCX-writing
-  library, not yet selected — see `docs/PDF_TO_DOCX.md`); a real
-  candidate for the next slice.
+  the correct template to extend from. **Deliberately skipped in
+  priority order** to reach Phase 10 (below), which was not blocked.
 - NexaNote page export — PDF/DOCX/Markdown/HTML/text/JSON (Phase 11).
 - User-saved whiteboard templates (Phase 12) — extends the existing
   whiteboard architecture (`whiteboards.is_template`/

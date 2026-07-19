@@ -401,7 +401,7 @@ phases build on earlier phases' schema and architecture.
   audit with non-ASCII text entry, a real clipboard-pasted image
   surviving a full editor remount, and a real rendered PNG thumbnail.
 
-## Phase K — Document Tools (PDF Utility Suite) — **Full PDF Tools suite complete (Merge/Split/Organize/Images-to-PDF/PDF-to-Images/Metadata); LibreOffice detection complete; conversion, PDF-to-DOCX, and page export not started**
+## Phase K — Document Tools (PDF Utility Suite) — **Full PDF Tools suite, LibreOffice detection, and text-focused PDF-to-DOCX complete; DOC/DOCX-to-PDF conversion and NexaNote page export not started**
 
 - **Goal**: a first-class "Document Tools" workspace section (local PDF
   utilities, office conversion, NexaNote export) — see
@@ -453,39 +453,44 @@ phases build on earlier phases' schema and architecture.
   Document Tools home screen. **Real finding**: LibreOffice is not
   installed on this development machine — confirmed both by direct
   inspection and by this feature's own detection logic in a real Rust
-  test — see [OFFICE_CONVERSION.md](OFFICE_CONVERSION.md).
+  test — see [OFFICE_CONVERSION.md](OFFICE_CONVERSION.md);
+  **text-focused PDF-to-DOCX** — real per-page text extraction,
+  paragraphs, page breaks between source pages, XML-escaped text, a
+  real scanned-PDF detection (never a silently-empty output), via a
+  hand-built OOXML writer (no new dependency — the `zip` crate already
+  a dependency). See [PDF_TO_DOCX.md](PDF_TO_DOCX.md).
 - **Explicitly not included this slice**: DOC/DOCX-to-PDF conversion
   itself (blocked on the LibreOffice-absent finding above for real
-  verification), text-focused PDF-to-DOCX (not blocked by LibreOffice,
-  just not built yet — see [PDF_TO_DOCX.md](PDF_TO_DOCX.md)), and
-  NexaNote page export (PDF/DOCX/Markdown/HTML/text/JSON) — see
+  verification) and NexaNote page export (PDF/DOCX/Markdown/HTML/text/
+  JSON) — see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
   "Known Gaps."
 - **Main files/modules**: `src-tauri/src/document_tools/` (`mod.rs`,
   `merge.rs`, `split.rs`, `organize.rs`, `images_to_pdf.rs`,
-  `metadata.rs`, `libreoffice.rs`), `src/lib/documentTools/`
-  (`jobTypes.ts`, `documentToolsErrors.ts`, `pdfMerge.ts`,
-  `pdfSplit.ts`, `pdfOrganize.ts`, `imagesToPdf.ts`, `pdfToImages.ts`,
-  `pdfMetadata.ts`, `libreoffice.ts`, `pageRanges.ts`),
-  `src/components/documentTools/` (`ToolCard.tsx`,
+  `metadata.rs`, `libreoffice.rs`, `pdf_to_docx.rs`),
+  `src/lib/documentTools/` (`jobTypes.ts`, `documentToolsErrors.ts`,
+  `pdfMerge.ts`, `pdfSplit.ts`, `pdfOrganize.ts`, `imagesToPdf.ts`,
+  `pdfToImages.ts`, `pdfMetadata.ts`, `libreoffice.ts`, `pdfToDocx.ts`,
+  `pageRanges.ts`), `src/components/documentTools/` (`ToolCard.tsx`,
   `ConversionProgress.tsx`, `OutputActions.tsx`,
   `OutputListActions.tsx`, `ConversionError.tsx`),
   `src/views/DocumentToolsHomeView.tsx`,
   `src/views/documentTools/` (`PdfMergeView.tsx`, `PdfSplitView.tsx`,
   `PdfOrganizeView.tsx`, `ImagesToPdfView.tsx`, `PdfToImagesView.tsx`,
-  `PdfMetadataView.tsx`).
+  `PdfMetadataView.tsx`, `PdfToDocxView.tsx`).
 - **Database changes**: none — job output is never persisted to
   SQLite, only to a sandboxed filesystem directory (see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)).
-- **Tests**: 49 Rust tests (`src-tauri/src/document_tools/`), 19
-  Vitest tests (`pageRanges.test.ts`), 26 Playwright tests
+- **Tests**: 56 Rust tests (`src-tauri/src/document_tools/`), 19
+  Vitest tests (`pageRanges.test.ts`), 30 Playwright tests
   (`e2e/documentToolsPdfMerge.spec.ts`,
   `e2e/documentToolsPdfSplit.spec.ts`,
   `e2e/documentToolsPdfOrganize.spec.ts`,
   `e2e/documentToolsImagesToPdf.spec.ts`,
   `e2e/documentToolsPdfToImages.spec.ts`,
   `e2e/documentToolsPdfMetadata.spec.ts`,
-  `e2e/documentToolsLibreOffice.spec.ts`) — including seven real
+  `e2e/documentToolsLibreOffice.spec.ts`,
+  `e2e/documentToolsPdfToDocx.spec.ts`) — including eight real
   network-request audits.
 
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**

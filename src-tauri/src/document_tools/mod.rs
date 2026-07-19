@@ -25,6 +25,7 @@ pub mod libreoffice;
 pub mod merge;
 pub mod metadata;
 pub mod organize;
+pub mod pdf_to_docx;
 pub mod split;
 
 use crate::attachments::{app_data_dir, verify_path_within_root};

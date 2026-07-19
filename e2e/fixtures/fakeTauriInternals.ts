@@ -512,6 +512,47 @@ function checkLibreOfficeAvailability(): { status: string; version: string | nul
   return { status: "unavailable", version: null };
 }
 
+/**
+ * `pdf_to_docx`/`pdf_scanned_page_summary` mocks. Reuses the same
+ * `/Type /Page` marker count as `pdfQuickInfo`, and treats a fixture
+ * PDF as having "selectable text" when it contains a real `Tj` text-
+ * showing operator (the same simple, real-content heuristic
+ * `pdfInspect`'s mock already uses) — so `no-text.pdf` genuinely
+ * exercises the scanned-PDF path here too, not a hardcoded flag.
+ */
+function pdfToDocx(args: {
+  bytes: number[];
+  outputFileName: string;
+}): { status: string; output?: { relativePath: string; fileName: string; sizeBytes: number } } {
+  const bytes = new Uint8Array(args.bytes);
+  assertPdfSignature(bytes);
+  if (isPdfEncrypted(bytes)) throw "encrypted_pdf_not_supported";
+  const text = new TextDecoder("latin1").decode(bytes);
+  if (!/\bTj\b/.test(text)) {
+    return { status: "scannedPdfDetected" };
+  }
+  const jobId = crypto.randomUUID();
+  const fileName = args.outputFileName || "converted.docx";
+  const relativePath = `document_tools_output/${jobId}/${fileName}`;
+  const fakeBytes = new TextEncoder().encode("PK\x03\x04 fake docx");
+  documentToolOutputs.set(relativePath, { fileName, sizeBytes: fakeBytes.length });
+  blobUrlsByRelativePath.set(
+    relativePath,
+    URL.createObjectURL(new Blob([fakeBytes], { type: "application/octet-stream" })),
+  );
+  return { status: "converted", output: { relativePath, fileName, sizeBytes: fakeBytes.length } };
+}
+
+function pdfScannedPageSummary(args: { bytes: number[] }): [number, number] {
+  const bytes = new Uint8Array(args.bytes);
+  assertPdfSignature(bytes);
+  if (isPdfEncrypted(bytes)) throw "encrypted_pdf_not_supported";
+  const total = countPdfPages(bytes);
+  const text = new TextDecoder("latin1").decode(bytes);
+  const withText = /\bTj\b/.test(text) ? total : 0;
+  return [withText, total];
+}
+
 export function installFakeTauriInternals(): void {
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -560,6 +601,10 @@ export function installFakeTauriInternals(): void {
           return pdfInspect(args as { bytes: number[] });
         case "check_libreoffice_availability":
           return checkLibreOfficeAvailability();
+        case "pdf_to_docx":
+          return pdfToDocx(args as { bytes: number[]; outputFileName: string });
+        case "pdf_scanned_page_summary":
+          return pdfScannedPageSummary(args as { bytes: number[] });
         case "reveal_document_tool_output":
         case "open_document_tool_output": {
           const relativePath = args.relativePath as string | undefined;

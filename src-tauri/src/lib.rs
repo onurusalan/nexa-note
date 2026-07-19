@@ -61,6 +61,8 @@ pub fn run() {
             document_tools::save_document_tool_outputs,
             document_tools::metadata::pdf_inspect,
             document_tools::libreoffice::check_libreoffice_availability,
+            document_tools::pdf_to_docx::pdf_to_docx,
+            document_tools::pdf_to_docx::pdf_scanned_page_summary,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

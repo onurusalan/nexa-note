@@ -96,16 +96,16 @@ user-facing message — mirroring `attachmentService.ts`'s
   Tools category.
 - **LibreOffice detection** — see [OFFICE_CONVERSION.md](OFFICE_CONVERSION.md).
   Real finding: not installed on this development machine.
-- **Text-focused PDF-to-DOCX** (not started) — see
-  [PDF_TO_DOCX.md](PDF_TO_DOCX.md).
+- **Text-focused PDF-to-DOCX** — see [PDF_TO_DOCX.md](PDF_TO_DOCX.md).
+  Not blocked by LibreOffice's absence (a hand-built OOXML writer, no
+  new dependency).
 
 ## Known Gaps / Deferred Scope
 
 Everything on the Document Tools home screen beyond the PDF Tools
-category (now fully complete) and LibreOffice detection (also
-complete): DOC/DOCX-to-PDF conversion itself (blocked on this
-machine's confirmed LibreOffice absence for real end-to-end
-verification), text-focused PDF-to-DOCX, and NexaNote page export.
-Each is its own
+category (now fully complete), LibreOffice detection, and text-focused
+PDF-to-DOCX (all complete): DOC/DOCX-to-PDF conversion itself (blocked
+on this machine's confirmed LibreOffice absence for real end-to-end
+verification) and NexaNote page export. Each is its own
 future vertical slice, built on this same job-state/bytes-in-bytes-out/
 sandboxed-output foundation.

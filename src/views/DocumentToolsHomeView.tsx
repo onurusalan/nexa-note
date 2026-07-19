@@ -97,6 +97,13 @@ export function DocumentToolsHomeView() {
             available
             onClick={() => navigate("/document-tools/pdf-metadata")}
           />
+          <ToolCard
+            icon={<FileText aria-hidden="true" size={18} />}
+            title="PDF to DOCX"
+            description="Text-focused editable DOCX — not pixel-perfect conversion."
+            available
+            onClick={() => navigate("/document-tools/pdf-to-docx")}
+          />
         </div>
       </section>
 

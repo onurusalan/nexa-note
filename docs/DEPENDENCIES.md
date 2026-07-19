@@ -61,7 +61,7 @@ in-process state.
 
 | Package | Use | License |
 |---|---|---|
-| `zip` (`8.6.0`, default-features disabled) | Reads a ZIP archive's central-directory entry names (no decompression codec compiled in) to distinguish DOCX/XLSX/PPTX from a plain ZIP — see docs/PDF_ARCHITECTURE.md "Supported Generic File Formats" | MIT |
+| `zip` (`8.6.0`, default-features disabled) | Originally read-only (see docs/PDF_ARCHITECTURE.md "Supported Generic File Formats"); this session also uses its `ZipWriter` (write-side, `CompressionMethod::Stored` — needs no decompression codec feature) to build a genuinely valid minimal DOCX in-memory for the LibreOffice detection self-test — see docs/OFFICE_CONVERSION.md | MIT |
 | `typed-path` (`0.12.3`, transitive dependency of `zip`) | Path handling used internally by `zip` | MIT OR Apache-2.0 |
 
 Both verified against their own `Cargo.toml` `license` field in the local

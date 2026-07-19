@@ -21,6 +21,7 @@
 //! `attachments.rs::resolve_attachment_path` already uses.
 
 pub mod images_to_pdf;
+pub mod libreoffice;
 pub mod merge;
 pub mod metadata;
 pub mod organize;

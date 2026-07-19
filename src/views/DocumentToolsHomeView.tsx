@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Combine,
@@ -8,6 +9,12 @@ import {
   Scissors,
 } from "lucide-react";
 import { ToolCard } from "../components/documentTools/ToolCard";
+import {
+  checkLibreOfficeAvailability,
+  libreOfficeStatusLabel,
+  type LibreOfficeInfo,
+} from "../lib/documentTools/libreoffice";
+import { logDevError } from "../lib/errorMessages";
 
 /**
  * `/document-tools` — a first-class NexaNote workspace section, not a
@@ -18,6 +25,22 @@ import { ToolCard } from "../components/documentTools/ToolCard";
  */
 export function DocumentToolsHomeView() {
   const navigate = useNavigate();
+  const [libreOffice, setLibreOffice] = useState<LibreOfficeInfo | "checking">("checking");
+
+  useEffect(() => {
+    let cancelled = false;
+    checkLibreOfficeAvailability(true)
+      .then((info) => {
+        if (!cancelled) setLibreOffice(info);
+      })
+      .catch((error: unknown) => {
+        logDevError("DocumentToolsHomeView.libreoffice", error);
+        if (!cancelled) setLibreOffice({ status: "unavailable", version: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-8 py-6">
@@ -81,6 +104,11 @@ export function DocumentToolsHomeView() {
         <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
           Office Conversion
         </h2>
+        <p className="mb-3 text-xs text-muted-foreground" role="status" aria-live="polite">
+          {libreOffice === "checking"
+            ? "Checking for a local LibreOffice install…"
+            : libreOfficeStatusLabel(libreOffice)}
+        </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <ToolCard
             icon={<FileText aria-hidden="true" size={18} />}

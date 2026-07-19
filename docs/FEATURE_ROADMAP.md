@@ -401,7 +401,7 @@ phases build on earlier phases' schema and architecture.
   audit with non-ASCII text entry, a real clipboard-pasted image
   surviving a full editor remount, and a real rendered PNG thumbnail.
 
-## Phase K — Document Tools (PDF Utility Suite) — **Full PDF Tools suite complete (Merge/Split/Organize/Images-to-PDF/PDF-to-Images/Metadata); Office Conversion, PDF-to-DOCX, and page export not started**
+## Phase K — Document Tools (PDF Utility Suite) — **Full PDF Tools suite complete (Merge/Split/Organize/Images-to-PDF/PDF-to-Images/Metadata); LibreOffice detection complete; conversion, PDF-to-DOCX, and page export not started**
 
 - **Goal**: a first-class "Document Tools" workspace section (local PDF
   utilities, office conversion, NexaNote export) — see
@@ -444,18 +444,29 @@ phases build on earlier phases' schema and architecture.
   fields (title/author/subject/keywords/creator/producer/dates), page
   count/version, encryption state, a real (not fabricated)
   selectable-text signal sampled from the first 3 pages, a page-
-  dimensions summary, Copy-to-clipboard and Export-as-JSON.
-- **Explicitly not included this slice**: LibreOffice detection,
-  DOC/DOCX-to-PDF, text-focused PDF-to-DOCX, and NexaNote page export
-  (PDF/DOCX/Markdown/HTML/text/JSON) — see
+  dimensions summary, Copy-to-clipboard and Export-as-JSON;
+  **LibreOffice detection** — a single hardcoded macOS path check
+  (`/Applications/LibreOffice.app/...`), a real `--version` probe with
+  timeout, and an optional real self-test (builds a genuine minimal
+  DOCX, runs a real isolated-profile headless conversion, verifies a
+  real `%PDF-`-signed output) — surfaced as a status line on the
+  Document Tools home screen. **Real finding**: LibreOffice is not
+  installed on this development machine — confirmed both by direct
+  inspection and by this feature's own detection logic in a real Rust
+  test — see [OFFICE_CONVERSION.md](OFFICE_CONVERSION.md).
+- **Explicitly not included this slice**: DOC/DOCX-to-PDF conversion
+  itself (blocked on the LibreOffice-absent finding above for real
+  verification), text-focused PDF-to-DOCX (not blocked by LibreOffice,
+  just not built yet — see [PDF_TO_DOCX.md](PDF_TO_DOCX.md)), and
+  NexaNote page export (PDF/DOCX/Markdown/HTML/text/JSON) — see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
   "Known Gaps."
 - **Main files/modules**: `src-tauri/src/document_tools/` (`mod.rs`,
   `merge.rs`, `split.rs`, `organize.rs`, `images_to_pdf.rs`,
-  `metadata.rs`), `src/lib/documentTools/` (`jobTypes.ts`,
-  `documentToolsErrors.ts`, `pdfMerge.ts`, `pdfSplit.ts`,
-  `pdfOrganize.ts`, `imagesToPdf.ts`, `pdfToImages.ts`,
-  `pdfMetadata.ts`, `pageRanges.ts`),
+  `metadata.rs`, `libreoffice.rs`), `src/lib/documentTools/`
+  (`jobTypes.ts`, `documentToolsErrors.ts`, `pdfMerge.ts`,
+  `pdfSplit.ts`, `pdfOrganize.ts`, `imagesToPdf.ts`, `pdfToImages.ts`,
+  `pdfMetadata.ts`, `libreoffice.ts`, `pageRanges.ts`),
   `src/components/documentTools/` (`ToolCard.tsx`,
   `ConversionProgress.tsx`, `OutputActions.tsx`,
   `OutputListActions.tsx`, `ConversionError.tsx`),
@@ -466,14 +477,15 @@ phases build on earlier phases' schema and architecture.
 - **Database changes**: none — job output is never persisted to
   SQLite, only to a sandboxed filesystem directory (see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)).
-- **Tests**: 45 Rust tests (`src-tauri/src/document_tools/`), 19
-  Vitest tests (`pageRanges.test.ts`), 24 Playwright tests
+- **Tests**: 49 Rust tests (`src-tauri/src/document_tools/`), 19
+  Vitest tests (`pageRanges.test.ts`), 26 Playwright tests
   (`e2e/documentToolsPdfMerge.spec.ts`,
   `e2e/documentToolsPdfSplit.spec.ts`,
   `e2e/documentToolsPdfOrganize.spec.ts`,
   `e2e/documentToolsImagesToPdf.spec.ts`,
   `e2e/documentToolsPdfToImages.spec.ts`,
-  `e2e/documentToolsPdfMetadata.spec.ts`) — including six real
+  `e2e/documentToolsPdfMetadata.spec.ts`,
+  `e2e/documentToolsLibreOffice.spec.ts`) — including seven real
   network-request audits.
 
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**

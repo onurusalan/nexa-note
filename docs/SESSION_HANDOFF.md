@@ -36,6 +36,10 @@ other user content — only repository/process state.
      fields, page count/version, encryption state, a real
      selectable-text signal, page-dimensions summary; completes the
      entire PDF Tools category)
+  7. "Add NexaNote LibreOffice detection" (a single hardcoded macOS
+     path check, real `--version` probe with timeout, optional real
+     self-test conversion; real finding — LibreOffice is not installed
+     on this development machine)
 
 ### This session's directive (context for future continuation)
 
@@ -284,6 +288,41 @@ working end-to-end operation").
   build` and `npm run tauri build -- --debug` both succeeded (a new
   native command was added).
 
+## This session's Slice 7 — LibreOffice Detection (commit "Add NexaNote LibreOffice detection")
+
+- **Built**: `src-tauri/src/document_tools/libreoffice.rs`'s
+  `check_libreoffice_availability(run_self_test_flag: bool)` — checks
+  exactly one hardcoded path
+  (`/Applications/LibreOffice.app/Contents/MacOS/soffice`, no argument
+  accepts a caller-supplied path at all), canonicalizes + verifies it
+  still resolves inside the app bundle, runs `soffice --version` with
+  a 10s timeout (background thread + `mpsc::recv_timeout`, since
+  `std::process` has no built-in timeout), and — if requested — a real
+  self-test: builds a genuinely valid minimal DOCX in memory (via the
+  already-present `zip` crate), writes it to a fresh temp dir, runs a
+  real `soffice --headless --convert-to pdf` with an isolated
+  `-env:UserInstallation` profile, verifies a real `%PDF-`-signed
+  output, then removes the entire temp dir regardless of outcome.
+  Surfaced as a status line in `DocumentToolsHomeView.tsx`'s "Office
+  Conversion" section (DOC/DOCX-to-PDF tool cards themselves remain
+  "Coming soon" — conversion itself isn't built yet).
+- **Real finding, re-confirmed via this feature's own logic (not just
+  `ls`/`which` again)**: a Rust test
+  (`reports_unavailable_when_not_installed_at_the_known_path`) asserts
+  the real `check_libreoffice_availability(false)` call returns
+  `Unavailable` on this development machine specifically.
+- **New required doc created**: `docs/OFFICE_CONVERSION.md`. Also
+  created `docs/PDF_TO_DOCX.md` (a not-started planning doc for the
+  next, LibreOffice-independent phase — text-focused PDF-to-DOCX).
+- **Tests**: 4 new Rust tests, 2 new Playwright tests
+  (`e2e/documentToolsLibreOffice.spec.ts`, mocking `unavailable` — the
+  same real finding this machine has — never a fabricated "ready").
+- **Gates**: typecheck/lint/fmt/clippy clean; `cargo test` 150 passing
+  (146 prior + 4 new); `npm run test -- --run` 659 passing (unchanged);
+  `npx playwright test` 127 passing (125 prior + 2 new); `npm run
+  build` and `npm run tauri build -- --debug` both succeeded (a new
+  native command that spawns a real subprocess was added).
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -449,45 +488,44 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 6 (PDF Metadata Inspector)
+## Validation gate after this session's Slice 7 (LibreOffice Detection)
 
 - `npx vitest run`: **59 test files, 659 tests, all passing**
-  (unchanged from Slice 5 — no Vitest-covered code touched this slice).
-- `npx playwright test`: **125 tests, all passing** (121 prior + 4 new
-  `e2e/documentToolsPdfMetadata.spec.ts` tests).
+  (unchanged from Slice 6 — no Vitest-covered code touched this slice).
+- `npx playwright test`: **127 tests, all passing** (125 prior + 2 new
+  `e2e/documentToolsLibreOffice.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check`: clean.
 - `cargo clippy --all-targets --all-features -- -D warnings`: clean.
-- `cargo test` (from `src-tauri/`): **146 passing** (141 prior + 5 new
-  `metadata.rs` tests).
+- `cargo test` (from `src-tauri/`): **150 passing** (146 prior + 4 new
+  `libreoffice.rs` tests).
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: succeeded (real `.app`/`.dmg`
-  produced) — run because this slice added a new native command
-  (`pdf_inspect`).
+  produced) — run because this slice added a new native command that
+  spawns a real subprocess (`check_libreoffice_availability`).
 
 ## Explicitly NOT started yet this session
 
 Per the directive's own strict priority order — each is a real,
 separate vertical slice, not started, not stubbed. **The entire PDF
-Tools category (Phases 2-7) is now complete** — remaining work starts
-at Office Conversion:
+Tools category (Phases 2-7) and LibreOffice detection (Phase 8) are
+now complete**:
 
-- LibreOffice detection (Phase 8) — **real finding, re-confirmed this
-  session**: `/Applications/LibreOffice.app` does not exist on this
-  machine, `soffice` not on `PATH`. Detection itself can still be
-  implemented and will honestly report "unavailable"; the DOC/DOCX-to-
-  PDF conversion built on top of it (Phase 9) cannot be verified
-  end-to-end in this environment.
-- DOC/DOCX-to-PDF (Phase 9) — blocked on the above for real
-  verification specifically; implementing it without ever generating
+- DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
+  `/Applications/LibreOffice.app` does not exist on this machine
+  (re-confirmed via this session's own real detection code, not just
+  `ls`/`which`), so implementing conversion without ever generating
   and validating a real local PDF would violate this session's own
-  explicit reporting rule, so this should be revisited if/when
-  LibreOffice becomes available, or built with an honest "not verified
-  in this environment" caveat if attempted anyway.
+  explicit reporting rule. Revisit if/when LibreOffice becomes
+  available on the build machine, or build with an honest "not
+  verified in this environment" caveat if attempted anyway. The
+  self-test's own conversion invocation in `libreoffice.rs` is already
+  the correct template to extend from.
 - Text-focused PDF-to-DOCX (Phase 10) — **not blocked by LibreOffice**
   (pure `lopdf`/PDF.js text extraction + a separate DOCX-writing
-  library); a real candidate for the next slice.
+  library, not yet selected — see `docs/PDF_TO_DOCX.md`); a real
+  candidate for the next slice.
 - NexaNote page export — PDF/DOCX/Markdown/HTML/text/JSON (Phase 11).
 - User-saved whiteboard templates (Phase 12) — extends the existing
   whiteboard architecture (`whiteboards.is_template`/

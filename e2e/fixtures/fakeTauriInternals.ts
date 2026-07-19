@@ -501,6 +501,17 @@ function pdfInspect(args: { bytes: number[] }): {
   };
 }
 
+/**
+ * `check_libreoffice_availability` mock — Playwright drives a plain
+ * browser, so there is no real macOS filesystem/process to probe here.
+ * Always reports "unavailable", the same real, honest finding this
+ * development machine itself has (see docs/SESSION_HANDOFF.md) — never
+ * a fabricated "ready" state.
+ */
+function checkLibreOfficeAvailability(): { status: string; version: string | null } {
+  return { status: "unavailable", version: null };
+}
+
 export function installFakeTauriInternals(): void {
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -547,6 +558,8 @@ export function installFakeTauriInternals(): void {
           );
         case "pdf_inspect":
           return pdfInspect(args as { bytes: number[] });
+        case "check_libreoffice_availability":
+          return checkLibreOfficeAvailability();
         case "reveal_document_tool_output":
         case "open_document_tool_output": {
           const relativePath = args.relativePath as string | undefined;

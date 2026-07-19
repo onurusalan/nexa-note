@@ -396,13 +396,22 @@ draw-then-verify sequence, not a red herring.
 
 ## Templates
 
-`src/lib/whiteboard/templates.ts` defines exactly 5 built-in starter
-templates — deliberately curated, not a rushed 20-item gallery: **Kanban
-Board**, **SWOT Analysis**, **Retrospective**, **Mind Map**, and
-**Flowchart Starter**. Each is a real, pre-arranged layout (columns,
-quadrants, connected shapes with labels) built from plain data, not a
-title dropped on an empty canvas — enforced by a Vitest test asserting
-every template has more than one element.
+`src/lib/whiteboard/templates.ts` defines **20 built-in starter
+templates** (expanded from an original curated set of 5 in a later
+session — see "Template Gallery Expansion" below): **Kanban Board**,
+**SWOT Analysis**, **Retrospective**, **Mind Map**, **Flowchart
+Starter**, **Project Roadmap**, **User Journey**, **Business Model
+Canvas**, **Organization Chart**, **Decision Tree**, **Timeline**,
+**Weekly Planning**, **Goal Planning**, **Study Plan**, **Product
+Planning**, **Meeting Agenda**, **Software Architecture**, **Pros and
+Cons**, **Eisenhower Matrix**, and **Customer Persona**. Each is a
+real, pre-arranged layout (columns, quadrants, connected shapes with
+labels) built from plain data, not a title dropped on an empty canvas —
+enforced by a Vitest test asserting every template has more than one
+element, unique element ids, and positive shape dimensions. Every
+template also carries one of `TEMPLATE_CATEGORIES` (Planning/Business/
+Software/Education/Meetings/Brainstorming/Other), the same vocabulary
+user-saved templates use.
 
 - **No dependency on `@excalidraw/excalidraw`**: a template is just a
   hand-built `scene_json` string. This works because Excalidraw's own
@@ -424,6 +433,22 @@ every template has more than one element.
   when the built-in gallery above shipped, and are now used by
   **user-saved templates** — see
   [USER_WHITEBOARD_TEMPLATES.md](USER_WHITEBOARD_TEMPLATES.md).
+
+### Template Gallery Expansion
+
+Grown from the original 5 built-in templates to 20 (15 more, added a
+later session): **Project Roadmap**, **User Journey**, **Business
+Model Canvas**, **Organization Chart**, **Decision Tree**,
+**Timeline**, **Weekly Planning**, **Goal Planning**, **Study Plan**,
+**Product Planning**, **Meeting Agenda**, **Software Architecture**,
+**Pros and Cons**, **Eisenhower Matrix**, **Customer Persona** — each
+built from the same small set of hand-written helper functions
+(`rect`/`ellipse`/`diamond`/`label`/`arrow`) the original 5 already
+established, so no new pattern or dependency was introduced. Once the
+gallery reached 20 items, `TemplatePickerDialog.tsx` gained a search
+box (title/description substring match) and a category `<select>`
+filter — both apply only to the built-in section; the "Your templates"
+section (user-saved templates) is small enough not to need one yet.
 
 ## User-Saved Templates
 

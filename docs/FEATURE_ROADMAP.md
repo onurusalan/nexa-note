@@ -348,7 +348,7 @@ phases build on earlier phases' schema and architecture.
   present) + 2 existing Playwright tests updated to expect "Table" in
   the slash menu.
 
-## Phase J — Offline Whiteboards — **complete, including user-saved templates**
+## Phase J — Offline Whiteboards — **complete, including user-saved templates and a 20-template built-in gallery**
 
 - **Goal**: a real, offline, Miro-like infinite canvas — full-page
   whiteboards with create/draw/autosave/favorite/trash, verified to
@@ -376,6 +376,15 @@ phases build on earlier phases' schema and architecture.
   Retrospective, Mind Map, Flowchart Starter). Lazy-loaded throughout so
   Excalidraw's bundle is never parsed unless a whiteboard is actually
   opened.
+- **Expanded built-in template gallery** (added a later session): 15
+  more templates — Project Roadmap, User Journey, Business Model
+  Canvas, Organization Chart, Decision Tree, Timeline, Weekly Planning,
+  Goal Planning, Study Plan, Product Planning, Meeting Agenda, Software
+  Architecture, Pros and Cons, Eisenhower Matrix, Customer Persona — 20
+  total, each carrying a category (Planning/Business/Software/
+  Education/Meetings/Brainstorming/Other); `TemplatePickerDialog.tsx`
+  gained a search box + category filter once the gallery reached that
+  size.
 - **User-saved templates** (added a later session): save any open
   whiteboard as a personal, reusable template
   (name/description/category), with a privacy scan + keep/remove
@@ -410,14 +419,17 @@ phases build on earlier phases' schema and architecture.
   `ADD COLUMN` each).
 - **Tests**: 22 Vitest migration tests (0007/0008/0009/0010), 35 Vitest
   repository tests (27 prior + 8 new template methods), 5 Vitest
-  `pageLink` tests, 5 Vitest `templates` tests, 12 Vitest
-  `templatePrivacyScan` tests, 21 Playwright tests across
-  `e2e/whiteboards.spec.ts`, `e2e/whiteboardBlock.spec.ts`, and
-  `e2e/userWhiteboardTemplates.spec.ts` — including a real
+  `pageLink` tests, 5 Vitest `templates` tests (now asserting the real
+  20-template count, unique ids, and valid categories), 12 Vitest
+  `templatePrivacyScan` tests, 25 Playwright tests across
+  `e2e/whiteboards.spec.ts`, `e2e/whiteboardBlock.spec.ts`,
+  `e2e/userWhiteboardTemplates.spec.ts`, and
+  `e2e/builtInTemplateGallery.spec.ts` — including a real
   network-request audit with non-ASCII text entry, a real
   clipboard-pasted image surviving a full editor remount, a real
-  rendered PNG thumbnail, and a real save-as-template → use →
-  edit/duplicate/delete → import loop.
+  rendered PNG thumbnail, a real save-as-template → use →
+  edit/duplicate/delete → import loop, and real search/category
+  filtering across the 20-template gallery.
 
 ## Phase K — Document Tools (PDF Utility Suite) — **Full PDF Tools suite, LibreOffice detection, text-focused PDF-to-DOCX, and NexaNote page export (4 of 6 formats) complete; DOC/DOCX-to-PDF conversion and Page-to-PDF/Page-to-DOCX not started**
 

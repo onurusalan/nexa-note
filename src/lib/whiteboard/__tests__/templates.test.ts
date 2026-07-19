@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { WHITEBOARD_TEMPLATES } from "../templates";
+import { TEMPLATE_CATEGORIES, WHITEBOARD_TEMPLATES } from "../templates";
 
 describe("WHITEBOARD_TEMPLATES", () => {
-  it("has between 4 and 6 templates — a curated set, not a rushed gallery", () => {
-    expect(WHITEBOARD_TEMPLATES.length).toBeGreaterThanOrEqual(4);
-    expect(WHITEBOARD_TEMPLATES.length).toBeLessThanOrEqual(6);
+  it("has 20 templates — the original 5 plus 15 more, still curated real layouts, not a rushed placeholder gallery", () => {
+    expect(WHITEBOARD_TEMPLATES.length).toBe(20);
   });
 
-  it("every template has a unique id, a non-empty title, and a non-empty description", () => {
+  it("every template has a unique id, a non-empty title, a non-empty description, and a valid category", () => {
     const ids = new Set<string>();
     for (const template of WHITEBOARD_TEMPLATES) {
       expect(template.title.trim().length).toBeGreaterThan(0);
       expect(template.description.trim().length).toBeGreaterThan(0);
+      expect(TEMPLATE_CATEGORIES).toContain(template.category);
       expect(ids.has(template.id)).toBe(false);
       ids.add(template.id);
     }

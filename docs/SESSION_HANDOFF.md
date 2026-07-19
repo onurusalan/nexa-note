@@ -56,6 +56,11 @@ other user content — only repository/process state.
       list/search/use/edit/duplicate/delete/export/import; extends the
       previously-reserved `whiteboards.is_template`/`template_category`
       columns via one new nullable column, migration 0010)
+  11. "Expand NexaNote built-in whiteboard template gallery" (15 more
+      templates beyond the original 5 — 20 total — each carrying a
+      category; a search box + category filter added to
+      `TemplatePickerDialog.tsx` once the gallery reached that size; no
+      Rust/migration change)
 
 ### This session's directive (context for future continuation)
 
@@ -518,6 +523,58 @@ working end-to-end operation").
   migrates a real on-disk database cleanly, not just the Node-based
   migration test harness.
 
+## This session's Slice 11 — Expanded Built-In Whiteboard Template Gallery (commit "Expand NexaNote built-in whiteboard template gallery")
+
+- **15 new templates** added to `src/lib/whiteboard/templates.ts`,
+  bringing the built-in gallery from 5 to 20: Project Roadmap, User
+  Journey, Business Model Canvas, Organization Chart, Decision Tree,
+  Timeline, Weekly Planning, Goal Planning, Study Plan, Product
+  Planning, Meeting Agenda, Software Architecture, Pros and Cons,
+  Eisenhower Matrix, Customer Persona. Each is a real pre-arranged
+  layout (multiple positioned/sized/colored shapes with labels, several
+  with connecting arrows), built entirely from the same small set of
+  hand-written helper functions (`rect`/`ellipse`/`diamond`/`label`/
+  `arrow`) the original 5 templates already established — no new
+  pattern, no new dependency, and still zero `@excalidraw/excalidraw`
+  import in this file (Excalidraw's own `restore()` fills in every
+  unspecified element property when the scene loads).
+- **Every template now carries a `category`** (`TemplateCategory`, the
+  same `Planning`/`Business`/`Software`/`Education`/`Meetings`/
+  `Brainstorming`/`Other` vocabulary user-saved templates already use)
+  — the `WhiteboardTemplate` interface gained this required field, and
+  all 5 original templates were backfilled (Kanban→Planning,
+  SWOT→Business, Retro→Meetings, Mind Map→Brainstorming,
+  Flowchart→Software).
+- **`TemplatePickerDialog.tsx`** gained a search box (title/description
+  substring match) and a category `<select>` filter for the built-in
+  section, now that 20 items no longer fit comfortably as a single
+  unfiltered list — the "Your templates" (user-saved) section is left
+  unfiltered, since it's typically much smaller.
+- **Existing test/assertion updates, not new app behavior**: the
+  `templates.test.ts` "between 4 and 6" curated-set assertion became a
+  precise "is 20" assertion (still real, still asserting genuine
+  per-template structure — not loosened); the existing Playwright
+  template-count assertion in `e2e/whiteboards.spec.ts` similarly
+  updated from a 4–6 range to an exact 20.
+- **Tests**: `templates.test.ts`'s existing 5 tests updated in place
+  (count assertion, category validity added to the "every template has
+  a unique id..." test) — no new Vitest test count change. 4 new
+  Playwright tests (`e2e/builtInTemplateGallery.spec.ts`): default
+  20-item list with category labels, search-by-title filtering,
+  category-filter narrowing (and search+category combining to zero
+  matches), and selecting a filtered template still creates a real
+  whiteboard from it. Full suite after this slice: 63 Vitest files /
+  703 tests (unchanged count — only existing assertions updated), 148
+  Playwright tests, all passing.
+- **Docs**: updated `docs/WHITEBOARD_ARCHITECTURE.md` ("Templates" +
+  new "Template Gallery Expansion" subsection),
+  `docs/FEATURE_ROADMAP.md` (Phase J).
+- **No Rust changes, no new migration this slice** — `npm run tauri
+  build -- --debug` not run, consistent with this session's policy
+  (only required after Rust/process/LibreOffice/migration/
+  new-native-library changes; this slice is pure TypeScript data +
+  one UI component).
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -683,24 +740,22 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 10 (User-Saved Whiteboard Templates)
+## Validation gate after this session's Slice 11 (Expanded Built-In Whiteboard Template Gallery)
 
-- `npx vitest run`: **63 test files, 703 tests, all passing** (679
-  prior + 4 new `migration0010.test.ts` + 8 new repository "user-saved
-  templates" tests + 12 new `templatePrivacyScan.test.ts`).
-- `npx playwright test`: **144 tests, all passing** (138 prior + 6 new
-  `e2e/userWhiteboardTemplates.spec.ts` tests).
+- `npx vitest run`: **63 test files, 703 tests, all passing** (unchanged
+  count from Slice 10 — `templates.test.ts`'s existing tests were
+  updated in place, not added to).
+- `npx playwright test`: **148 tests, all passing** (144 prior + 4 new
+  `e2e/builtInTemplateGallery.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
-- `cargo fmt --check`: clean.
-- `cargo clippy --all-targets --all-features -- -D warnings`: clean.
-- `cargo test` (from `src-tauri/`): **157 passing**, unchanged — no
-  Rust source touched this slice.
+- `cargo fmt --check` / `cargo clippy` / `cargo test`: unchanged from
+  Slice 10 (157 passing) — no Rust code touched this slice.
 - `npm run build`: succeeded.
-- `npm run tauri build -- --debug`: **run and succeeded** (real
-  `.app`/`.dmg` produced) — per this session's own validation rule,
-  required after any migration regardless of language; this slice
-  added migration 0010.
+- `npm run tauri build -- --debug`: **not run this slice** — no Rust/
+  process/LibreOffice/migration/new-native-library change occurred
+  (pure TypeScript template data + one UI component), matching this
+  session's own stated policy.
 
 ## Explicitly NOT started yet this session
 
@@ -708,10 +763,11 @@ Per the directive's own strict priority order — each is a real,
 separate vertical slice, not started, not stubbed. **The entire PDF
 Tools category (Phases 2-7), LibreOffice detection (Phase 8),
 text-focused PDF-to-DOCX (Phase 10), NexaNote page export for 4 of 6
-formats (Phase 11), and user-saved whiteboard templates (Phase 12) are
-now complete** — only DOC/DOCX-to-PDF (Phase 9, blocked),
+formats (Phase 11), user-saved whiteboard templates (Phase 12), and the
+expanded built-in whiteboard template gallery (Phase 13) are now
+complete** — only DOC/DOCX-to-PDF (Phase 9, blocked),
 Page-to-PDF/Page-to-DOCX (part of Phase 11), and everything after
-Phase 12 remain:
+Phase 13 remain:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:
   `/Applications/LibreOffice.app` does not exist on this machine
@@ -729,9 +785,6 @@ Phase 12 remain:
   a real layout/print engine, or an OOXML writer covering
   headings/lists/tables/images, materially more work than this slice's
   four implemented formats).
-- Expanded built-in whiteboard template gallery (Phase 13) — 15 more
-  templates beyond the existing 5 (Kanban/SWOT/Retro/Mind Map/
-  Flowchart).
 - Editor productivity: Tab/Shift+Tab indentation, text alignment,
   focus/reading mode, find and replace, table of contents, page
   metrics (Phases 14-19).

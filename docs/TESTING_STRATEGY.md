@@ -279,6 +279,21 @@ docs/EDITOR_ARCHITECTURE.md "Known Limitations (Phase 2B)".
   duplicate-hash detection works, and orphan cleanup only touches expected
   files.
 
+## Document Tools Testing — **PDF Merge implemented this session**
+
+- Rust logic (`src-tauri/src/document_tools/`) is tested with real,
+  hand-built minimal PDFs generated in-test via `lopdf` itself (no real
+  user PDF fixtures) — real merges, real page-count assertions, real
+  re-parse-after-save round-trips, not mocks.
+- The Playwright suite (`e2e/documentToolsPdfMerge.spec.ts`) reuses the
+  existing small hand-built fixture PDFs (`e2e/fixtures/sample.pdf`,
+  `no-text.pdf`, `sample-multipage.pdf`, `invalid.pdf`) rather than
+  adding new ones, and mocks only the Tauri IPC boundary
+  (`e2e/fixtures/fakeTauriInternals.ts`'s `pdf_quick_info`/`pdf_merge`
+  — a real `%PDF-` signature + `/Encrypt` + page-count-marker check
+  against the real fixture bytes, not a hardcoded stub response),
+  exactly like every other Playwright fixture in this suite.
+
 ## Version History and Recovery Testing — **implemented Phase C**
 
 See [VERSION_HISTORY_ARCHITECTURE.md](VERSION_HISTORY_ARCHITECTURE.md)

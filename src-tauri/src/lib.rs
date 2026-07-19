@@ -1,6 +1,7 @@
 mod attachments;
 mod backup;
 mod db;
+mod document_tools;
 mod speech;
 
 use std::sync::Mutex;
@@ -50,6 +51,10 @@ pub fn run() {
             speech::get_transcript_for_attachment,
             speech::update_transcript_text,
             speech::delete_transcript,
+            document_tools::reveal_document_tool_output,
+            document_tools::open_document_tool_output,
+            document_tools::pdf_quick_info,
+            document_tools::merge::pdf_merge,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

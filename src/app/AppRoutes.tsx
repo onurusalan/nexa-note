@@ -7,6 +7,8 @@ import { BackupsView } from "../views/BackupsView";
 import { SettingsView } from "../views/SettingsView";
 import { WhiteboardsHomeView } from "../views/WhiteboardsHomeView";
 import { WhiteboardEditorView } from "../views/WhiteboardEditorView";
+import { DocumentToolsHomeView } from "../views/DocumentToolsHomeView";
+import { PdfMergeView } from "../views/documentTools/PdfMergeView";
 
 /**
  * Route tree, separated from the router wrapper (`AppRouter.tsx`) so tests
@@ -23,6 +25,8 @@ export function AppRoutes() {
         <Route path="/backups" element={<BackupsView />} />
         <Route path="/whiteboards" element={<WhiteboardsHomeView />} />
         <Route path="/whiteboards/:whiteboardId" element={<WhiteboardEditorView />} />
+        <Route path="/document-tools" element={<DocumentToolsHomeView />} />
+        <Route path="/document-tools/pdf-merge" element={<PdfMergeView />} />
         <Route path="/settings" element={<SettingsView />} />
       </Route>
     </Routes>

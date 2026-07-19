@@ -153,6 +153,22 @@ code, matching the existing convention for every other domain error.
   relative path is looked up through the attachment repository, never
   derived from the reference text itself, so the reference is
   structurally incapable of encoding a traversal attempt.
+- **Document Tools** (`src-tauri/src/document_tools/`, added this
+  session) applies the same discipline in the opposite direction:
+  every command's *input* is bytes (`Vec<u8>`), never a path at all —
+  there is no "read this path" command anywhere in this module. A
+  job's *output* relative path is generated server-side
+  (`write_job_output`, a fresh UUID subdirectory per job under
+  `document_tools_output`) and is still re-validated via
+  `verify_path_within_root` when it comes back into
+  `reveal_document_tool_output`/`open_document_tool_output`, even
+  though the only real producer of that string is this same module —
+  identical defense-in-depth posture to the attachment commands above.
+  Output filenames are sanitized (`sanitize_file_name`): every
+  character outside `[A-Za-z0-9._ -]` is replaced, which incidentally
+  also strips every `/`/`\` a hint could contain, so a `..`-laden
+  filename hint becomes an ordinary single path *component* (never a
+  distinct `..` path segment) and cannot escape its own job directory.
 
 ## Safe File Import
 

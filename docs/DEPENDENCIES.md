@@ -151,6 +151,24 @@ SDK (OpenAI/Whisper API, Google Speech-to-Text, Azure Speech, AWS
 Transcribe) was installed or considered — all explicitly forbidden per
 this project's offline-only requirement.
 
+## `lopdf` (Document Tools — PDF Merge)
+
+Added this session for local PDF manipulation (see
+[PDF_TOOLS.md](PDF_TOOLS.md)). `lopdf = "0.44.0"`, **MIT** license,
+pure Rust — no system PDF library, no external process, actively
+maintained. Chosen over `printpdf` (added, then removed after `cargo
+add` revealed a large transitive dependency tree — `azul-layout`,
+`taffy`, `hyphenation`, `rust-fontconfig`, and more — all in service of
+optional page-layout/typesetting features this app never uses) and
+over any `pdfium`/`mupdf`-binding approach (both require either a
+prebuilt external rendering binary or GPL-licensed code, neither
+acceptable here). Pulls in `aes`/`cbc`/`ecb`/`md-5`/`rand` (for
+`lopdf`'s own optional PDF-encryption support, unused by NexaNote yet)
+and `rayon` (parallelism, also unused by NexaNote's current single-
+threaded usage) as transitive dependencies — all small, well-known,
+widely-audited crates, not a concern on the scale `printpdf`'s tree
+was.
+
 ## BlockNote Licensing (Verified at Phase 2A Install Time)
 
 `@blocknote/core`, `@blocknote/react`, and `@blocknote/shadcn` (all

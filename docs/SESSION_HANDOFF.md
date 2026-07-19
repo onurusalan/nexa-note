@@ -4,29 +4,47 @@ This file tracks cross-session state for autonomous continuation. It must
 never contain secrets, database contents, page text, attachment paths, or
 other user content — only repository/process state.
 
-## Current status (2026-07-19, whiteboard product flow completion session)
+## Current status (2026-07-19, Document Studio and Editor Productivity session)
 
 - **Branch:** `main` (no remote configured — local-only repository)
 - **Working tree:** clean immediately after each commit below
-- **Starting HEAD this session:** `03377c3` ("Update session handoff
-  after the whiteboard core slice") — verified via real `git log`
-  before any change, per this session's own explicit instruction.
-- **HEAD after this session:** `12d51a4` ("Add 5 built-in whiteboard
-  templates")
-- **Commits from before this session (context):** everything through
-  `53a87a8` ("Add NexaNote offline whiteboards (core)") and
-  `03377c3` — see `git log` for the full list; summarized in this
-  file's prior revision (recoverable via `git log -p -- docs/SESSION_HANDOFF.md`
-  if ever needed).
-- **Commits from this session** (8, one per priority slice, in order):
-  1. `a12eb07` "Add whiteboard Trash tab with restore and permanent delete"
-  2. `fa64fa8` "Connect whiteboard canvas theme to NexaNote's theme store"
-  3. `f1df9b1` "Add offline whiteboard export and import"
-  4. `7676b50` "Add page-link support to whiteboards"
-  5. `0df7587` "Add attachment-backed local images to whiteboards"
-  6. `4845c82` "Add embedded whiteboard block to normal pages"
-  7. `89b6dd7` "Add local thumbnails for the whiteboard home screen"
-  8. `12d51a4` "Add 5 built-in whiteboard templates"
+- **Starting HEAD this session:** `9c3a699` ("Update session handoff,
+  roadmap, schema, and dependency docs") — verified via real `git log`
+  before any change, matching the directive's own expected value
+  exactly (not trusted blindly — re-verified against real `git log`).
+- **HEAD after this session so far:** see the top of `git log` — this
+  section is updated after every commit in this session, so trust the
+  most recent commit list below over this prose if they ever disagree.
+- **Commits from this session so far:**
+  1. "Add NexaNote PDF merge" (Document Tools shell + PDF Merge, the
+     first complete Document Tools vertical slice)
+
+### This session's directive (context for future continuation)
+
+A large, 20-phase directive ("NEXANOTE DOCUMENT STUDIO AND EDITOR
+PRODUCTIVITY") in this exact priority order: Document Tools shell → PDF
+merge → PDF split/extraction → page organizer → images-to-PDF →
+PDF-to-images → PDF metadata → LibreOffice detection → DOC/DOCX-to-PDF
+→ text-focused PDF-to-DOCX → NexaNote page export → user-saved
+whiteboard templates → expanded built-in whiteboard template gallery →
+editor Tab/indentation → text alignment → focus/reading mode → find
+and replace → table of contents → page metrics → (optional) SQLite
+FTS5 global search. Explicit instruction: complete coherent vertical
+slices in priority order, one commit per slice, continue automatically
+between slices without asking, stop at a clean phase boundary when
+session capacity ends.
+
+**Real finding carried over from the prior session, still true**: no
+LibreOffice is installed on this machine
+(`/Applications/LibreOffice.app` does not exist, `soffice` not on
+`PATH`) — re-confirmed at the start of this session. This blocks any
+real runtime verification of DOC/DOCX-to-PDF conversion in this
+environment specifically (not a reason to skip implementing it when
+that phase is reached, but a reason it cannot be marked complete
+without a real local PDF being generated and reopened — per this
+session's own explicit reporting rule). PDF-to-DOCX (text-focused) does
+**not** depend on LibreOffice at all (pure `lopdf`/PDF.js text
+extraction + a DOCX-writing library) and is unaffected by this.
 
 This session started by re-verifying repo state from scratch: confirmed
 HEAD, clean tree, no remote, no concurrent process, and read
@@ -34,6 +52,63 @@ HEAD, clean tree, no remote, no concurrent process, and read
 own explicit instruction. Baseline gates before this session's first
 change: 101 Rust, 613 Vitest (post-slice-4 baseline; see below), 95
 Playwright.
+
+## This session's Slice 1 — Document Tools shell + PDF Merge (commit "Add NexaNote PDF merge")
+
+Combined into one commit per the directive's own instruction ("the
+Document Tools shell should only be committed when it has at least one
+working end-to-end operation").
+
+- **Dependency**: `lopdf = "0.44.0"` (MIT, pure Rust) — see
+  [DEPENDENCIES.md](DEPENDENCIES.md) "`lopdf` (Document Tools — PDF
+  Merge)" for the full evaluation, including `printpdf` being added
+  then removed after `cargo add` revealed a large, unnecessary
+  transitive dependency tree.
+- **Architecture**: every `document_tools` command is bytes-in/
+  bytes-out (`Vec<u8>`, never a path) — no new filesystem-access
+  capability at all. Output is written to a dedicated sandboxed
+  `$APPDATA/document_tools_output/<job id>/<file name>` directory
+  (fresh UUID per job, atomic temp-then-rename write), never SQLite,
+  never the `attachments` table. See
+  [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md).
+- **Built**: `/document-tools` home screen (sidebar-linked, not hidden
+  in Settings) with PDF Tools/Office Conversion/NexaNote Export
+  categories — only **Merge PDFs** is a real working button, every
+  other tool an honestly-labeled "Coming soon" card, never a disabled
+  button implying a feature that silently does nothing; a shared
+  conversion job state machine (`src/lib/documentTools/jobTypes.ts`);
+  `/document-tools/pdf-merge` — select 2+ PDFs, see real filename/
+  size/page count/encryption status per file (`pdf_quick_info`,
+  shared plumbing also meant for the future metadata inspector),
+  reorder via Move up/down (chosen over raw drag-and-drop for
+  keyboard/screen-reader accessibility), remove/add files, a real
+  merge (rejecting encrypted PDFs with a clear, distinct error, never
+  misreporting them as "invalid"), real Open/Reveal/Start-another
+  actions on the real output file.
+- **Tests**: 14 new Rust tests (`src-tauri/src/document_tools/`), 5 new
+  Playwright tests (`e2e/documentToolsPdfMerge.spec.ts`) including a
+  real network-request audit.
+- **Gates**: typecheck/lint/fmt/clippy clean; `cargo test` 115 passing
+  (101 baseline + 14 new); `npm run test -- --run` 640 passing
+  (unchanged — no Vitest-covered code touched this slice, only Rust +
+  Playwright-covered frontend); `npx playwright test` 106 passing (101
+  baseline + 5 new); `npm run build` and `npm run tauri build --
+  --debug` both succeeded (a new native crate dependency and new native
+  commands made a real Tauri build required per this project's own
+  policy).
+- **Explicitly not built this slice**: everything else on the
+  Document Tools home screen — Split, Organize, Images-to-PDF,
+  PDF-to-Images, PDF metadata inspector, DOC/DOCX-to-PDF, PDF-to-DOCX,
+  NexaNote page export. See
+  [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
+  "Known Gaps."
+
+## Prior session's slices (whiteboard product flow completion — for context, not re-done)
+
+The rest of this section (through "Slice 8 — Built-in templates")
+documents the *previous* session's whiteboard work, already committed
+before this session began. Left as-is for historical reference — do
+not re-implement any of it.
 
 ## Slice 1 — Whiteboard Trash UI (commit `a12eb07`)
 
@@ -193,42 +268,67 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Final validation gate (run after all 8 slices)
+## Validation gate after this session's Slice 1 (PDF Merge)
 
-- `npx vitest run`: **58 test files, 640 tests, all passing.**
-- `npx playwright test`: **101 tests, all passing.**
+- `npx vitest run`: **58 test files, 640 tests, all passing** (unchanged
+  from session start — no Vitest-covered code touched this slice).
+- `npx playwright test`: **106 tests, all passing** (101 baseline + 5
+  new `e2e/documentToolsPdfMerge.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check`: clean.
 - `cargo clippy --all-targets --all-features -- -D warnings`: clean.
-- `cargo test` (from `src-tauri/`): **101 passing** (no Rust file was
-  touched this session — every whiteboard feature this session added
-  is pure TypeScript/React plus the existing, unmodified
-  `import_attachment_from_bytes` Rust command).
+- `cargo test` (from `src-tauri/`): **115 passing** (101 baseline + 14
+  new `document_tools` tests).
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: succeeded (real `.app`/`.dmg`
-  produced) — run because this session added two new migrations
-  (`0008`, `0009`), matching this project's own established policy of
-  requiring a real Tauri build whenever the schema changes.
+  produced) — run because this slice added a new native crate
+  dependency (`lopdf`) and new native commands, matching this
+  project's own established policy of requiring a real Tauri build
+  whenever native code changes.
 
-## Explicitly NOT started this session
+## Explicitly NOT started yet this session
 
-- **User-saved templates** (turning one of your own whiteboards into a
-  reusable template, as opposed to the 5 static built-in ones) —
-  `whiteboards.is_template`/`template_category` exist in the schema for
-  this, unused so far.
-- **Document Tools** (PDF merge/split/reorder/rotate/images↔PDF,
-  DOC/DOCX→PDF, PDF→DOCX) — explicitly out of scope per this session's
-  directive ("without starting Document Tools yet"). See the prior
-  session's LibreOffice finding (`/Applications/LibreOffice.app` does
-  not exist on this machine, `soffice` not on `PATH`) for how to
-  sequence that work when it's picked up: PDF-only tools first, since
-  DOC/DOCX conversion cannot be end-to-end tested in this environment.
-- **Page export** (PDF/DOCX/Markdown/HTML/plain text/NexaNote JSON).
-- **Editor productivity items** (Tab/indent, alignment, focus mode,
-  find/replace, table of contents, page metrics) — independent of
-  everything whiteboard-related; a reasonable smaller first move for a
-  future session.
+Per the directive's own strict priority order — each is a real,
+separate vertical slice, not started, not stubbed:
+
+- PDF Split and page extraction (Phase 3).
+- PDF page organizer — reorder/rotate/delete (Phase 4).
+- Images to PDF (Phase 5).
+- PDF to Images (Phase 6) — planned to reuse the existing PDF.js
+  viewer infrastructure client-side (canvas render → PNG/JPEG export),
+  not a new Rust rendering dependency.
+- PDF metadata inspector (Phase 7) — `pdf_quick_info` (added this
+  slice) already covers page count + encryption; the fuller inspector
+  needs title/author/subject/etc., all already available via `lopdf`'s
+  `load_metadata_mem` with zero further dependency work.
+- LibreOffice detection (Phase 8) — **real finding, re-confirmed this
+  session**: `/Applications/LibreOffice.app` does not exist on this
+  machine, `soffice` not on `PATH`. Detection itself can still be
+  implemented and will honestly report "unavailable"; the DOC/DOCX-to-
+  PDF conversion built on top of it (Phase 9) cannot be verified
+  end-to-end in this environment.
+- DOC/DOCX-to-PDF (Phase 9) — blocked on the above for real
+  verification specifically; implementing it without ever generating
+  and validating a real local PDF would violate this session's own
+  explicit reporting rule, so this should be revisited if/when
+  LibreOffice becomes available, or built with an honest "not verified
+  in this environment" caveat if attempted anyway.
+- Text-focused PDF-to-DOCX (Phase 10) — **not blocked by LibreOffice**
+  (pure `lopdf`/PDF.js text extraction + a separate DOCX-writing
+  library); a real candidate for the next slice.
+- NexaNote page export — PDF/DOCX/Markdown/HTML/text/JSON (Phase 11).
+- User-saved whiteboard templates (Phase 12) — extends the existing
+  whiteboard architecture (`whiteboards.is_template`/
+  `template_category`, unused so far), does not replace it.
+- Expanded built-in whiteboard template gallery (Phase 13) — 15 more
+  templates beyond the existing 5 (Kanban/SWOT/Retro/Mind Map/
+  Flowchart).
+- Editor productivity: Tab/Shift+Tab indentation, text alignment,
+  focus/reading mode, find and replace, table of contents, page
+  metrics (Phases 14-19).
+- SQLite FTS5 global search (Phase 20, optional) — explicitly gated on
+  every prior phase being complete first; not started.
 
 Do not re-attempt the custom callout block — see
 `docs/EDITOR_ARCHITECTURE.md`/`docs/EDITOR_FEATURE_AUDIT.md` for the
@@ -240,7 +340,7 @@ prior reverts.
 ```
 cd /Users/macbook/Desktop/Projects/Nexa-Note
 git status --short   # should be clean
-git log -12 --oneline
+git log -15 --oneline
 npm run typecheck && npm run lint && cargo test && npm run test -- --run && npx playwright test
 ```
 
@@ -254,6 +354,6 @@ npm run typecheck && npm run lint && cargo test && npm run test -- --run && npx 
   this session's `npm run tauri build -- --debug` verification run —
   gitignored, not staged, harmless to leave or delete
 - No background/native process was left running by this session
-- No new npm package, crate, or Tauri capability was added this
-  session — every slice reused `@excalidraw/excalidraw` (already
-  installed) and existing Tauri/attachment infrastructure
+- New this session: `lopdf = "0.44.0"` (Cargo dependency, MIT license —
+  see [DEPENDENCIES.md](DEPENDENCIES.md)). No new Tauri capability, no
+  new npm package, no new CSP allowance.

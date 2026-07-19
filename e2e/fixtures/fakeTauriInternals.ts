@@ -17,6 +17,7 @@
 const MOCK_APP_DATA_DIR = "/mock/app-data";
 const blobUrlsByRelativePath = new Map<string, string>();
 const attachmentsById = new Map<string, { relativePath: string }>();
+const documentToolOutputs = new Map<string, { fileName: string; sizeBytes: number }>();
 
 function sniffImageMimeType(bytes: Uint8Array): string | null {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
@@ -288,6 +289,62 @@ export function registerFakeAttachmentPath(id: string, relativePath: string): vo
   attachmentsById.set(id, { relativePath });
 }
 
+/**
+ * `document_tools` mocks (Document Tools / PDF Merge slice). Real content
+ * checks against the same simple, hand-built fixture PDFs
+ * (`e2e/fixtures/*.pdf`) the rest of the suite already uses — counts
+ * `/Type /Page` object markers (excluding `/Type /Pages`) for a real page
+ * count, and a real `%PDF-` signature/`/Encrypt` check — without needing
+ * a real `lopdf` parse, mirroring the accuracy-vs-effort trade-off the
+ * rest of this file already makes for image/audio sniffing.
+ */
+function assertPdfSignature(bytes: Uint8Array): void {
+  if (bytes.length < 5 || String.fromCharCode(...bytes.slice(0, 5)) !== "%PDF-") {
+    throw "invalid_pdf";
+  }
+}
+
+function countPdfPages(bytes: Uint8Array): number {
+  const text = new TextDecoder("latin1").decode(bytes);
+  const matches = text.match(/\/Type\s*\/Page(?!s)/g);
+  return matches ? matches.length : 0;
+}
+
+function isPdfEncrypted(bytes: Uint8Array): boolean {
+  const text = new TextDecoder("latin1").decode(bytes);
+  return /\/Encrypt\b/.test(text);
+}
+
+function pdfQuickInfo(args: { bytes: number[] }): { pageCount: number; encrypted: boolean } {
+  const bytes = new Uint8Array(args.bytes);
+  assertPdfSignature(bytes);
+  return { pageCount: countPdfPages(bytes), encrypted: isPdfEncrypted(bytes) };
+}
+
+function pdfMerge(args: {
+  inputs: number[][];
+  outputFileName: string;
+}): { relativePath: string; fileName: string; sizeBytes: number } {
+  if (args.inputs.length < 2) throw "merge_needs_at_least_two_inputs";
+  let totalPages = 0;
+  for (const input of args.inputs) {
+    const bytes = new Uint8Array(input);
+    assertPdfSignature(bytes);
+    if (isPdfEncrypted(bytes)) throw "encrypted_pdf_not_supported";
+    totalPages += countPdfPages(bytes);
+  }
+  const jobId = crypto.randomUUID();
+  const fileName = args.outputFileName || "output.pdf";
+  const relativePath = `document_tools_output/${jobId}/${fileName}`;
+  const fakeBytes = new TextEncoder().encode(`%PDF-1.4\n% merged ${totalPages} pages\n`);
+  documentToolOutputs.set(relativePath, { fileName, sizeBytes: fakeBytes.length });
+  blobUrlsByRelativePath.set(
+    relativePath,
+    URL.createObjectURL(new Blob([fakeBytes], { type: "application/pdf" })),
+  );
+  return { relativePath, fileName, sizeBytes: fakeBytes.length };
+}
+
 export function installFakeTauriInternals(): void {
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -302,6 +359,18 @@ export function installFakeTauriInternals(): void {
         case "open_attachment_external": {
           const id = args.attachmentId as string | undefined;
           if (!id || !attachmentsById.has(id)) throw "attachment_not_found";
+          return null;
+        }
+        case "pdf_quick_info":
+          return pdfQuickInfo(args as { bytes: number[] });
+        case "pdf_merge":
+          return pdfMerge(args as { inputs: number[][]; outputFileName: string });
+        case "reveal_document_tool_output":
+        case "open_document_tool_output": {
+          const relativePath = args.relativePath as string | undefined;
+          if (!relativePath || !documentToolOutputs.has(relativePath)) {
+            throw "invalid_output_reference";
+          }
           return null;
         }
         default:

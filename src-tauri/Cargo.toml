@@ -51,4 +51,5 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # docs/PDF_ARCHITECTURE.md "Generic File Validation". `default-features =
 # false` keeps compression codecs out since only metadata is read.
 zip = { version = "8.6.0", default-features = false }
+lopdf = "0.44.0"
 

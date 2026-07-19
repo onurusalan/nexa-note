@@ -102,6 +102,28 @@ the already-installed `sha2` crate.
 entry, but it is worth noting it is still an experimental Node API as of
 this writing (Node 22+). It is never imported from production code.
 
+## `@excalidraw/excalidraw` (Offline Whiteboards)
+
+Installed for the whiteboard feature (see
+[WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md) for the full
+audit). `^0.18.1`, **MIT** license, React peer range
+`^17.0.2 || ^18.2.0 || ^19.0.0` — matches this project's
+`react@^19.1.0`. Pulls in `@excalidraw/mermaid-to-excalidraw` as a
+dependency (a "text to diagram" feature this app never imports or
+exposes); `npm audit` flags stale transitive versions
+(`lodash-es`/`chevrotain`/`nanoid`) inside that unused sub-dependency —
+not fixed via `npm audit fix --force`, since that would downgrade
+Excalidraw itself as a breaking change to patch a code path this app
+never reaches. Verified via a real `npm run build` that the mermaid
+feature is genuinely lazy (dynamic `import()`, code-split into separate
+chunks, never loaded during normal whiteboard use) and via a real
+Playwright network audit (including non-ASCII text rendering, the most
+likely trigger for any font-loading network call) that **zero external
+requests occur** during whiteboard use. No collaboration/live-share
+props (`isCollaborating`, `onPointerUpdate`) are ever passed —
+Excalidraw has no backend of its own, so omitting them means no code
+path can make a live-share call.
+
 ## Native Speech Bridge (No New Package — a Build-Time Toolchain Dependency)
 
 Offline audio transcription (see

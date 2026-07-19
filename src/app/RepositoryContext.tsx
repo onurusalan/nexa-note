@@ -14,11 +14,16 @@ import {
   createTranscriptRepository,
   type TranscriptRepository,
 } from "../repositories/transcriptRepository";
+import {
+  createWhiteboardRepository,
+  type WhiteboardRepository,
+} from "../repositories/whiteboardRepository";
 import { createStubAttachmentRepository } from "../testing/stubAttachmentRepository";
 import { createStubVersionRepository } from "../testing/stubVersionRepository";
 import { createStubRecoveryRepository } from "../testing/stubRecoveryRepository";
 import { createStubBackupRepository } from "../testing/stubBackupRepository";
 import { createStubTranscriptRepository } from "../testing/stubTranscriptRepository";
+import { createStubWhiteboardRepository } from "../testing/stubWhiteboardRepository";
 import { logDevError, toUserMessage } from "../lib/errorMessages";
 
 export type BootstrapState =
@@ -31,6 +36,7 @@ export type BootstrapState =
       recoveryRepository: RecoveryRepository;
       backupRepository: BackupRepository;
       transcriptRepository: TranscriptRepository;
+      whiteboardRepository: WhiteboardRepository;
     }
   | { status: "failed"; message: string };
 
@@ -63,6 +69,8 @@ export interface RepositoryProviderProps {
   backupRepository?: BackupRepository;
   /** Test-only escape hatch mirroring `attachmentRepository`, added for offline audio transcription. */
   transcriptRepository?: TranscriptRepository;
+  /** Test-only escape hatch mirroring `attachmentRepository`, added for offline whiteboards. */
+  whiteboardRepository?: WhiteboardRepository;
 }
 
 /**
@@ -81,6 +89,7 @@ export function RepositoryProvider({
   recoveryRepository,
   backupRepository,
   transcriptRepository,
+  whiteboardRepository,
 }: RepositoryProviderProps) {
   const [state, setState] = useState<BootstrapState>(
     repository
@@ -92,6 +101,7 @@ export function RepositoryProvider({
           recoveryRepository: recoveryRepository ?? createStubRecoveryRepository(),
           backupRepository: backupRepository ?? createStubBackupRepository(),
           transcriptRepository: transcriptRepository ?? createStubTranscriptRepository(),
+          whiteboardRepository: whiteboardRepository ?? createStubWhiteboardRepository(),
         }
       : { status: "initializing" },
   );
@@ -115,6 +125,7 @@ export function RepositoryProvider({
             recoveryRepository ?? createRecoveryRepository(driver, createTauriVersionRecoveryOperations()),
           backupRepository: backupRepository ?? createBackupRepository(),
           transcriptRepository: transcriptRepository ?? createTranscriptRepository(),
+          whiteboardRepository: whiteboardRepository ?? createWhiteboardRepository(driver),
         });
       })
       .catch((error: unknown) => {
@@ -133,6 +144,7 @@ export function RepositoryProvider({
     recoveryRepository,
     backupRepository,
     transcriptRepository,
+    whiteboardRepository,
   ]);
 
   return <RepositoryContext.Provider value={state}>{children}</RepositoryContext.Provider>;
@@ -204,4 +216,13 @@ export function useTranscriptRepository(): TranscriptRepository {
     throw new Error("useTranscriptRepository called before the repository was ready");
   }
   return state.transcriptRepository;
+}
+
+/** The ready {@link WhiteboardRepository} (offline whiteboards). Same readiness contract as {@link usePageRepository}. */
+export function useWhiteboardRepository(): WhiteboardRepository {
+  const state = useBootstrapState();
+  if (state.status !== "ready") {
+    throw new Error("useWhiteboardRepository called before the repository was ready");
+  }
+  return state.whiteboardRepository;
 }

@@ -348,6 +348,37 @@ phases build on earlier phases' schema and architecture.
   present) + 2 existing Playwright tests updated to expect "Table" in
   the slash menu.
 
+## Phase J — Offline Whiteboards (Core) — **partially complete**
+
+- **Goal**: a real, offline, Miro-like infinite canvas — full-page
+  whiteboards with create/draw/autosave/favorite/trash, verified to
+  make zero network requests even with non-ASCII text rendering.
+- **Included**: `@excalidraw/excalidraw` installed and audited for real
+  (see [DEPENDENCIES.md](DEPENDENCIES.md) and
+  [WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md)); migration
+  `0007_whiteboards` (`whiteboards`, `whiteboard_revisions`,
+  `page_whiteboards`); a `WhiteboardRepository` (full CRUD, hash-
+  deduplicated saves, manual + automatic revision policy); a
+  Whiteboards home view (list/favorites/create/favorite-toggle/trash)
+  reachable from the sidebar; a full-page canvas editor with debounced
+  autosave and a flush-on-navigate-away guarantee; lazy-loaded so
+  Excalidraw's bundle is never parsed unless a whiteboard is opened.
+- **Explicitly not included this slice** (see
+  [WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md#known-gaps--deferred-scope)):
+  the embedded-in-page whiteboard block, the template gallery, export/
+  import, page-links inside a whiteboard, local image insertion via the
+  attachment pipeline, and a Trash-browsing UI (the repository/backend
+  support restore; no UI surfaces it yet).
+- **Main files/modules**: `src/db/migrations/0007_whiteboards.ts`,
+  `src/domain/whiteboard.ts`, `src/repositories/whiteboardRepository.ts`,
+  `src/hooks/useWhiteboards.ts`, `src/hooks/useWhiteboardAutosave.ts`,
+  `src/components/whiteboard/WhiteboardCanvas.tsx`,
+  `src/views/WhiteboardsHomeView.tsx`, `src/views/WhiteboardEditorView.tsx`.
+- **Database changes**: migration `0007_whiteboards` (additive only).
+- **Tests**: 8 new Vitest migration tests, 15 new Vitest repository
+  tests, 4 new Playwright tests (`e2e/whiteboards.spec.ts`) including a
+  real network-request audit with non-ASCII text entry.
+
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 
 - **Goal**: a real, user-reported transcription crash and a real,

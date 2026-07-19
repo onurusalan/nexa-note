@@ -5,6 +5,8 @@ import { PageView } from "../views/PageView";
 import { TrashView } from "../views/TrashView";
 import { BackupsView } from "../views/BackupsView";
 import { SettingsView } from "../views/SettingsView";
+import { WhiteboardsHomeView } from "../views/WhiteboardsHomeView";
+import { WhiteboardEditorView } from "../views/WhiteboardEditorView";
 
 /**
  * Route tree, separated from the router wrapper (`AppRouter.tsx`) so tests
@@ -19,6 +21,8 @@ export function AppRoutes() {
         <Route path="/page/:pageId" element={<PageView />} />
         <Route path="/trash" element={<TrashView />} />
         <Route path="/backups" element={<BackupsView />} />
+        <Route path="/whiteboards" element={<WhiteboardsHomeView />} />
+        <Route path="/whiteboards/:whiteboardId" element={<WhiteboardEditorView />} />
         <Route path="/settings" element={<SettingsView />} />
       </Route>
     </Routes>

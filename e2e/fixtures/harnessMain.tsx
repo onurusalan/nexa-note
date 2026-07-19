@@ -24,6 +24,7 @@ import { createInMemoryVersionRepository, type InMemoryPageState } from "./inMem
 import { createInMemoryRecoveryRepository } from "./inMemoryRecoveryRepository";
 import { createInMemoryBackupRepository } from "./inMemoryBackupRepository";
 import { createInMemoryTranscriptRepository } from "./inMemoryTranscriptRepository";
+import { createInMemoryWhiteboardRepository } from "./inMemoryWhiteboardRepository";
 import { parseStoredContent } from "../../src/lib/pageContentCodec";
 import "../../src/App.css";
 
@@ -52,6 +53,7 @@ const transcriptRepository = createInMemoryTranscriptRepository({
   supported: new URLSearchParams(window.location.search).get("transcriptionUnsupported") !== "1",
   transcribeDelayMs: Number(new URLSearchParams(window.location.search).get("transcribeDelayMs") ?? "0"),
 });
+const whiteboardRepository = createInMemoryWhiteboardRepository();
 
 // Test-only seam: `?seedRecoveryDraft=1` pre-populates a recovery draft
 // for the diagnostic page before mount, so Playwright can deterministically
@@ -121,7 +123,11 @@ const repository = createStubRepository({
   savePageContent: () => Promise.resolve({ pageId, updatedAt: new Date().toISOString() }),
 });
 
-window.location.hash = `#/page/${pageId}`;
+// Preserves a test-provided initial route (e.g. `harness.html#/whiteboards`)
+// instead of always forcing the diagnostic page route.
+if (!window.location.hash || window.location.hash === "#") {
+  window.location.hash = `#/page/${pageId}`;
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -132,6 +138,7 @@ createRoot(document.getElementById("root")!).render(
       recoveryRepository={recoveryRepository}
       backupRepository={backupRepository}
       transcriptRepository={transcriptRepository}
+      whiteboardRepository={whiteboardRepository}
     >
       <AppBootstrap>
         <HashRouter>

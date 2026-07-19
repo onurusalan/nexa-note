@@ -49,7 +49,8 @@ export type AppErrorCode =
   | "TRANSCRIPTION_FAILED"
   | "TRANSCRIPT_NOT_FOUND"
   | "TRANSCRIPTION_ALREADY_IN_PROGRESS"
-  | "TRANSCRIPTION_CANCELLED";
+  | "TRANSCRIPTION_CANCELLED"
+  | "WHITEBOARD_NOT_FOUND";
 
 /**
  * Base class for all domain/repository errors. UI code (once built) is
@@ -466,6 +467,14 @@ export class TranscriptionCancelledError extends AppError {
   constructor() {
     super("TRANSCRIPTION_CANCELLED", "Transcription was cancelled");
     this.name = "TranscriptionCancelledError";
+  }
+}
+
+/** No `whiteboards` row exists for the given id. */
+export class WhiteboardNotFoundError extends AppError {
+  constructor(whiteboardId: string) {
+    super("WHITEBOARD_NOT_FOUND", `Whiteboard not found: ${whiteboardId}`);
+    this.name = "WhiteboardNotFoundError";
   }
 }
 

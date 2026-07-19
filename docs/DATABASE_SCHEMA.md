@@ -24,7 +24,11 @@ session put `audio_transcripts` to use** for offline on-device
 transcription — its schema was already exactly right, so no further
 migration was needed — see
 [OFFLINE_AUDIO_TRANSCRIPTION.md](OFFLINE_AUDIO_TRANSCRIPTION.md) and
-[NATIVE_SPEECH_BRIDGE.md](NATIVE_SPEECH_BRIDGE.md).
+[NATIVE_SPEECH_BRIDGE.md](NATIVE_SPEECH_BRIDGE.md). **A later session
+added `whiteboards`, `whiteboard_revisions`, and `page_whiteboards`**
+(migration `0007_whiteboards`, fully additive) for offline Miro-like
+whiteboards — see
+[WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md).
 `application_settings` and `search_index` remain design-only, not yet
 created by any migration.
 

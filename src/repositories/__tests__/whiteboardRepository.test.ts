@@ -1,0 +1,139 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createTestDatabase, type TestDatabase } from "../../db/testing/createTestDatabase";
+import { createWhiteboardRepository, type WhiteboardRepository } from "../whiteboardRepository";
+import { WhiteboardNotFoundError } from "../../domain/errors";
+import { EMPTY_SCENE_JSON } from "../../domain/whiteboard";
+
+describe("whiteboardRepository", () => {
+  let db: TestDatabase;
+  let repo: WhiteboardRepository;
+
+  beforeEach(async () => {
+    db = await createTestDatabase();
+    repo = createWhiteboardRepository(db.driver);
+  });
+
+  afterEach(async () => {
+    await db.cleanup();
+  });
+
+  it("creates a whiteboard with the default title and an empty scene when none is given", async () => {
+    const board = await repo.createWhiteboard();
+    expect(board.title).toBe("Untitled Whiteboard");
+    expect(board.sceneJson).toBe(EMPTY_SCENE_JSON);
+    expect(board.isFavorite).toBe(false);
+    expect(board.isTemplate).toBe(false);
+    expect(board.trashedAt).toBeNull();
+  });
+
+  it("lists newly created whiteboards, newest-updated first, excluding templates and trashed", async () => {
+    const a = await repo.createWhiteboard("A");
+    const b = await repo.createWhiteboard("B");
+    const list = await repo.listWhiteboards();
+    expect(list.map((w) => w.id)).toEqual([b.id, a.id]);
+  });
+
+  it("throws WhiteboardNotFoundError for an unknown id", async () => {
+    await expect(repo.getWhiteboardById("00000000-0000-4000-8000-000000000000")).rejects.toBeInstanceOf(
+      WhiteboardNotFoundError,
+    );
+  });
+
+  it("renames a whiteboard", async () => {
+    const board = await repo.createWhiteboard("Old name");
+    const renamed = await repo.renameWhiteboard(board.id, "New name");
+    expect(renamed.title).toBe("New name");
+  });
+
+  it("saveWhiteboardScene is a no-op (no write) when the scene hash is unchanged", async () => {
+    const board = await repo.createWhiteboard();
+    const before = await repo.getWhiteboardById(board.id);
+    const result = await repo.saveWhiteboardScene(board.id, board.sceneJson, board.sceneHash);
+    const after = await repo.getWhiteboardById(board.id);
+    expect(result.updatedAt).toBe(before.updatedAt);
+    expect(after.updatedAt).toBe(before.updatedAt);
+  });
+
+  it("saveWhiteboardScene writes and updates updated_at when the hash changes", async () => {
+    const board = await repo.createWhiteboard();
+    const newScene = JSON.stringify({ type: "excalidraw", version: 2, elements: [{ id: "x" }], appState: {}, files: {} });
+    const updated = await repo.saveWhiteboardScene(board.id, newScene, "different-hash");
+    expect(updated.sceneJson).toBe(newScene);
+    expect(updated.sceneHash).toBe("different-hash");
+  });
+
+  it("toggles favorite and lists favorites", async () => {
+    const board = await repo.createWhiteboard();
+    expect(await repo.listFavoriteWhiteboards()).toEqual([]);
+    await repo.setFavorite(board.id, true);
+    const favorites = await repo.listFavoriteWhiteboards();
+    expect(favorites.map((w) => w.id)).toEqual([board.id]);
+    await repo.setFavorite(board.id, false);
+    expect(await repo.listFavoriteWhiteboards()).toEqual([]);
+  });
+
+  it("moves to trash and back, and trashed boards disappear from the normal list", async () => {
+    const board = await repo.createWhiteboard();
+    const trashed = await repo.moveToTrash(board.id);
+    expect(trashed.trashedAt).not.toBeNull();
+    expect((await repo.listWhiteboards()).map((w) => w.id)).not.toContain(board.id);
+    expect((await repo.listTrashedWhiteboards()).map((w) => w.id)).toEqual([board.id]);
+
+    const restored = await repo.restoreFromTrash(board.id);
+    expect(restored.trashedAt).toBeNull();
+    expect((await repo.listWhiteboards()).map((w) => w.id)).toContain(board.id);
+  });
+
+  it("refuses to permanently delete a whiteboard that is not trashed", async () => {
+    const board = await repo.createWhiteboard();
+    await expect(repo.deletePermanently(board.id)).rejects.toThrow();
+  });
+
+  it("permanently deletes a trashed whiteboard", async () => {
+    const board = await repo.createWhiteboard();
+    await repo.moveToTrash(board.id);
+    await repo.deletePermanently(board.id);
+    await expect(repo.getWhiteboardById(board.id)).rejects.toBeInstanceOf(WhiteboardNotFoundError);
+  });
+
+  it("creates a manual revision snapshotting the current scene", async () => {
+    const board = await repo.createWhiteboard();
+    const revision = await repo.createManualRevision(board.id, "v1");
+    expect(revision.source).toBe("manual");
+    expect(revision.label).toBe("v1");
+    expect(revision.sceneJson).toBe(board.sceneJson);
+    const revisions = await repo.listRevisions(board.id);
+    expect(revisions.map((r) => r.id)).toEqual([revision.id]);
+  });
+
+  it("createAutomaticRevisionIfDue creates the first automatic revision unconditionally", async () => {
+    const board = await repo.createWhiteboard();
+    const revision = await repo.createAutomaticRevisionIfDue(board.id, 5 * 60 * 1000);
+    expect(revision).not.toBeNull();
+    expect(revision?.source).toBe("automatic");
+  });
+
+  it("createAutomaticRevisionIfDue returns null when the scene hasn't changed since the last automatic revision", async () => {
+    const board = await repo.createWhiteboard();
+    await repo.createAutomaticRevisionIfDue(board.id, 0);
+    const second = await repo.createAutomaticRevisionIfDue(board.id, 0);
+    expect(second).toBeNull();
+  });
+
+  it("createAutomaticRevisionIfDue creates a new one when the scene changed, even with minIntervalMs=0", async () => {
+    const board = await repo.createWhiteboard();
+    await repo.createAutomaticRevisionIfDue(board.id, 0);
+    await repo.saveWhiteboardScene(board.id, "{}", "new-hash");
+    const second = await repo.createAutomaticRevisionIfDue(board.id, 0);
+    expect(second).not.toBeNull();
+    expect(await repo.listRevisions(board.id)).toHaveLength(2);
+  });
+
+  it("createAutomaticRevisionIfDue withholds a repeated same-hash revision even with a long minIntervalMs", async () => {
+    const board = await repo.createWhiteboard();
+    await repo.createAutomaticRevisionIfDue(board.id, 5 * 60 * 1000);
+    const repeated = await repo.createAutomaticRevisionIfDue(board.id, 5 * 60 * 1000);
+    expect(repeated).toBeNull();
+    expect(await repo.listRevisions(board.id)).toHaveLength(1);
+  });
+});

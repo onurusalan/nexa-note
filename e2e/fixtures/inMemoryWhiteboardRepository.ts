@@ -1,0 +1,111 @@
+import type { WhiteboardRepository } from "../../src/repositories/whiteboardRepository";
+import { WhiteboardNotFoundError } from "../../src/domain/errors";
+import { DEFAULT_WHITEBOARD_TITLE, EMPTY_SCENE_JSON, type Whiteboard } from "../../src/domain/whiteboard";
+
+/**
+ * In-memory `WhiteboardRepository` for the Playwright browser fixture —
+ * exercises the real Whiteboards UI (list/create/open/autosave/
+ * favorite/trash) against real WebKit without a real SQLite database.
+ */
+export function createInMemoryWhiteboardRepository(): WhiteboardRepository {
+  const boards = new Map<string, Whiteboard>();
+  let counter = 0;
+
+  function now(): string {
+    return new Date().toISOString();
+  }
+
+  function getOrThrow(id: string): Whiteboard {
+    const board = boards.get(id);
+    if (!board) throw new WhiteboardNotFoundError(id);
+    return board;
+  }
+
+  return {
+    async listWhiteboards() {
+      return Array.from(boards.values())
+        .filter((b) => !b.trashedAt && !b.isTemplate)
+        .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+    },
+    async listFavoriteWhiteboards() {
+      return Array.from(boards.values())
+        .filter((b) => !b.trashedAt && b.isFavorite)
+        .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+    },
+    async listTrashedWhiteboards() {
+      return Array.from(boards.values())
+        .filter((b) => b.trashedAt)
+        .sort((a, b) => ((a.trashedAt ?? "") < (b.trashedAt ?? "") ? 1 : -1));
+    },
+    async createWhiteboard(title, sceneJson) {
+      counter += 1;
+      const id = `whiteboard-${counter}`;
+      const board: Whiteboard = {
+        id,
+        title: title ?? DEFAULT_WHITEBOARD_TITLE,
+        sceneJson: sceneJson ?? EMPTY_SCENE_JSON,
+        sceneHash: "initial-hash",
+        isFavorite: false,
+        isTemplate: false,
+        templateCategory: null,
+        createdAt: now(),
+        updatedAt: now(),
+        trashedAt: null,
+      };
+      boards.set(id, board);
+      return board;
+    },
+    async getWhiteboardById(id) {
+      return getOrThrow(id);
+    },
+    async renameWhiteboard(id, title) {
+      const board = { ...getOrThrow(id), title, updatedAt: now() };
+      boards.set(id, board);
+      return board;
+    },
+    async saveWhiteboardScene(id, sceneJson, sceneHash) {
+      const existing = getOrThrow(id);
+      if (existing.sceneHash === sceneHash) return existing;
+      const board = { ...existing, sceneJson, sceneHash, updatedAt: now() };
+      boards.set(id, board);
+      return board;
+    },
+    async setFavorite(id, isFavorite) {
+      const board = { ...getOrThrow(id), isFavorite, updatedAt: now() };
+      boards.set(id, board);
+      return board;
+    },
+    async moveToTrash(id) {
+      const board = { ...getOrThrow(id), trashedAt: now(), updatedAt: now() };
+      boards.set(id, board);
+      return board;
+    },
+    async restoreFromTrash(id) {
+      const board = { ...getOrThrow(id), trashedAt: null, updatedAt: now() };
+      boards.set(id, board);
+      return board;
+    },
+    async deletePermanently(id) {
+      getOrThrow(id);
+      boards.delete(id);
+    },
+    async createManualRevision(id, label) {
+      const board = getOrThrow(id);
+      return {
+        id: `revision-${Date.now()}`,
+        whiteboardId: id,
+        sceneJson: board.sceneJson,
+        sceneHash: board.sceneHash,
+        source: "manual",
+        label,
+        createdAt: now(),
+      };
+    },
+    async createAutomaticRevisionIfDue() {
+      return null;
+    },
+    async listRevisions() {
+      return [];
+    },
+  };
+}

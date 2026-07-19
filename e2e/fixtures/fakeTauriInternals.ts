@@ -461,6 +461,46 @@ function saveDocumentToolOutputs(args: {
   });
 }
 
+function pdfInspect(args: { bytes: number[] }): {
+  pageCount: number;
+  version: string;
+  title: string | null;
+  author: string | null;
+  subject: string | null;
+  keywords: string | null;
+  creator: string | null;
+  producer: string | null;
+  creationDate: string | null;
+  modificationDate: string | null;
+  encrypted: boolean;
+  hasSelectableText: boolean | null;
+  firstPageSize: [number, number] | null;
+  uniformPageSize: boolean | null;
+} {
+  const bytes = new Uint8Array(args.bytes);
+  assertPdfSignature(bytes);
+  const encrypted = isPdfEncrypted(bytes);
+  const pageCount = countPdfPages(bytes);
+  const text = new TextDecoder("latin1").decode(bytes);
+  const versionMatch = /%PDF-(\d\.\d)/.exec(text);
+  return {
+    pageCount,
+    version: versionMatch ? versionMatch[1] : "1.4",
+    title: null,
+    author: null,
+    subject: null,
+    keywords: null,
+    creator: null,
+    producer: null,
+    creationDate: null,
+    modificationDate: null,
+    encrypted,
+    hasSelectableText: encrypted ? null : /\bTj\b/.test(text),
+    firstPageSize: encrypted ? null : [595, 842],
+    uniformPageSize: encrypted ? null : true,
+  };
+}
+
 export function installFakeTauriInternals(): void {
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -505,6 +545,8 @@ export function installFakeTauriInternals(): void {
           return saveDocumentToolOutputs(
             args as { files: { fileName: string; bytes: number[] }[] },
           );
+        case "pdf_inspect":
+          return pdfInspect(args as { bytes: number[] });
         case "reveal_document_tool_output":
         case "open_document_tool_output": {
           const relativePath = args.relativePath as string | undefined;

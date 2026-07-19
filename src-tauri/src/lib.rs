@@ -59,6 +59,7 @@ pub fn run() {
             document_tools::organize::pdf_organize,
             document_tools::images_to_pdf::images_to_pdf,
             document_tools::save_document_tool_outputs,
+            document_tools::metadata::pdf_inspect,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

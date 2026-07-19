@@ -460,7 +460,59 @@ even though this tool never touches `lopdf` at all.
   Organize's "Known Gaps").
 - DPI presets are fixed (72/150/300), not a free-form numeric input.
 
-## PDF Metadata Inspector — Not Started
+## PDF Metadata Inspector — Implemented
 
-See [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
-"Known Gaps."
+`/document-tools/pdf-metadata`. Real Info-dictionary fields, page
+count, encryption state, selectable-text presence, and a page-
+dimensions summary, via `src-tauri/src/document_tools/metadata.rs`'s
+`pdf_inspect` command — the final tool completing this session's PDF
+Tools suite (Merge/Split/Organize/Images-to-PDF/PDF-to-Images/
+Metadata).
+
+### How It Works
+
+`lopdf::Document::load_metadata_mem` (the same cheap, page-tree-free
+read `pdf_quick_info` already uses) supplies title/author/subject/
+keywords/creator/producer/creation+modification dates/page count/
+version/encrypted directly. For an **encrypted** PDF, inspection stops
+there — no full parse is attempted, since none of title-dictionary
+data more than that is retrievable without a password anyway (`
+has_selectable_text`/`first_page_size`/`uniform_page_size` are all
+`None`, shown in the UI as "Unknown (encrypted)", never fabricated as
+`false`/a guessed size). For a **non-encrypted** PDF, a full
+`load_pdf` parse reads:
+
+- **Page dimensions**: the first page's real `MediaBox` (converted to
+  a plain `(width, height)` in points), plus whether every other page
+  shares that exact size.
+- **Selectable-text presence**: `Document::extract_text` sampled
+  against **at most the first 3 pages** — a real, not fabricated,
+  signal (a page that decodes to only whitespace/empty text counts as
+  "no selectable text," the scanned-PDF case), deliberately bounded so
+  inspecting a huge PDF doesn't require extracting text from every
+  page just to answer a yes/no question.
+
+### UI
+
+`PdfMetadataView.tsx` shows every field above in a plain label/value
+list, plus **Copy metadata** (to the clipboard, as JSON) and **Export
+as JSON** (written via the same generic `save_document_tool_outputs`
+command PDF-to-Images introduced, so the export gets real Open/Reveal
+actions on its own output file).
+
+### Known Gaps
+
+- **No "Open"/"Reveal" for the *inspected* PDF itself** — only for the
+  optional JSON export. The inspected file is a plain browser `File`
+  object (selected via `<input type="file">`, per this session's
+  bytes-in architecture); browsers deliberately do not expose a real
+  filesystem path for a File a user picked, so there is no path this
+  tool could hand to a "reveal in Finder" command even in principle.
+  This is a structural limitation of the bytes-in design, not an
+  oversight — a future tool needing this would have to use a native
+  file-open dialog (`tauri-plugin-dialog`) instead of a plain
+  `<input type="file">`, a real trade-off not made this session.
+- **No embedded-attachment count.** The originating directive's "PHASE
+  7" spec also lists this; `lopdf` doesn't expose a simple embedded-
+  file count without walking the `/Names/EmbeddedFiles` tree, which
+  isn't implemented this slice — not shown, not fabricated as `0`.

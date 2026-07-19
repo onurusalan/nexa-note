@@ -71,7 +71,8 @@ export function DocumentToolsHomeView() {
             icon={<FileText aria-hidden="true" size={18} />}
             title="PDF metadata"
             description="Inspect a PDF's title, author, page count, and more."
-            available={false}
+            available
+            onClick={() => navigate("/document-tools/pdf-metadata")}
           />
         </div>
       </section>

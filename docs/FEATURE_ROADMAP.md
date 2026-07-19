@@ -401,7 +401,7 @@ phases build on earlier phases' schema and architecture.
   audit with non-ASCII text entry, a real clipboard-pasted image
   surviving a full editor remount, and a real rendered PNG thumbnail.
 
-## Phase K — Document Tools (PDF Utility Suite) — **PDF Merge, Split, Organize, Images-to-PDF, and PDF-to-Images complete; everything else not started**
+## Phase K — Document Tools (PDF Utility Suite) — **Full PDF Tools suite complete (Merge/Split/Organize/Images-to-PDF/PDF-to-Images/Metadata); Office Conversion, PDF-to-DOCX, and page export not started**
 
 - **Goal**: a first-class "Document Tools" workspace section (local PDF
   utilities, office conversion, NexaNote export) — see
@@ -440,33 +440,40 @@ phases build on earlier phases' schema and architecture.
   Rust PDF-parsing command at all — only a generic
   `save_document_tool_outputs` command reusing the same atomic-write
   job plumbing), sequential per-page rendering with real cancellation
-  and bounded memory.
-- **Explicitly not included this slice**: the PDF metadata inspector,
-  LibreOffice detection, DOC/DOCX-to-PDF, text-focused PDF-to-DOCX, and
-  NexaNote page export (PDF/DOCX/Markdown/HTML/text/JSON) — see
+  and bounded memory; **PDF Metadata Inspector** — real Info-dictionary
+  fields (title/author/subject/keywords/creator/producer/dates), page
+  count/version, encryption state, a real (not fabricated)
+  selectable-text signal sampled from the first 3 pages, a page-
+  dimensions summary, Copy-to-clipboard and Export-as-JSON.
+- **Explicitly not included this slice**: LibreOffice detection,
+  DOC/DOCX-to-PDF, text-focused PDF-to-DOCX, and NexaNote page export
+  (PDF/DOCX/Markdown/HTML/text/JSON) — see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)
   "Known Gaps."
 - **Main files/modules**: `src-tauri/src/document_tools/` (`mod.rs`,
-  `merge.rs`, `split.rs`, `organize.rs`, `images_to_pdf.rs`),
-  `src/lib/documentTools/` (`jobTypes.ts`, `documentToolsErrors.ts`,
-  `pdfMerge.ts`, `pdfSplit.ts`, `pdfOrganize.ts`, `imagesToPdf.ts`,
-  `pdfToImages.ts`, `pageRanges.ts`),
+  `merge.rs`, `split.rs`, `organize.rs`, `images_to_pdf.rs`,
+  `metadata.rs`), `src/lib/documentTools/` (`jobTypes.ts`,
+  `documentToolsErrors.ts`, `pdfMerge.ts`, `pdfSplit.ts`,
+  `pdfOrganize.ts`, `imagesToPdf.ts`, `pdfToImages.ts`,
+  `pdfMetadata.ts`, `pageRanges.ts`),
   `src/components/documentTools/` (`ToolCard.tsx`,
   `ConversionProgress.tsx`, `OutputActions.tsx`,
   `OutputListActions.tsx`, `ConversionError.tsx`),
   `src/views/DocumentToolsHomeView.tsx`,
   `src/views/documentTools/` (`PdfMergeView.tsx`, `PdfSplitView.tsx`,
-  `PdfOrganizeView.tsx`, `ImagesToPdfView.tsx`, `PdfToImagesView.tsx`).
+  `PdfOrganizeView.tsx`, `ImagesToPdfView.tsx`, `PdfToImagesView.tsx`,
+  `PdfMetadataView.tsx`).
 - **Database changes**: none — job output is never persisted to
   SQLite, only to a sandboxed filesystem directory (see
   [DOCUMENT_TOOLS_ARCHITECTURE.md](DOCUMENT_TOOLS_ARCHITECTURE.md)).
-- **Tests**: 40 Rust tests (`src-tauri/src/document_tools/`), 19
-  Vitest tests (`pageRanges.test.ts`), 20 Playwright tests
+- **Tests**: 45 Rust tests (`src-tauri/src/document_tools/`), 19
+  Vitest tests (`pageRanges.test.ts`), 24 Playwright tests
   (`e2e/documentToolsPdfMerge.spec.ts`,
   `e2e/documentToolsPdfSplit.spec.ts`,
   `e2e/documentToolsPdfOrganize.spec.ts`,
   `e2e/documentToolsImagesToPdf.spec.ts`,
-  `e2e/documentToolsPdfToImages.spec.ts`) — including five real
+  `e2e/documentToolsPdfToImages.spec.ts`,
+  `e2e/documentToolsPdfMetadata.spec.ts`) — including six real
   network-request audits.
 
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**

@@ -32,6 +32,10 @@ other user content — only repository/process state.
      entirely client-side via existing PDF.js infrastructure — no new
      Rust PDF-parsing command; sequential per-page rendering, real
      cancellation, bounded memory)
+  6. "Add NexaNote PDF metadata inspector" (real Info-dictionary
+     fields, page count/version, encryption state, a real
+     selectable-text signal, page-dimensions summary; completes the
+     entire PDF Tools category)
 
 ### This session's directive (context for future continuation)
 
@@ -246,6 +250,40 @@ working end-to-end operation").
   passing (117 prior + 4 new); `npm run build` and `npm run tauri
   build -- --debug` both succeeded (a new native command was added).
 
+## This session's Slice 6 — PDF Metadata Inspector (commit "Add NexaNote PDF metadata inspector")
+
+- **Built**: `src-tauri/src/document_tools/metadata.rs`'s `pdf_inspect`
+  command — `load_metadata_mem` supplies title/author/subject/
+  keywords/creator/producer/dates/page count/version/encrypted
+  directly (same cheap read `pdf_quick_info` already uses); for a
+  non-encrypted PDF, a full parse additionally reads the first page's
+  real `MediaBox` (+ whether every page shares that size) and a real
+  selectable-text signal via `Document::extract_text` sampled against
+  at most the first 3 pages (bounded, not a full-document extraction).
+  An encrypted PDF stops at the cheap read — those three fields are
+  `None`/"Unknown (encrypted)" in the UI, never fabricated.
+  `PdfMetadataView.tsx` shows every field plus Copy-to-clipboard and
+  Export-as-JSON (via the generic `save_document_tool_outputs` command
+  from Slice 5).
+- **This completes the entire PDF Tools category** from the
+  originating directive's home-screen list (Merge, Split, Organize,
+  Images-to-PDF, PDF-to-Images, Metadata) — Office Conversion
+  (LibreOffice-dependent) and NexaNote page export are the remaining
+  Document Tools categories.
+- **Explicitly not built this slice**: an embedded-attachment count
+  (not simply available from `lopdf` without walking the
+  `/Names/EmbeddedFiles` tree); "Open"/"Reveal" for the *inspected*
+  file itself (structurally not possible — a plain browser `File`
+  carries no real filesystem path; only the optional JSON export gets
+  real Open/Reveal).
+- **Tests**: 5 new Rust tests, 4 new Playwright tests
+  (`e2e/documentToolsPdfMetadata.spec.ts`).
+- **Gates**: typecheck/lint/fmt/clippy clean; `cargo test` 146 passing
+  (141 prior + 5 new); `npm run test -- --run` 659 passing (unchanged);
+  `npx playwright test` 125 passing (121 prior + 4 new); `npm run
+  build` and `npm run tauri build -- --debug` both succeeded (a new
+  native command was added).
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -411,33 +449,30 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 5 (PDF to Images)
+## Validation gate after this session's Slice 6 (PDF Metadata Inspector)
 
 - `npx vitest run`: **59 test files, 659 tests, all passing**
-  (unchanged from Slice 4 — no Vitest-covered code touched this slice).
-- `npx playwright test`: **121 tests, all passing** (117 prior + 4 new
-  `e2e/documentToolsPdfToImages.spec.ts` tests).
+  (unchanged from Slice 5 — no Vitest-covered code touched this slice).
+- `npx playwright test`: **125 tests, all passing** (121 prior + 4 new
+  `e2e/documentToolsPdfMetadata.spec.ts` tests).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check`: clean.
 - `cargo clippy --all-targets --all-features -- -D warnings`: clean.
-- `cargo test` (from `src-tauri/`): **141 passing** (unchanged — the
-  one new Rust command, `save_document_tool_outputs`, is a thin
-  generic wrapper around already-tested `write_job_outputs`).
+- `cargo test` (from `src-tauri/`): **146 passing** (141 prior + 5 new
+  `metadata.rs` tests).
 - `npm run build`: succeeded.
 - `npm run tauri build -- --debug`: succeeded (real `.app`/`.dmg`
   produced) — run because this slice added a new native command
-  (`save_document_tool_outputs`).
+  (`pdf_inspect`).
 
 ## Explicitly NOT started yet this session
 
 Per the directive's own strict priority order — each is a real,
-separate vertical slice, not started, not stubbed:
+separate vertical slice, not started, not stubbed. **The entire PDF
+Tools category (Phases 2-7) is now complete** — remaining work starts
+at Office Conversion:
 
-- PDF metadata inspector (Phase 7) — `pdf_quick_info` (added earlier
-  this session) already covers page count + encryption; the fuller
-  inspector needs title/author/subject/etc., all already available via
-  `lopdf`'s `load_metadata_mem` with zero further dependency work.
 - LibreOffice detection (Phase 8) — **real finding, re-confirmed this
   session**: `/Applications/LibreOffice.app` does not exist on this
   machine, `soffice` not on `PATH`. Detection itself can still be

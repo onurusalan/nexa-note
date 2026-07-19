@@ -22,6 +22,7 @@
 
 pub mod images_to_pdf;
 pub mod merge;
+pub mod metadata;
 pub mod organize;
 pub mod split;
 

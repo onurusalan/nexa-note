@@ -3,6 +3,9 @@ import { Sidebar } from "./Sidebar";
 import { RightContextPanel } from "./RightContextPanel";
 import { CurrentPageProvider } from "../../app/CurrentPageContext";
 import { FeedbackRegion } from "../ui/FeedbackRegion";
+import { useUiStore } from "../../state/uiStore";
+import { useFocusModeKeyboardShortcut } from "../../hooks/useFocusModeKeyboardShortcut";
+import { FocusModeToggle } from "./FocusModeToggle";
 
 /**
  * Three-column desktop shell: sidebar | main content (routed) | context
@@ -14,19 +17,29 @@ import { FeedbackRegion } from "../ui/FeedbackRegion";
  * `min-w-0` on the main column is required so the flex child can actually
  * shrink below its content's intrinsic width instead of forcing horizontal
  * overflow on the whole shell when the window narrows.
+ *
+ * **Focus Mode** (session-only — see docs/FOCUS_AND_READING_MODE.md):
+ * while `useUiStore`'s `focusMode` is true, the sidebar and right
+ * context panel are simply not rendered at all — nothing about their
+ * own state (`sidebarCollapsed`, `rightPanelCollapsed`) is read,
+ * mutated, or restored, so exiting Focus Mode always shows exactly
+ * what was there before, with no bookkeeping to get wrong.
  */
 export function AppShell() {
   const { pageId } = useParams<{ pageId?: string }>();
+  const focusMode = useUiStore((s) => s.focusMode);
+  useFocusModeKeyboardShortcut();
 
   return (
     <CurrentPageProvider>
       <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
-        <Sidebar activePageId={pageId} />
+        {!focusMode && <Sidebar activePageId={pageId} />}
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <Outlet />
         </main>
-        <RightContextPanel />
+        {!focusMode && <RightContextPanel />}
       </div>
+      <FocusModeToggle />
       <FeedbackRegion />
     </CurrentPageProvider>
   );

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { History, Trash2 } from "lucide-react";
+import { Focus, History, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useTrashPage } from "../../hooks/useTrashPage";
 import { FavoriteToggle } from "./FavoriteToggle";
@@ -7,6 +7,7 @@ import { MoveToTrashDialog } from "./MoveToTrashDialog";
 import { PageExportMenu } from "./PageExportMenu";
 import { IconButton } from "../ui/IconButton";
 import { VersionHistoryPanel } from "../versionHistory/VersionHistoryPanel";
+import { useUiStore } from "../../state/uiStore";
 import type { Page } from "../../domain/page";
 import type { EditorBlock } from "../../domain/pageContent";
 
@@ -37,6 +38,7 @@ export function PageHeaderActions({
   const { trashPage, isTrashing } = useTrashPage();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const enterFocusMode = useUiStore((s) => s.enterFocusMode);
 
   async function handleConfirmTrash() {
     const success = await trashPage(page.id);
@@ -55,6 +57,9 @@ export function PageHeaderActions({
         <History aria-hidden="true" size={16} />
       </IconButton>
       {currentBlocks !== null && <PageExportMenu title={page.title} icon={page.icon} blocks={currentBlocks} />}
+      <IconButton label="Enter Focus Mode" onClick={enterFocusMode}>
+        <Focus aria-hidden="true" size={16} />
+      </IconButton>
       <IconButton label="Move to Trash" onClick={() => setConfirmOpen(true)}>
         <Trash2 aria-hidden="true" size={16} />
       </IconButton>

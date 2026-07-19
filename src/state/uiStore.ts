@@ -19,13 +19,32 @@ interface UiState {
   toggleRightPanel: () => void;
   togglePageExpanded: (pageId: string) => void;
   setPageExpanded: (pageId: string, expanded: boolean) => void;
+  /**
+   * Focus Mode (session-only — see docs/FOCUS_AND_READING_MODE.md).
+   * Deliberately does **not** mutate `rightPanelCollapsed` or the
+   * persisted `sidebarCollapsed` workspace preference to "hide, then
+   * restore" them — `AppShell.tsx` just conditionally skips rendering
+   * the sidebar/right panel while `focusMode` is true. Whatever those
+   * were set to before Focus Mode is simply never touched, so exiting
+   * automatically shows the exact same layout as before entering,
+   * with no restore bookkeeping needed or possible to get wrong.
+   */
+  focusMode: boolean;
+  enterFocusMode: () => void;
+  exitFocusMode: () => void;
+  toggleFocusMode: () => void;
 }
 
 export const useUiStore = create<UiState>((set) => ({
   rightPanelCollapsed: false,
   expandedPageIds: new Set(),
+  focusMode: false,
 
   toggleRightPanel: () => set((s) => ({ rightPanelCollapsed: !s.rightPanelCollapsed })),
+
+  enterFocusMode: () => set({ focusMode: true }),
+  exitFocusMode: () => set({ focusMode: false }),
+  toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
 
   togglePageExpanded: (pageId) =>
     set((s) => {

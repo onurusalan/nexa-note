@@ -82,6 +82,12 @@ other user content — only repository/process state.
       applied the `pageWidth` preference; a new `contentPosition`
       workspace preference, default `centered`; no Rust/migration
       change)
+  15. "Add NexaNote focus mode" (session-only `focusMode` on
+      `uiStore`, hiding the sidebar/right panel without touching their
+      own state; keyboard shortcut + dedicated exit button; a real
+      Escape-priority bug found and fixed — bubble-phase `window`
+      listener ran after dialogs' own `document`-level bubble
+      listeners, fixed via capture phase; no Rust/migration change)
 
 ### This session's directive (context for future continuation)
 
@@ -779,6 +785,33 @@ directive.
   Phase N).
 - **No Rust changes, no new migration this slice.**
 
+## This session's Slice 15 — Focus Mode (commit "Add NexaNote focus mode")
+
+- **Design decision**: rather than hiding-then-restoring
+  `sidebarCollapsed`/`rightPanelCollapsed`, `AppShell.tsx` just
+  conditionally skips rendering `<Sidebar>`/`<RightContextPanel>`
+  while `focusMode` is true — neither's own state is ever read or
+  mutated, so there is no restore bookkeeping that could drift.
+- **Real bug found and fixed via a failing Playwright test** (not
+  hypothetical): "Escape closes an open dialog first, without exiting
+  Focus Mode on the same keypress" initially failed — both things
+  happened on one keypress. Root cause: the Escape-priority guard used
+  a bubble-phase `window` listener, but every existing dialog
+  (`SidePanel`, etc.) listens on `document` in the bubble phase, and
+  `document` listeners fire *before* `window` listeners during bubble
+  (window sits above document in the propagation chain) — so my
+  handler ran *after* the dialog had already closed and removed
+  itself from the DOM, and the `[role="dialog"]` guard found nothing.
+  Fixed by switching to `{ capture: true }`, which runs before every
+  bubble-phase listener anywhere.
+- **Tests**: 5 new Vitest tests (`uiStore.test.ts`), 10 new Playwright
+  tests (`e2e/focusMode.spec.ts`). Full suite after this slice: 65
+  Vitest files / 741 tests, 183 Playwright tests, all passing.
+- **Docs**: created `docs/FOCUS_AND_READING_MODE.md` (will gain a
+  "Reading Mode" section when that phase lands); updated
+  `docs/FEATURE_ROADMAP.md` (new Phase O).
+- **No Rust changes, no new migration this slice.**
+
 ## Prior session's slices (whiteboard product flow completion — for context, not re-done)
 
 The rest of this section (through "Slice 8 — Built-in templates")
@@ -944,15 +977,13 @@ future "save my own board as a template" feature.
   tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
   the real editor).
 
-## Validation gate after this session's Slice 14 (Page Content-Column Positioning)
+## Validation gate after this session's Slice 15 (Focus Mode)
 
-- `npx vitest run`: **64 test files, 736 tests, all passing** (731
-  prior + 3 new `workspacePreferences.test.ts` + 2 new
-  `workspacePreferencesStore.test.ts`).
-- `npx playwright test`: **173 tests, all passing** (165 prior + 8 new
-  `e2e/contentPositioning.spec.ts` tests) — including a real
-  regression in `e2e/blockInteractions.spec.ts`'s "page-width toggle"
-  test found and fixed during this slice (see detail section above).
+- `npx vitest run`: **65 test files, 741 tests, all passing** (736
+  prior + 5 new `uiStore.test.ts`).
+- `npx playwright test`: **183 tests, all passing** (173 prior + 10
+  new `e2e/focusMode.spec.ts` tests) — including a real Escape-priority
+  bug found and fixed during this slice (see detail section above).
 - `npm run lint`: clean.
 - `npx tsc --noEmit`: clean.
 - `cargo fmt --check` / `cargo clippy` / `cargo test`: unchanged from
@@ -966,12 +997,12 @@ future "save my own board as a template" feature.
 
 Per the "NEXANOTE EDITOR COMPLETION AND GLOBAL SEARCH" directive's own
 strict priority order — each is a real, separate vertical slice, not
-started, not stubbed. **Text alignment and content positioning
-(Phases 1-2 of the new directive) are now complete** — focus mode,
+started, not stubbed. **Text alignment, content positioning, and
+focus mode (Phases 1-3 of the new directive) are now complete** —
 reading mode, find and replace, table of contents, page metrics,
 Page-to-PDF export, Page-to-DOCX export, FTS5 search foundation,
 global search UI, Cmd+K command palette, and the final regression
-audit (Phases 3-14 of the new directive) all remain. From the prior
+audit (Phases 4-14 of the new directive) all remain. From the prior
 directive, DOC/DOCX-to-PDF (blocked) also still remains:
 
 - DOC/DOCX-to-PDF (Phase 9) — **blocked for real verification**:

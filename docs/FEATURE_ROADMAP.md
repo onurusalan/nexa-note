@@ -637,6 +637,40 @@ phases build on earlier phases' schema and architecture.
   ignoring position, persistence, no-autosave verification, a real
   network-request audit).
 
+## Phase O — Focus Mode — **complete**
+
+- **Goal**: an application-level Focus Mode hiding structural chrome
+  (sidebar, right details panel) while keeping the active page fully
+  editable — see [FOCUS_AND_READING_MODE.md](FOCUS_AND_READING_MODE.md).
+- **Included**: a session-only `focusMode` field on the existing
+  `uiStore` (never persisted, never auto-reopened after a restart);
+  `AppShell.tsx` conditionally skips rendering the sidebar/right panel
+  (never mutating their own underlying state, so exiting always shows
+  exactly the prior layout); an "Enter Focus Mode" action in
+  `PageHeaderActions.tsx` and a dedicated "Exit Focus Mode" button
+  rendered only while active; `Cmd/Ctrl+Shift+F` toggles it from
+  anywhere; `Escape` exits it, deferring to any open dialog or active
+  Excalidraw interaction first.
+- **Real bug found and fixed via a failing Playwright test**: the
+  Escape-priority guard initially used a bubble-phase `window`
+  listener, which (because `document`-level listeners — used by every
+  existing dialog/panel — fire before `window`-level ones during the
+  bubble phase) ran *after* a dialog had already closed itself,
+  defeating the "let the dialog close first" check. Fixed by switching
+  to the capture phase, which deterministically runs first.
+- **Main files/modules**: `src/state/uiStore.ts`,
+  `src/hooks/useFocusModeKeyboardShortcut.ts`,
+  `src/components/layout/AppShell.tsx`,
+  `src/components/layout/FocusModeToggle.tsx`,
+  `src/components/pageHeader/PageHeaderActions.tsx`.
+- **Database changes**: none.
+- **Tests**: 5 new Vitest tests (`uiStore.test.ts`), 10 new Playwright
+  tests (`e2e/focusMode.spec.ts` — sidebar/panel hide-and-restore, the
+  keyboard shortcut, Escape priority against an open dialog [the real
+  bug above], content/save-status preservation, theme interaction,
+  no-autosave, no-persistence-across-reload, a real network-request
+  audit).
+
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 
 - **Goal**: a real, user-reported transcription crash and a real,

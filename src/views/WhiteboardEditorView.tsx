@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Loader2, Star } from "lucide-react";
+import { ArrowLeft, Download, FileJson, Image as ImageIcon, Loader2, Star, Upload } from "lucide-react";
 import { useWhiteboardRepository } from "../app/RepositoryContext";
 import { useWhiteboardAutosave } from "../hooks/useWhiteboardAutosave";
 import { useThemeStore } from "../state/themeStore";
@@ -8,7 +8,7 @@ import { IconButton } from "../components/ui/IconButton";
 import { ErrorState } from "../components/ui/ErrorState";
 import { logDevError, toUserMessage } from "../lib/errorMessages";
 import type { Whiteboard } from "../domain/whiteboard";
-import type { ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
+import type { ExcalidrawInitialDataState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 // Lazy-loaded: Excalidraw's bundle should never be parsed on every
 // NexaNote startup, only when a whiteboard is actually opened — see
@@ -50,6 +50,10 @@ export function WhiteboardEditorView() {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [whiteboard, setWhiteboard] = useState<Whiteboard | null>(null);
   const initialDataRef = useRef<ExcalidrawInitialDataState | null>(null);
+  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const { saveStatus, notifyChange, flush } = useWhiteboardAutosave(whiteboardId ?? null);
   // NexaNote's own theme store is the single source of truth — `resolved`
   // ("light" | "dark") already accounts for the user's "system" preference
@@ -92,6 +96,69 @@ export function WhiteboardEditorView() {
     setWhiteboard(updated);
   }
 
+  // Both handlers below dynamically `import()` Excalidraw-dependent
+  // modules rather than importing them at the top of this file — this
+  // file is itself eagerly imported by `AppRoutes.tsx` (unlike
+  // `WhiteboardCanvas`, which is `React.lazy()`-loaded below), so a
+  // top-level runtime import here would defeat the entire point of
+  // lazy-loading Excalidraw: it would be parsed on every NexaNote
+  // startup again. See docs/WHITEBOARD_ARCHITECTURE.md "Lazy Loading".
+  async function handleExport(format: "excalidraw" | "png" | "svg") {
+    const api = apiRef.current;
+    if (!api) return;
+    setExportError(null);
+    try {
+      const { exportWhiteboardAsExcalidrawFile, exportWhiteboardAsPng, exportWhiteboardAsSvg } =
+        await import("../lib/whiteboard/whiteboardExportImport");
+      const elements = api.getSceneElements();
+      const appState = api.getAppState();
+      const files = api.getFiles();
+      const title = whiteboard?.title ?? "whiteboard";
+      if (format === "excalidraw") {
+        exportWhiteboardAsExcalidrawFile(elements, appState, files, title);
+      } else if (format === "png") {
+        await exportWhiteboardAsPng(elements, appState, files, title);
+      } else {
+        await exportWhiteboardAsSvg(elements, appState, files, title);
+      }
+    } catch (error) {
+      logDevError("WhiteboardEditorView.export", error);
+      setExportError(toUserMessage(error));
+    }
+  }
+
+  async function handleImportFile(file: File) {
+    setImportError(null);
+    const [{ importWhiteboardFile }, { CaptureUpdateAction }] = await Promise.all([
+      import("../lib/whiteboard/whiteboardExportImport"),
+      import("@excalidraw/excalidraw"),
+    ]);
+    const result = await importWhiteboardFile(file);
+    if (result.status === "too_large") {
+      setImportError("This file is too large to import.");
+      return;
+    }
+    if (result.status === "invalid") {
+      setImportError("This file isn't a valid whiteboard export.");
+      return;
+    }
+    const api = apiRef.current;
+    if (!api) return;
+    if (Object.keys(result.scene.files).length > 0) {
+      api.addFiles(Object.values(result.scene.files));
+    }
+    api.updateScene({
+      elements: result.scene.elements,
+      // `restoreAppState` (inside `loadFromBlob`) already normalizes every
+      // field to a concrete value, but its return type is `Partial<AppState>`
+      // while `updateScene`'s generic wants a `Pick<AppState, K>` for some
+      // specific `K` — there's no meaningful narrower `K` to give here since
+      // an imported file can restore any subset of app state fields.
+      appState: result.scene.appState as Parameters<typeof api.updateScene>[0]["appState"],
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }
+
   const saveStatusLabel = useMemo(() => {
     switch (saveStatus) {
       case "saving":
@@ -128,6 +195,29 @@ export function WhiteboardEditorView() {
           <span className="text-xs text-muted-foreground" role="status" aria-live="polite">
             {saveStatusLabel}
           </span>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".excalidraw,.json,application/json"
+            style={{ display: "none" }}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void handleImportFile(file);
+            }}
+          />
+          <IconButton label="Import whiteboard file" onClick={() => importInputRef.current?.click()}>
+            <Upload aria-hidden="true" size={16} />
+          </IconButton>
+          <IconButton label="Export as .excalidraw" onClick={() => void handleExport("excalidraw")}>
+            <FileJson aria-hidden="true" size={16} />
+          </IconButton>
+          <IconButton label="Export as PNG" onClick={() => void handleExport("png")}>
+            <ImageIcon aria-hidden="true" size={16} />
+          </IconButton>
+          <IconButton label="Export as SVG" onClick={() => void handleExport("svg")}>
+            <Download aria-hidden="true" size={16} />
+          </IconButton>
           {whiteboard && (
             <IconButton
               label={whiteboard.isFavorite ? "Remove from favorites" : "Add to favorites"}
@@ -142,6 +232,11 @@ export function WhiteboardEditorView() {
           )}
         </div>
       </div>
+      {(exportError || importError) && (
+        <p role="alert" className="border-b border-border px-3 py-1.5 text-xs text-destructive">
+          {exportError ?? importError}
+        </p>
+      )}
       <div className="min-h-0 flex-1">
         {state.status === "ready" && (
           <Suspense
@@ -154,6 +249,9 @@ export function WhiteboardEditorView() {
             <WhiteboardCanvas
               initialData={initialDataRef.current}
               onSceneChange={notifyChange}
+              onApiReady={(api) => {
+                apiRef.current = api;
+              }}
               theme={resolvedTheme}
             />
           </Suspense>

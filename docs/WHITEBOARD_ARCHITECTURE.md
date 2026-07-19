@@ -2,16 +2,17 @@
 
 ## Status
 
-**Implemented this session**: dependency install + real offline audit,
-database schema, a full-page whiteboard editor (create, draw, autosave,
-favorite, trash/restore, manual+automatic revisions), and a Whiteboards
-home view with sidebar navigation.
+**Implemented**: dependency install + real offline audit, database
+schema, a full-page whiteboard editor (create, draw, autosave, favorite,
+trash/restore with permanent delete, manual+automatic revisions), a
+Whiteboards home view with sidebar navigation and a Trash tab, live
+theme integration with NexaNote's own theme store, and export/import
+(`.excalidraw`/PNG/SVG, real downloads, real schema-validated import).
 
-**Not implemented this session** (see "Known Gaps" below): the
-embedded-in-page whiteboard block, the template gallery, export/import,
-and page-links inside a whiteboard. These are independent, real slices
-of remaining work, not stubs or placeholders — nothing in the shipped
-code claims they exist.
+**Not yet implemented** (see "Known Gaps" below): the embedded-in-page
+whiteboard block, the template gallery, and page-links inside a
+whiteboard. These are independent, real slices of remaining work, not
+stubs or placeholders — nothing in the shipped code claims they exist.
 
 ## Dependency: `@excalidraw/excalidraw`
 
@@ -74,11 +75,57 @@ metadata — that is not verification, only a preliminary check).
 ### Disabled UI Actions
 
 `WhiteboardCanvas.tsx` passes `UIOptions.canvasActions` disabling
-`saveToActiveFile`, `loadScene`, `export`, and `saveAsImage` — export/
-import is not implemented yet (see "Known Gaps"), so these menu items
-are hidden rather than shown non-functional. `clearCanvas` (Excalidraw's
-own "clear this board" action) is left enabled since it's a real,
-working, purely-local action.
+Excalidraw's own built-in `saveToActiveFile`, `loadScene`, `export`, and
+`saveAsImage` menu items — never audited, so never shown. Export/import
+is instead implemented as NexaNote's own explicit toolbar buttons (see
+"Export/Import" below), each independently real and working.
+`clearCanvas` (Excalidraw's own "clear this board" action) is left
+enabled since it's a real, working, purely-local action.
+
+## Export/Import
+
+Four explicit toolbar buttons in `WhiteboardEditorView` (Import,
+Export as `.excalidraw`, Export as PNG, Export as SVG) — not
+Excalidraw's own built-in export dialog (disabled, see above, since
+that dialog's own extra options were never audited).
+
+- **`src/lib/whiteboard/whiteboardExportImport.ts`** does the actual
+  work, using Excalidraw's own exported utilities
+  (`serializeAsJSON`/`exportToBlob`/`exportToSvg`/`loadFromBlob`) —
+  the same functions real Excalidraw's own UI uses internally, not a
+  hand-rolled reimplementation.
+- **Downloads** use the standard HTML `<a download>` + `Blob`/object-URL
+  mechanism — no Tauri `dialog`/`fs` capability needed, matching every
+  other zero-new-capability pattern in this app.
+- **Import** uses a plain `<input type="file">` (the same
+  zero-capability pattern the attachment pipeline already uses) and
+  delegates schema validation/normalization to Excalidraw's own
+  `loadFromBlob` rather than a hand-rolled parallel JSON schema check —
+  it already defensively restores elements/appState and throws on
+  genuinely unparseable input, caught here and reported as a typed,
+  safe result (`too_large` / `invalid` / `success`) rather than an
+  uncaught exception. A 50MB file-size bound rejects a clearly
+  hostile/corrupt file before it's ever handed to the JSON parser.
+- **Lazy-loading preserved**: `WhiteboardEditorView.tsx` (eagerly
+  imported by `AppRoutes.tsx`) dynamically `import()`s both
+  `whiteboardExportImport.ts` and `@excalidraw/excalidraw` itself
+  (for `CaptureUpdateAction`) inside the export/import handlers,
+  rather than at module top level — a top-level import here would
+  have silently defeated the whole point of `WhiteboardCanvas` being
+  `React.lazy()`-loaded. Caught for real during this slice: an eager
+  top-level import broke `npm run test -- --run` (Vitest's Node-based
+  module resolution failed on an internal Excalidraw dev-bundle ESM
+  specifier), which is exactly the kind of eager-load regression this
+  architecture is designed to avoid — fixed by making the import lazy,
+  not by working around the resolution error another way.
+
+Tested in `e2e/whiteboards.spec.ts`'s `export and import` block: a real
+downloaded `.excalidraw` file is read back and its JSON validated
+(`type: "excalidraw"`, real `elements` array); PNG/SVG downloads are
+asserted by filename and (for SVG) real `<svg` content; a real
+hand-written `.excalidraw` file is imported without error, and a
+deliberately corrupt file produces the typed "isn't a valid whiteboard
+export" message instead of a crash.
 
 ## Database Schema (migration `0007_whiteboards`)
 
@@ -177,9 +224,6 @@ Explicitly not implemented this session, and not silently stubbed:
 - **Template gallery** (built-in templates, categories, picker, user
   templates). `whiteboards.is_template`/`template_category` columns
   exist in the schema for this, unused so far.
-- **Export/import** (PNG/SVG/native JSON). The corresponding
-  `canvasActions` are explicitly disabled in the UI (see above) rather
-  than shown non-functional.
 - **Page links inside a whiteboard** (`nexanote://page/<uuid>` element
   links).
 - **Local image insertion** reusing the attachment pipeline (Excalidraw
@@ -195,10 +239,15 @@ Explicitly not implemented this session, and not silently stubbed:
   (15 tests — full CRUD, hash-deduplicated saves, favorite/trash/restore,
   manual + automatic revision policy including the "already up to date"
   and "interval not yet elapsed" branches).
-- **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 4 tests): empty
+- **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 10 tests): empty
   state → create → real canvas renders; drawing a shape, navigating
   away, and reopening the whiteboard (autosave round-trip); favorite +
-  move-to-trash updates the home view; **the network audit** (drawing
-  two shapes and typing non-ASCII text, asserting zero external
-  requests) — this is the definitive verification for this entire
-  dependency's offline-safety claim.
+  move-to-trash updates the home view; Trash tab empty state + restore;
+  Trash tab permanent delete with confirmation; live theme integration
+  (default light, Dark via Settings, back to Light, all without a
+  reload); export as `.excalidraw`/PNG/SVG (real downloads, real
+  content asserted); import (a real valid file loads without error, a
+  corrupt file produces a typed error message); **the network audit**
+  (drawing two shapes and typing non-ASCII text, asserting zero
+  external requests) — this is the definitive verification for this
+  entire dependency's offline-safety claim.

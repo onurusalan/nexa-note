@@ -1,4 +1,7 @@
 import { test, expect } from "@playwright/test";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /**
  * Real-browser (WebKit) coverage for the offline whiteboard feature
@@ -205,4 +208,102 @@ test("the whiteboard canvas follows NexaNote's theme store, live while the edito
   await page.getByText("Untitled Whiteboard").click();
   await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
   await expect(page.locator(".excalidraw")).not.toHaveClass(/theme--dark/);
+});
+
+test.describe("export and import", () => {
+  async function createAndOpenWhiteboard(page: import("@playwright/test").Page) {
+    await page.goto("/e2e/fixtures/harness.html#/whiteboards");
+    await page.getByRole("button", { name: /new whiteboard/i }).click();
+    await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+  }
+
+  test("exports the current scene as a .excalidraw JSON file", async ({ page }) => {
+    await createAndOpenWhiteboard(page);
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: /export as \.excalidraw/i }).click(),
+    ]);
+
+    expect(download.suggestedFilename()).toMatch(/\.excalidraw$/);
+    const path = await download.path();
+    expect(path).not.toBeNull();
+    const content = JSON.parse(readFileSync(path!, "utf-8"));
+    expect(content.type).toBe("excalidraw");
+    expect(Array.isArray(content.elements)).toBe(true);
+  });
+
+  test("exports the current scene as PNG and SVG", async ({ page }) => {
+    await createAndOpenWhiteboard(page);
+
+    const [pngDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: /export as png/i }).click(),
+    ]);
+    expect(pngDownload.suggestedFilename()).toMatch(/\.png$/);
+
+    const [svgDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: /export as svg/i }).click(),
+    ]);
+    expect(svgDownload.suggestedFilename()).toMatch(/\.svg$/);
+    const svgPath = await svgDownload.path();
+    const svgContent = readFileSync(svgPath!, "utf-8");
+    expect(svgContent).toContain("<svg");
+  });
+
+  test("imports a valid .excalidraw file and shows a clear error for an invalid one", async ({
+    page,
+  }) => {
+    await createAndOpenWhiteboard(page);
+
+    const dir = mkdtempSync(join(tmpdir(), "nexanote-whiteboard-import-"));
+    const validPath = join(dir, "sample.excalidraw");
+    writeFileSync(
+      validPath,
+      JSON.stringify({
+        type: "excalidraw",
+        version: 2,
+        source: "https://excalidraw.com",
+        elements: [
+          {
+            id: "el1",
+            type: "rectangle",
+            x: 10,
+            y: 10,
+            width: 100,
+            height: 100,
+            angle: 0,
+            strokeColor: "#000000",
+            backgroundColor: "transparent",
+            fillStyle: "solid",
+            strokeWidth: 1,
+            strokeStyle: "solid",
+            roughness: 1,
+            opacity: 100,
+            groupIds: [],
+            frameId: null,
+            roundness: null,
+            seed: 1,
+            versionNonce: 1,
+            isDeleted: false,
+            boundElements: null,
+            updated: 1,
+            link: null,
+            locked: false,
+          },
+        ],
+        appState: {},
+        files: {},
+      }),
+    );
+
+    await page.setInputFiles('input[type="file"]', validPath);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+
+    const invalidPath = join(dir, "invalid.excalidraw");
+    writeFileSync(invalidPath, "not valid json{{{");
+    await page.setInputFiles('input[type="file"]', invalidPath);
+    await expect(page.getByRole("alert")).toContainText(/isn't a valid whiteboard export/i);
+  });
 });

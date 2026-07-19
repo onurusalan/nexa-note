@@ -212,6 +212,33 @@ describe("whiteboardRepository", () => {
     });
   });
 
+  describe("thumbnails", () => {
+    it("createWhiteboard leaves thumbnailDataUrl null", async () => {
+      const board = await repo.createWhiteboard();
+      expect(board.thumbnailDataUrl).toBeNull();
+    });
+
+    it("saveWhiteboardThumbnail stores the data URL, retrievable via getWhiteboardById", async () => {
+      const board = await repo.createWhiteboard();
+      await repo.saveWhiteboardThumbnail(board.id, "data:image/png;base64,AAAA");
+      const reloaded = await repo.getWhiteboardById(board.id);
+      expect(reloaded.thumbnailDataUrl).toBe("data:image/png;base64,AAAA");
+    });
+
+    it("saveWhiteboardThumbnail does not change updated_at", async () => {
+      const board = await repo.createWhiteboard();
+      await repo.saveWhiteboardThumbnail(board.id, "data:image/png;base64,AAAA");
+      const reloaded = await repo.getWhiteboardById(board.id);
+      expect(reloaded.updatedAt).toBe(board.updatedAt);
+    });
+
+    it("throws WhiteboardNotFoundError for an unknown id", async () => {
+      await expect(
+        repo.saveWhiteboardThumbnail("does-not-exist", "data:image/png;base64,AAAA"),
+      ).rejects.toBeInstanceOf(WhiteboardNotFoundError);
+    });
+  });
+
   describe("page links (embedded block)", () => {
     async function seedPage(id: string) {
       const now = "2026-01-01T00:00:00.000Z";

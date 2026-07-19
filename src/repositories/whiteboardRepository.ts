@@ -74,6 +74,13 @@ export interface WhiteboardRepository {
    * docs/WHITEBOARD_ARCHITECTURE.md "Embedded Whiteboard Block".
    */
   linkPageWhiteboard(pageId: string, blockId: string, whiteboardId: string): Promise<void>;
+  /**
+   * Overwrites the whiteboard's cached thumbnail (a small PNG data URL —
+   * see docs/WHITEBOARD_ARCHITECTURE.md "Thumbnails"). Deliberately does
+   * not bump `updated_at` — this is a derived cache artifact, not a
+   * content change the "recently updated" sort should react to.
+   */
+  saveWhiteboardThumbnail(id: string, thumbnailDataUrl: string): Promise<void>;
 }
 
 async function withErrorWrapping<T>(fn: () => Promise<T>): Promise<T> {
@@ -338,6 +345,15 @@ export function createWhiteboardRepository(driver: SqlDriver): WhiteboardReposit
            ON CONFLICT (page_id, block_id) DO UPDATE SET whiteboard_id = excluded.whiteboard_id`,
           [pageId, blockId, whiteboardId, now],
         );
+      }),
+
+    saveWhiteboardThumbnail: (id, thumbnailDataUrl) =>
+      withErrorWrapping(async () => {
+        await getWhiteboardRowOrThrow(driver, id);
+        await driver.execute("UPDATE whiteboards SET thumbnail_data_url = ? WHERE id = ?", [
+          thumbnailDataUrl,
+          id,
+        ]);
       }),
   };
 }

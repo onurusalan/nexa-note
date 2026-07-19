@@ -112,12 +112,47 @@ export function WhiteboardEditorView() {
     };
   }, [whiteboardId, whiteboardRepository]);
 
+  // Refreshes the Whiteboards home screen's cached thumbnail from
+  // whatever is currently on the canvas — `apiRef.current` stays the
+  // last live API instance even after Excalidraw's own DOM starts
+  // unmounting (refs aren't cleared by unmount), so this is safe to
+  // call from an unmount cleanup too, not just a button handler.
+  async function generateAndSaveThumbnail() {
+    const api = apiRef.current;
+    if (!whiteboardId || !api) return;
+    try {
+      const { renderWhiteboardThumbnail } = await import("../lib/whiteboard/whiteboardThumbnail");
+      const dataUrl = await renderWhiteboardThumbnail(
+        api.getSceneElements(),
+        api.getAppState(),
+        api.getFiles(),
+      );
+      if (dataUrl) {
+        await whiteboardRepository.saveWhiteboardThumbnail(whiteboardId, dataUrl);
+      }
+    } catch (error) {
+      logDevError("WhiteboardEditorView.thumbnail", error);
+    }
+  }
+
   useEffect(
     () => () => {
       void flush();
+      // Best-effort fallback for exit paths other than the explicit
+      // "Back to Whiteboards" button (which already awaits this before
+      // navigating — see `handleBack` below): browser back/forward,
+      // closing the window, etc. The home screen's own thumbnail is
+      // simply not guaranteed fresh for those paths.
+      void generateAndSaveThumbnail();
     },
     [flush],
   );
+
+  async function handleBack() {
+    await flush();
+    await generateAndSaveThumbnail();
+    navigate("/whiteboards");
+  }
 
   async function handleToggleFavorite() {
     if (!whiteboard) return;
@@ -264,7 +299,7 @@ export function WhiteboardEditorView() {
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <IconButton label="Back to Whiteboards" onClick={() => navigate("/whiteboards")}>
+          <IconButton label="Back to Whiteboards" onClick={() => void handleBack()}>
             <ArrowLeft aria-hidden="true" size={16} />
           </IconButton>
           <span className="truncate text-sm font-medium text-foreground">

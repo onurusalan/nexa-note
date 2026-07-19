@@ -142,7 +142,16 @@ function WhiteboardBlockView({ block, editor }: { block: any; editor: any }) {
       {state.status === "ready" && (
         <button type="button" className="nn-whiteboard-card" onClick={handleOpen}>
           <div className="nn-whiteboard-card-icon">
-            <PenSquare size={22} aria-hidden="true" />
+            {state.whiteboard.thumbnailDataUrl ? (
+              <img
+                src={state.whiteboard.thumbnailDataUrl}
+                alt=""
+                className="nn-whiteboard-card-thumbnail"
+                draggable={false}
+              />
+            ) : (
+              <PenSquare size={22} aria-hidden="true" />
+            )}
           </div>
           <div className="nn-whiteboard-card-info">
             <strong>{state.whiteboard.title}</strong>

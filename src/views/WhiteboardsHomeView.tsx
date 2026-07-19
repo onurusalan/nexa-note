@@ -30,8 +30,17 @@ function WhiteboardCard({
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm">
       <button type="button" className="flex flex-col items-start gap-1 text-left" onClick={onOpen}>
-        <div className="flex h-24 w-full items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <LayoutGrid aria-hidden="true" size={28} />
+        <div className="flex h-24 w-full items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
+          {whiteboard.thumbnailDataUrl ? (
+            <img
+              src={whiteboard.thumbnailDataUrl}
+              alt=""
+              className="h-full w-full object-contain"
+              draggable={false}
+            />
+          ) : (
+            <LayoutGrid aria-hidden="true" size={28} />
+          )}
         </div>
         <span className="mt-1 font-medium text-foreground">{whiteboard.title}</span>
         <span className="text-xs text-muted-foreground">Updated {formatDate(whiteboard.updatedAt)}</span>
@@ -69,8 +78,17 @@ function TrashedWhiteboardCard({
 }) {
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm">
-      <div className="flex h-24 w-full items-center justify-center rounded-md bg-muted text-muted-foreground">
-        <LayoutGrid aria-hidden="true" size={28} />
+      <div className="flex h-24 w-full items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
+        {whiteboard.thumbnailDataUrl ? (
+          <img
+            src={whiteboard.thumbnailDataUrl}
+            alt=""
+            className="h-full w-full object-contain"
+            draggable={false}
+          />
+        ) : (
+          <LayoutGrid aria-hidden="true" size={28} />
+        )}
       </div>
       <span className="mt-1 font-medium text-foreground">{whiteboard.title}</span>
       <span className="text-xs text-muted-foreground">

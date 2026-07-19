@@ -403,3 +403,58 @@ test.describe("local images", () => {
     expect(consoleErrors.filter((e) => /file|image/i.test(e))).toEqual([]);
   });
 });
+
+test.describe("thumbnails", () => {
+  test("drawing a shape and navigating away generates a real thumbnail on the home screen", async ({
+    page,
+  }) => {
+    await page.goto("/e2e/fixtures/harness.html#/whiteboards");
+    await page.getByRole("button", { name: /new whiteboard/i }).click();
+    await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+
+    const canvas = page.getByText("Drawing canvas");
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("canvas has no bounding box");
+
+    // A real (non-forced) click somewhere on the toolbar before the
+    // force-clicked tool-select below reliably avoids a real, observed
+    // flake: force-clicking straight into a freshly-mounted canvas can
+    // leave the very next drag not actually landing any element (traced
+    // empirically, not theoretically — see the "page links" test above,
+    // which always warms up this way before its own draw-then-verify
+    // step and has never been observed to flake).
+    await page.getByRole("button", { name: /link selection to page/i }).click();
+
+    await page.getByRole("radio", { name: "Rectangle" }).click({ force: true });
+    await page.mouse.move(box.x + 100, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 250, box.y + 200);
+    await page.mouse.up();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 5000 });
+
+    await page.getByRole("button", { name: /back to whiteboards/i }).click();
+    await expect(page.getByRole("heading", { name: "Whiteboards", exact: true })).toBeVisible();
+
+    // The real, decisive assertion: a genuine `data:image/png;base64,...`
+    // thumbnail — rendered by Excalidraw's own `exportToBlob` from the
+    // real scene just drawn — replaces the fixed icon placeholder.
+    const thumbnail = page
+      .getByRole("list", { name: "Whiteboards" })
+      .locator("img");
+    await expect(thumbnail).toBeVisible({ timeout: 5000 });
+    const src = await thumbnail.getAttribute("src");
+    expect(src).toMatch(/^data:image\/png;base64,/);
+  });
+
+  test("an untouched whiteboard keeps the fixed icon placeholder (no blank thumbnail)", async ({
+    page,
+  }) => {
+    await page.goto("/e2e/fixtures/harness.html#/whiteboards");
+    await page.getByRole("button", { name: /new whiteboard/i }).click();
+    await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: /back to whiteboards/i }).click();
+
+    await expect(page.getByRole("heading", { name: "Whiteboards", exact: true })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Whiteboards" }).locator("img")).toHaveCount(0);
+  });
+});

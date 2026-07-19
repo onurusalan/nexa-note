@@ -54,6 +54,7 @@ export function createInMemoryWhiteboardRepository(): WhiteboardRepository {
         isFavorite: false,
         isTemplate: false,
         templateCategory: null,
+        thumbnailDataUrl: null,
         createdAt: now(),
         updatedAt: now(),
         trashedAt: null,
@@ -123,6 +124,10 @@ export function createInMemoryWhiteboardRepository(): WhiteboardRepository {
     },
     async linkPageWhiteboard() {
       // No consumer reads `page_whiteboards` yet — see WhiteboardRepository's doc comment.
+    },
+    async saveWhiteboardThumbnail(id, thumbnailDataUrl) {
+      const board = { ...getOrThrow(id), thumbnailDataUrl };
+      boards.set(id, board);
     },
   };
 }

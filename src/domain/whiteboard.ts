@@ -9,6 +9,8 @@ export interface Whiteboard {
   isFavorite: boolean;
   isTemplate: boolean;
   templateCategory: string | null;
+  /** A small, locally-rendered PNG data URL derived from `sceneJson` — see migration 0009 and docs/WHITEBOARD_ARCHITECTURE.md "Thumbnails". `null` until the whiteboard is closed at least once with something drawn on it. */
+  thumbnailDataUrl: string | null;
   createdAt: string;
   updatedAt: string;
   trashedAt: string | null;
@@ -22,6 +24,7 @@ export const whiteboardRowSchema = z.object({
   is_favorite: z.union([z.literal(0), z.literal(1)]),
   is_template: z.union([z.literal(0), z.literal(1)]),
   template_category: z.string().nullable(),
+  thumbnail_data_url: z.string().nullable(),
   created_at: isoTimestampSchema,
   updated_at: isoTimestampSchema,
   trashed_at: isoTimestampSchema.nullable(),
@@ -37,6 +40,7 @@ export function rowToWhiteboard(row: WhiteboardRow): Whiteboard {
     isFavorite: row.is_favorite === 1,
     isTemplate: row.is_template === 1,
     templateCategory: row.template_category,
+    thumbnailDataUrl: row.thumbnail_data_url,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     trashedAt: row.trashed_at,

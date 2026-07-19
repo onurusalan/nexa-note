@@ -454,6 +454,12 @@ body {
   background: rgb(var(--token-accent) / 0.12);
   color: rgb(var(--token-accent));
   flex-shrink: 0;
+  overflow: hidden;
+}
+.nn-whiteboard-card-thumbnail {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .nn-whiteboard-card-info {
   display: flex;

@@ -9,15 +9,15 @@ Whiteboards home view with sidebar navigation and a Trash tab, live
 theme integration with NexaNote's own theme store, export/import
 (`.excalidraw`/PNG/SVG, real downloads, real schema-validated import),
 page-links from a whiteboard element to an existing NexaNote page,
-attachment-pipeline-backed local images that survive a reload, and an
+attachment-pipeline-backed local images that survive a reload, an
 embedded `whiteboardNote` block for normal pages (create/choose an
-existing whiteboard, open the full editor from a lightweight preview).
+existing whiteboard, open the full editor from a lightweight preview),
+and locally-rendered PNG thumbnails on the home screen and embedded
+block preview.
 
-**Not yet implemented** (see "Known Gaps" below): the template gallery
-and real whiteboard thumbnails (both the home screen and the embedded
-block currently show a fixed icon, not a scene preview). These are
-independent, real slices of remaining work, not stubs or placeholders —
-nothing in the shipped code claims they exist.
+**Not yet implemented** (see "Known Gaps" below): the template gallery.
+This is an independent, real slice of remaining work, not a stub or
+placeholder — nothing in the shipped code claims it exists.
 
 ## Dependency: `@excalidraw/excalidraw`
 
@@ -344,6 +344,55 @@ slash menu ("Whiteboard", with aliases including "canvas"/"draw"/
   rendering; nothing currently reads `page_whiteboards` back, matching
   that table's own original "reserved for this" doc comment.
 
+## Thumbnails
+
+A small, locally-rendered PNG preview of a whiteboard's current scene
+replaces the fixed icon on the Whiteboards home screen (both the
+"Boards" and "Trash" tabs) and on the embedded page block's preview
+card once one exists.
+
+- Migration `0009_whiteboard_thumbnails` adds a single nullable
+  `thumbnail_data_url TEXT` column to `whiteboards` — a plain `ADD
+  COLUMN`, no table rebuild (unlike migrations 0004/0008, nothing here
+  narrows an existing constraint). Stored as a data URL directly on the
+  row rather than through the attachment pipeline: a thumbnail is a
+  small, fully-derived cache artifact (always regenerable from
+  `scene_json`), not a user-provided asset — it does not need
+  hash-based dedup, a `relative_path`, or its own lifecycle, just
+  overwriting whenever regenerated.
+- `src/lib/whiteboard/whiteboardThumbnail.ts`'s `renderWhiteboardThumbnail`
+  calls Excalidraw's own `exportToBlob` (`maxWidthOrHeight: 320`,
+  `mimeType: "image/png"`) and reads the result back as a data URL via
+  `FileReader`. Same lazy-import discipline as
+  `whiteboardExportImport.ts`: this module imports
+  `@excalidraw/excalidraw` at module scope, so it is only ever reached
+  through a dynamic `await import(...)`, never a static top-level
+  import, from `WhiteboardEditorView.tsx` (an eagerly-loaded file).
+  Returns `null` for an empty scene, so an untouched whiteboard keeps
+  the fixed icon rather than showing a blank thumbnail.
+- Generation is triggered on the explicit **Back to Whiteboards**
+  button (awaited before navigating, so the home screen's next fetch
+  is guaranteed to see the fresh thumbnail — verified in
+  `e2e/whiteboards.spec.ts`) and, best-effort, on every unmount of the
+  editor view (browser back/forward, closing the window) via the same
+  ref-based approach `apiRef.current` already relies on elsewhere in
+  this file — reading the live API instance during an unmount cleanup
+  works because refs are not cleared by unmount.
+
+**Real, reproducible Playwright finding while testing this**: a
+force-clicked tool-select immediately after a freshly-mounted
+whiteboard canvas can silently fail to register the following
+mouse-drag as a real element — `getSceneElements()` comes back empty
+even though the "Saved" indicator still appears (an unrelated
+`appState` change, e.g. tool selection, is enough to trigger a save).
+A real, non-forced click anywhere in the toolbar first reliably avoids
+this. The existing "page links" test already did this by coincidence
+(it always clicks "Link selection to page" — which produces the
+"select an element first" alert — before drawing); the same warm-up
+click was added to the new thumbnail test after this was traced to be
+the actual, load-bearing difference between a flaky and a reliable
+draw-then-verify sequence, not a red herring.
+
 ## Known Gaps / Deferred Scope
 
 Explicitly not implemented this session, and not silently stubbed:
@@ -351,9 +400,6 @@ Explicitly not implemented this session, and not silently stubbed:
 - **Template gallery** (built-in templates, categories, picker, user
   templates). `whiteboards.is_template`/`template_category` columns
   exist in the schema for this, unused so far.
-- **Whiteboard thumbnails** — the embedded block's preview card and the
-  Whiteboards home screen's cards both currently show a fixed icon, not
-  a rendered preview of the actual scene.
 
 ## Testing
 
@@ -362,15 +408,18 @@ Explicitly not implemented this session, and not silently stubbed:
   `whiteboard_id` and `page_id`), `src/db/__tests__/migration0008.test.ts`
   (7 tests — fresh apply, idempotence, mime-type CHECK, unknown-owner
   rejection, cascade delete, cross-whiteboard dedup),
-  `src/repositories/__tests__/whiteboardRepository.test.ts` (19 tests —
-  full CRUD, hash-deduplicated saves, favorite/trash/restore, manual +
-  automatic revision policy including the "already up to date" and
-  "interval not yet elapsed" branches, `whiteboard_files` save/list/
-  upsert/cascade, and `linkPageWhiteboard` insert/upsert),
-  `src/lib/whiteboard/__tests__/pageLink.test.ts` (5 tests — valid
-  link, null/undefined/empty, external URL rejection, unsafe scheme
-  rejection, malformed URI rejection).
-- **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 12 tests): empty
+  `src/db/__tests__/migration0009.test.ts` (3 tests — fresh apply with
+  existing rows defaulting to `NULL`, idempotence, store/retrieve a
+  data URL), `src/repositories/__tests__/whiteboardRepository.test.ts`
+  (28 tests — full CRUD, hash-deduplicated saves, favorite/trash/restore,
+  manual + automatic revision policy including the "already up to date"
+  and "interval not yet elapsed" branches, `whiteboard_files` save/list/
+  upsert/cascade, `linkPageWhiteboard` insert/upsert, and
+  `saveWhiteboardThumbnail` store/retrieve/not-found/leaves-`updated_at`
+  branches), `src/lib/whiteboard/__tests__/pageLink.test.ts` (5 tests —
+  valid link, null/undefined/empty, external URL rejection, unsafe
+  scheme rejection, malformed URI rejection).
+- **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 14 tests): empty
   state → create → real canvas renders; drawing a shape, navigating
   away, and reopening the whiteboard (autosave round-trip); favorite +
   move-to-trash updates the home view; Trash tab empty state + restore;
@@ -382,10 +431,13 @@ Explicitly not implemented this session, and not silently stubbed:
   error when nothing is selected, then linking a drawn element to a
   real page via the picker); a real clipboard-pasted image persisted
   through the attachment pipeline and surviving a full unmount/remount
-  of the editor view; **the network audit** (drawing two shapes and
-  typing non-ASCII text, asserting zero external requests) — this is
-  the definitive verification for this entire dependency's
-  offline-safety claim.
+  of the editor view; a locally-rendered PNG thumbnail (a real
+  `data:image/png;base64,...`, not a placeholder) replacing the fixed
+  icon after drawing and navigating away, and an untouched whiteboard
+  keeping the fixed icon rather than a blank image; **the network
+  audit** (drawing two shapes and typing non-ASCII text, asserting zero
+  external requests) — this is the definitive verification for this
+  entire dependency's offline-safety claim.
 - **Playwright** (`e2e/whiteboardBlock.spec.ts`, WebKit, 2 tests): the
   slash menu inserts the block, "Create new whiteboard" leads to
   opening the real full editor from the preview card; a second block on

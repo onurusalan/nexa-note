@@ -28,7 +28,13 @@ migration was needed — see
 added `whiteboards`, `whiteboard_revisions`, and `page_whiteboards`**
 (migration `0007_whiteboards`, fully additive) for offline Miro-like
 whiteboards — see
-[WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md).
+[WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md). **A later
+session added `whiteboard_files`** (migration `0008_whiteboard_files`,
+fully additive) mapping a whiteboard's local pasted/dropped images to
+physical files stored through the same attachment-import pipeline, and
+**added a nullable `thumbnail_data_url` column to `whiteboards`**
+(migration `0009_whiteboard_thumbnails`, a plain `ADD COLUMN`) caching
+a small locally-rendered PNG preview of the whiteboard's scene.
 `application_settings` and `search_index` remain design-only, not yet
 created by any migration.
 

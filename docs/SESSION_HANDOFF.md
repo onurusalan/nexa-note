@@ -4,152 +4,231 @@ This file tracks cross-session state for autonomous continuation. It must
 never contain secrets, database contents, page text, attachment paths, or
 other user content — only repository/process state.
 
-## Current status (2026-07-19, whiteboard and document studio session)
+## Current status (2026-07-19, whiteboard product flow completion session)
 
 - **Branch:** `main` (no remote configured — local-only repository)
 - **Working tree:** clean immediately after each commit below
-- **Starting HEAD this session:** `57a6cb9` ("Update session handoff for
-  stabilization and attachment redesign slices") — verified against
-  real `git log`, not trusted from the previous handoff's prose alone.
-  Confirmed exactly 3 commits existed between `6be1109..57a6cb9`,
-  resolving the previous report's own request to double-check that
-  count.
-- **HEAD after this session so far:** `53a87a8` ("Add NexaNote offline
-  whiteboards (core)")
-- **Commits from before this session (context):**
-  1–5. Version history, theme, workspace preferences, editor blocks,
-     local audio notes (see `git log` for exact messages).
-  6. "Add NexaNote offline audio transcription"
-  7. "Update session handoff for offline audio transcription slice"
-  8. "Stabilize NexaNote offline transcription"
-  9. "Fix NexaNote panels dialogs and menus; redesign attachment blocks"
-  10. "Update session handoff for stabilization and attachment redesign slices"
-- **Commits from this session:**
-  11. "Harden NexaNote transcription runtime safety"
-  12. "Update session handoff after transcription safety gate"
-  13. "Add NexaNote offline whiteboards (core)"
+- **Starting HEAD this session:** `03377c3` ("Update session handoff
+  after the whiteboard core slice") — verified via real `git log`
+  before any change, per this session's own explicit instruction.
+- **HEAD after this session:** `12d51a4` ("Add 5 built-in whiteboard
+  templates")
+- **Commits from before this session (context):** everything through
+  `53a87a8` ("Add NexaNote offline whiteboards (core)") and
+  `03377c3` — see `git log` for the full list; summarized in this
+  file's prior revision (recoverable via `git log -p -- docs/SESSION_HANDOFF.md`
+  if ever needed).
+- **Commits from this session** (8, one per priority slice, in order):
+  1. `a12eb07` "Add whiteboard Trash tab with restore and permanent delete"
+  2. `fa64fa8` "Connect whiteboard canvas theme to NexaNote's theme store"
+  3. `f1df9b1` "Add offline whiteboard export and import"
+  4. `7676b50` "Add page-link support to whiteboards"
+  5. `0df7587` "Add attachment-backed local images to whiteboards"
+  6. `4845c82` "Add embedded whiteboard block to normal pages"
+  7. `89b6dd7` "Add local thumbnails for the whiteboard home screen"
+  8. `12d51a4` "Add 5 built-in whiteboard templates"
 
 This session started by re-verifying repo state from scratch: confirmed
-HEAD, clean tree, no remote, no concurrent process, and ran the full
-baseline gate suite against the tree exactly as the prior session left
-it — all green: 98 Rust, 584 Vitest, 83 Playwright.
+HEAD, clean tree, no remote, no concurrent process, and read
+`docs/SESSION_HANDOFF.md` before any code change, per the directive's
+own explicit instruction. Baseline gates before this session's first
+change: 101 Rust, 613 Vitest (post-slice-4 baseline; see below), 95
+Playwright.
 
-## Slice 1 — Transcription runtime safety gate (commit 11)
+## Slice 1 — Whiteboard Trash UI (commit `a12eb07`)
 
-Reviewed the prior session's crash fix (DB-lock restructuring,
-in-flight guard, permission timeout, autorelease pool, file pre-flight)
-— all confirmed still correct and in place. Added real interactive
-cancellation on top of it:
+`WhiteboardRepository` already had `listTrashedWhiteboards`/
+`restoreFromTrash`/`deletePermanently` from the core slice — this only
+added the UI: a `Boards`/`Trash` tab pair on `WhiteboardsHomeView`
+(`role="tablist"`/`"tab"`/`"tabpanel"`), a `TrashedWhiteboardCard` with
+Restore and Delete-permanently (behind a real `ConfirmationDialog`,
+`role="alertdialog"`), and empty-state handling for both tabs.
 
-- Swift: a thread-safe `TaskRegistry` in `SpeechBridge.swift` maps a
-  per-call operation id to the live `SFSpeechRecognitionTask`; new
-  `speech_cancel_transcription(operation_id)` cancels it from a
-  different Rust thread than the one blocked waiting on the result.
-  Reuses the existing duplicate-callback guard rather than adding new
-  race-prone logic.
-- Rust: `SpeechState` now tracks an operation id + `cancel_requested`
-  flag per in-flight attachment; new `cancel_transcription` command;
-  `transcribe_audio_attachment_with` distinguishes a user-cancelled
-  operation (`transcription_cancelled`, nothing written) from an
-  ordinary `transcription_failed`.
-- Frontend: a Cancel button appears during `processing`; on success the
-  state machine returns to `ready`, not `failed`.
-- **Deliberately not added**: a separate "health check" function
-  (`check_speech_support` already performs a real runtime call before
-  Transcribe is ever enabled — a second check would duplicate it
-  without adding coverage, and the bridge is statically linked so there
-  is no "failed to load" scenario beyond what that call already
-  exercises), and an out-of-process helper (no real native fault has
-  been confirmed to justify that scope — see
-  `docs/TRANSCRIPTION_CRASH_ANALYSIS.md` "Addendum").
-- **Tests**: 19 Rust (+3, 101 total), 585 Vitest (+1), 84 Playwright
-  (+1) — including a real click-through Playwright test
-  (`?transcribeDelayMs=60000`) of the new Cancel button.
-- **Gates**: typecheck/lint/fmt/clippy clean; `npm run tauri build
-  -- --debug` succeeded; `nm` on the built binary confirmed
-  `_speech_cancel_transcription` is present.
+- **Tests**: Playwright coverage for the empty state, listing a
+  trashed whiteboard, restore, and permanent delete requiring
+  confirmation.
+- **Gates**: typecheck/lint/fmt/clippy clean; full suite green.
 
-## Slice 2 — Offline whiteboards, core (commit 13)
+## Slice 2 — Theme integration (commit `fa64fa8`)
 
-**Dependency, installed and audited for real** (a previous session only
-ran `npm view` metadata — not verification): `@excalidraw/excalidraw@^0.18.1`,
-MIT, React-19-compatible. Real findings from actually installing and
-building:
+`WhiteboardEditorView` reads `useThemeStore((s) => s.resolved)` — the
+same value every other themed surface in the app already uses — and
+passes it straight through as `<Excalidraw theme={...}>`. No second
+theme source of truth: nothing here reads `localStorage` or
+`matchMedia` independently.
 
-- `npm audit` flags 9 vulnerabilities, all inside
-  `@excalidraw/mermaid-to-excalidraw` (an unused "text to diagram"
-  sub-feature) — not fixed via `--force` since that would downgrade
-  Excalidraw itself to patch a code path this app never reaches.
-- Confirmed via a real `npm run build` that the mermaid feature is a
-  genuine lazy `import()`, code-split into dozens of separate chunks,
-  never loaded during normal whiteboard use.
-- **The real, decisive verification**: a Playwright network audit that
-  specifically exercises the Text tool with non-ASCII (Turkish) input
-  (the most likely trigger for a font-fallback network fetch) —
-  **zero external requests occur.** This is the test that actually
-  answers "is this safe to ship offline," not the metadata checks
-  around it.
+- **Tests**: a Playwright test toggling the app's theme in Settings
+  while a whiteboard editor is open, asserting the canvas follows live
+  without a reload.
 
-**Built**: migration `0007_whiteboards` (`whiteboards`,
-`whiteboard_revisions`, `page_whiteboards` — fully additive), a
-`WhiteboardRepository` (full CRUD, hash-deduplicated saves, manual +
-automatic revision policy with a 5-minute minimum interval), a
-Whiteboards home view (list/favorites/create/favorite-toggle/trash)
-reachable from the sidebar, and a full-page canvas editor
-(`/whiteboards/:id`) with 1.5s-debounced autosave and a
-flush-on-navigate-away guarantee. Lazy-loaded via `React.lazy()` so
-Excalidraw's bundle is never parsed on ordinary startup.
+## Slice 3 — Export/import (commit `f1df9b1`)
 
-**Tests**: 8 new Vitest migration tests, 15 new Vitest repository
-tests, 4 new Playwright tests (`e2e/whiteboards.spec.ts`) — empty
-state → create → real canvas; draw → autosave → reload; favorite +
-trash; the network audit described above.
+`src/lib/whiteboard/whiteboardExportImport.ts`: export as `.excalidraw`
+JSON (`serializeAsJSON(..., "local")`), PNG and SVG (`exportToBlob`/
+`exportToSvg`), all via a `Blob` + `<a download>` object-URL pattern —
+no Tauri `dialog`/`fs` capability added. Import via `loadFromBlob`
+(Excalidraw's own schema validation/normalization), with typed
+`too_large`/`invalid`/`success` results.
 
-**Explicitly not built this slice** (see
-`docs/WHITEBOARD_ARCHITECTURE.md` "Known Gaps" for the full list):
-embedded-in-page whiteboard block, template gallery, export/import,
-page-links inside a whiteboard, attachment-backed local image
-insertion, and a Trash-browsing UI (the backend supports restore; no
-UI surfaces it yet).
+- **Real bug found and fixed**: `WhiteboardEditorView.tsx` (eagerly
+  imported by `AppRoutes.tsx`) initially imported this module and
+  `CaptureUpdateAction` statically, defeating `WhiteboardCanvas`'s
+  `React.lazy()` guarantee and breaking Vitest (`roughjs/bin/rough`
+  resolution error, since Node/Vitest's ESM resolution is stricter than
+  a real browser's). Fixed by converting to dynamic
+  `await import(...)` inside the handler functions.
+- **Tests**: 3 Playwright tests reading back real downloaded file
+  content (`.excalidraw`, PNG, SVG) and real import (valid + corrupt
+  file).
 
-**Gates**: typecheck/lint/fmt/clippy clean; `cargo test` 101 passing
-(no Rust change this slice, confirmed unchanged); `npm run test -- --run`
-608 passing; `npx playwright test` 88 passing; `npm run build` and
-`npm run tauri build -- --debug` both succeeded (the migration made a
-native/Tauri-relevant build required per this project's own policy).
+## Slice 4 — Page links (commit `7676b50`)
 
-## Real finding for the next session: no LibreOffice on this machine
+An element can link to an existing NexaNote page via
+`nexanote://page/<uuid>` stored on the element's own `.link` field
+(`src/lib/whiteboard/pageLink.ts`), selected through
+`PageLinkPickerDialog` (titles only, never raw UUIDs). `onLinkOpen`
+always calls `event.preventDefault()`; only a recognized internal link
+navigates (`flush()` first, then `navigate`) — any external URL or
+unsafe scheme (`javascript:`, `file:`) is never auto-opened.
 
-Checked directly: `/Applications/LibreOffice.app` does not exist, and
-`soffice` is not on `PATH`. **DOC/DOCX→PDF conversion cannot be
-end-to-end tested in this environment even if implemented.** This
-should shape the next session's Document Tools ordering: build the
-PDF-only tools (merge/split/reorder/rotate/images↔PDF — no external
-dependency, fully self-contained and testable here) before attempting
-LibreOffice-dependent conversion, which can only be implemented +
-documented with an honest "not verified in this environment" caveat,
-or skipped in favor of PDF-only tools entirely.
+- **Real bug found and fixed**: reading
+  `ExcalidrawImperativeAPI.getAppState().selectedElementIds` fresh at
+  the moment an external (non-canvas) toolbar button is clicked
+  reliably returned an empty object, even with an element visibly
+  selected — clicking outside Excalidraw's own DOM appears to clear its
+  internal selection before the external handler runs. Fixed by
+  tracking selection reactively via the existing `onChange` callback
+  into a ref, read from the ref instead of querying the API fresh.
+- **Also found**: a Playwright bounding-box staleness bug (capturing
+  `canvas.boundingBox()` after a layout-shifting alert appears computes
+  stale coordinates for the next mouse action) — fixed by capturing the
+  box once, before any layout-shifting interaction.
+- **Tests**: `src/lib/whiteboard/__tests__/pageLink.test.ts` (5 unit
+  tests, deliberately its own dependency-free module so a plain Vitest
+  test never pulls in Excalidraw's runtime), 1 Playwright test.
+
+## Slice 5 — Attachment-backed local images (commit `0df7587`)
+
+Excalidraw's own `serializeAsJSON(..., "database")` strips `files`
+entirely by design — a pasted/dropped image would previously vanish on
+reload. Migration `0008_whiteboard_files` adds a small
+`whiteboard_files` table: `(whiteboard_id, file_id) -> relative_path`
+(plus mime/size/hash/dimensions). `persistWhiteboardImageFile` invokes
+the same Rust `import_attachment_from_bytes` command every other
+attachment uses (shared hashing/validation/dedup), bypassing
+`attachmentService.ts` since that module requires a `pageId`.
+`loadWhiteboardFiles` resolves stored files back into
+`initialData.files` via `resolveAttachmentDisplayUrl` (the same
+`convertFileSrc` mechanism `ImageBlock.tsx` uses).
+
+- **Deliberately not done**: widening the existing page-owned
+  `attachments` table to also accept a whiteboard owner — a
+  dedicated small additive table was judged lower-risk than loosening
+  an already-shipped, heavily-tested table's constraints.
+- **Tests**: 7 new migration tests, repository save/list/upsert/cascade
+  tests, 1 Playwright test (real clipboard-pasted image surviving a
+  full editor unmount/remount).
+
+## Slice 6 — Embedded whiteboard block (commit `4845c82`)
+
+A new `whiteboardNote` block (`content: "none"`, slash menu:
+"Whiteboard") stores only a `whiteboardId` prop — never renders
+Excalidraw inline. Before attachment: **Create new whiteboard** /
+**Choose existing…** (`WhiteboardPickerDialog`, titles only). After:
+a lightweight static preview card opening the real, already-lazy
+full editor on click, plus **Change whiteboard**.
+`WhiteboardRepository.linkPageWhiteboard` records the link in
+`page_whiteboards` (migration 0007) as a reverse index only — the
+block's own prop drives rendering.
+
+- **Tests**: `e2e/whiteboardBlock.spec.ts` (2 Playwright tests): slash
+  menu insert → create → open real editor; a second block on the same
+  page choosing the first block's whiteboard instead of duplicating.
+
+## Slice 7 — Thumbnails (commit `89b6dd7`)
+
+Migration `0009_whiteboard_thumbnails` adds a nullable
+`thumbnail_data_url TEXT` column (plain `ADD COLUMN`, no rebuild).
+`src/lib/whiteboard/whiteboardThumbnail.ts` renders a small PNG via
+Excalidraw's own `exportToBlob` (`maxWidthOrHeight: 320`), read back as
+a data URL via `FileReader`. Generation is awaited before the explicit
+"Back to Whiteboards" navigation (guaranteeing the home screen's next
+fetch sees it fresh) with a best-effort fallback on unmount for other
+exit paths. Replaces the fixed icon on home-screen cards (Boards and
+Trash) and the embedded block's preview.
+
+- **Real, reproducible Playwright finding**: a force-clicked tool-select
+  immediately after a freshly-mounted whiteboard canvas can silently
+  fail to register the following mouse-drag as a real element —
+  `getSceneElements()` comes back empty even though the "Saved"
+  indicator still appears (an unrelated `appState` change is enough to
+  trigger a save). Traced empirically (not theoretically) across
+  several isolated repro attempts; a real, non-forced click anywhere in
+  the toolbar first reliably avoids it. Documented in
+  `docs/WHITEBOARD_ARCHITECTURE.md` "Thumbnails" so future tests reuse
+  the same warm-up pattern instead of rediscovering it.
+- **Tests**: 3 new migration tests, repository store/retrieve/
+  not-found/`updated_at`-unchanged tests, 2 Playwright tests (real PNG
+  data URL after drawing + navigating away; fixed icon preserved for an
+  untouched whiteboard).
+
+## Slice 8 — Built-in templates (commit `12d51a4`)
+
+`src/lib/whiteboard/templates.ts`: exactly 5 curated templates (Kanban
+Board, SWOT Analysis, Retrospective, Mind Map, Flowchart Starter) —
+deliberately not a rushed 20-item gallery, per the directive's explicit
+instruction. Each is a real pre-arranged layout (columns/quadrants/
+connected shapes with labels), built as plain data with no
+`@excalidraw/excalidraw` dependency at all — Excalidraw's own
+`restore()` (already called internally whenever any scene loads) fills
+in every element property not specified. Picking one creates an
+ordinary new whiteboard (`is_template = 0`) via the existing
+`createWhiteboard(title, sceneJson)`, not a reference to a template
+row — `is_template`/`template_category` remain reserved for a possible
+future "save my own board as a template" feature.
+
+- **Tests**: `src/lib/whiteboard/__tests__/templates.test.ts` (5 tests
+  — count between 4–6, unique ids, valid sceneJson with >1 element,
+  unique element ids, positive dimensions), 2 repository round-trip
+  tests, 1 Playwright test (picker lists 4–6 items, selecting one opens
+  the real editor).
+
+## Final validation gate (run after all 8 slices)
+
+- `npx vitest run`: **58 test files, 640 tests, all passing.**
+- `npx playwright test`: **101 tests, all passing.**
+- `npm run lint`: clean.
+- `npx tsc --noEmit`: clean.
+- `cargo fmt --check`: clean.
+- `cargo clippy --all-targets --all-features -- -D warnings`: clean.
+- `cargo test` (from `src-tauri/`): **101 passing** (no Rust file was
+  touched this session — every whiteboard feature this session added
+  is pure TypeScript/React plus the existing, unmodified
+  `import_attachment_from_bytes` Rust command).
+- `npm run build`: succeeded.
+- `npm run tauri build -- --debug`: succeeded (real `.app`/`.dmg`
+  produced) — run because this session added two new migrations
+  (`0008`, `0009`), matching this project's own established policy of
+  requiring a real Tauri build whenever the schema changes.
 
 ## Explicitly NOT started this session
 
-Deliberately not attempted, each being an independent multi-hour
-undertaking that would risk an unfinished/rushed result if squeezed in:
-
-- **Whiteboard templates** (a 20-template gallery, categories, picker,
-  user templates) — the brief calls this mandatory, but doing it
-  properly ("clear sections, useful starter labels, logical spacing,"
-  not just a title on an empty canvas) for even a handful of templates
-  is substantial design + implementation work on its own.
-- **Embedded whiteboard block**, **export/import**, **page-links in
-  whiteboards** — see `docs/WHITEBOARD_ARCHITECTURE.md` "Known Gaps."
+- **User-saved templates** (turning one of your own whiteboards into a
+  reusable template, as opposed to the 5 static built-in ones) —
+  `whiteboards.is_template`/`template_category` exist in the schema for
+  this, unused so far.
 - **Document Tools** (PDF merge/split/reorder/rotate/images↔PDF,
-  DOC/DOCX→PDF, PDF→DOCX) — nothing built yet; see the LibreOffice
-  finding above for how to sequence it.
+  DOC/DOCX→PDF, PDF→DOCX) — explicitly out of scope per this session's
+  directive ("without starting Document Tools yet"). See the prior
+  session's LibreOffice finding (`/Applications/LibreOffice.app` does
+  not exist on this machine, `soffice` not on `PATH`) for how to
+  sequence that work when it's picked up: PDF-only tools first, since
+  DOC/DOCX conversion cannot be end-to-end tested in this environment.
 - **Page export** (PDF/DOCX/Markdown/HTML/plain text/NexaNote JSON).
 - **Editor productivity items** (Tab/indent, alignment, focus mode,
   find/replace, table of contents, page metrics) — independent of
-  everything else above; a reasonable smaller first move for a future
-  session if a lower-risk slice is preferred.
+  everything whiteboard-related; a reasonable smaller first move for a
+  future session.
 
 Do not re-attempt the custom callout block — see
 `docs/EDITOR_ARCHITECTURE.md`/`docs/EDITOR_FEATURE_AUDIT.md` for the
@@ -161,7 +240,7 @@ prior reverts.
 ```
 cd /Users/macbook/Desktop/Projects/Nexa-Note
 git status --short   # should be clean
-git log -10 --oneline
+git log -12 --oneline
 npm run typecheck && npm run lint && cargo test && npm run test -- --run && npx playwright test
 ```
 
@@ -172,9 +251,9 @@ npm run typecheck && npm run lint && cargo test && npm run test -- --run && npx 
 - No git remote configured — nothing has been or will be pushed
 - No destructive git operations were used this session
 - `src-tauri/target/` contains a real debug build + `.app`/`.dmg` from
-  this session's `npm run tauri build -- --debug` verification runs —
+  this session's `npm run tauri build -- --debug` verification run —
   gitignored, not staged, harmless to leave or delete
 - No background/native process was left running by this session
-- No dependency was installed beyond `@excalidraw/excalidraw` (real
-  `npm install`, documented above) — no other new runtime dependency
-  was added to `package.json`/`Cargo.toml`
+- No new npm package, crate, or Tauri capability was added this
+  session — every slice reused `@excalidraw/excalidraw` (already
+  installed) and existing Tauri/attachment infrastructure

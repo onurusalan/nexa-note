@@ -348,36 +348,58 @@ phases build on earlier phases' schema and architecture.
   present) + 2 existing Playwright tests updated to expect "Table" in
   the slash menu.
 
-## Phase J — Offline Whiteboards (Core) — **partially complete**
+## Phase J — Offline Whiteboards — **complete except user-saved templates**
 
 - **Goal**: a real, offline, Miro-like infinite canvas — full-page
   whiteboards with create/draw/autosave/favorite/trash, verified to
-  make zero network requests even with non-ASCII text rendering.
+  make zero network requests even with non-ASCII text rendering — plus
+  the full surrounding product flow: Trash UI, live theme integration,
+  export/import, page-links, local images, an embedded page block,
+  thumbnails, and built-in templates.
 - **Included**: `@excalidraw/excalidraw` installed and audited for real
   (see [DEPENDENCIES.md](DEPENDENCIES.md) and
-  [WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md)); migration
+  [WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md)); migrations
   `0007_whiteboards` (`whiteboards`, `whiteboard_revisions`,
-  `page_whiteboards`); a `WhiteboardRepository` (full CRUD, hash-
-  deduplicated saves, manual + automatic revision policy); a
-  Whiteboards home view (list/favorites/create/favorite-toggle/trash)
-  reachable from the sidebar; a full-page canvas editor with debounced
-  autosave and a flush-on-navigate-away guarantee; lazy-loaded so
-  Excalidraw's bundle is never parsed unless a whiteboard is opened.
-- **Explicitly not included this slice** (see
+  `page_whiteboards`), `0008_whiteboard_files` (local image metadata),
+  `0009_whiteboard_thumbnails` (cached PNG preview column); a
+  `WhiteboardRepository` (full CRUD, hash-deduplicated saves, manual +
+  automatic revision policy, favorite/trash/restore/permanent-delete,
+  local-file save/list, page-block linking, thumbnail save); a
+  Whiteboards home view with a Boards/Trash tab pair, a "New from
+  template" picker, and rendered thumbnails; a full-page canvas editor
+  with debounced autosave, flush-on-navigate-away, live theme
+  following, export (`.excalidraw`/PNG/SVG) and schema-validated
+  import, page-linking (`nexanote://page/<uuid>`), and
+  attachment-pipeline-backed local images; an embedded `whiteboardNote`
+  page block (create/choose existing, lightweight preview, open full
+  editor); 5 built-in starter templates (Kanban Board, SWOT Analysis,
+  Retrospective, Mind Map, Flowchart Starter). Lazy-loaded throughout so
+  Excalidraw's bundle is never parsed unless a whiteboard is actually
+  opened.
+- **Explicitly not included** (see
   [WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md#known-gaps--deferred-scope)):
-  the embedded-in-page whiteboard block, the template gallery, export/
-  import, page-links inside a whiteboard, local image insertion via the
-  attachment pipeline, and a Trash-browsing UI (the repository/backend
-  support restore; no UI surfaces it yet).
+  saving one of your own whiteboards as a reusable user template.
+  `whiteboards.is_template`/`template_category` exist in the schema for
+  this, unused so far.
 - **Main files/modules**: `src/db/migrations/0007_whiteboards.ts`,
+  `0008_whiteboard_files.ts`, `0009_whiteboard_thumbnails.ts`,
   `src/domain/whiteboard.ts`, `src/repositories/whiteboardRepository.ts`,
   `src/hooks/useWhiteboards.ts`, `src/hooks/useWhiteboardAutosave.ts`,
-  `src/components/whiteboard/WhiteboardCanvas.tsx`,
+  `src/components/whiteboard/` (`WhiteboardCanvas.tsx`,
+  `PageLinkPickerDialog.tsx`, `WhiteboardPickerDialog.tsx`,
+  `TemplatePickerDialog.tsx`), `src/lib/whiteboard/` (`pageLink.ts`,
+  `whiteboardExportImport.ts`, `whiteboardImages.ts`,
+  `whiteboardThumbnail.ts`, `templates.ts`),
+  `src/lib/blocks/whiteboardBlock.tsx`,
   `src/views/WhiteboardsHomeView.tsx`, `src/views/WhiteboardEditorView.tsx`.
-- **Database changes**: migration `0007_whiteboards` (additive only).
-- **Tests**: 8 new Vitest migration tests, 15 new Vitest repository
-  tests, 4 new Playwright tests (`e2e/whiteboards.spec.ts`) including a
-  real network-request audit with non-ASCII text entry.
+- **Database changes**: migrations `0007`/`0008`/`0009` (all additive
+  only — `0008` a new table, `0009` a single nullable `ADD COLUMN`).
+- **Tests**: 18 Vitest migration tests (0007/0008/0009), 27 Vitest
+  repository tests, 5 Vitest `pageLink` tests, 5 Vitest `templates`
+  tests, 15 Playwright tests across `e2e/whiteboards.spec.ts` and
+  `e2e/whiteboardBlock.spec.ts` — including a real network-request
+  audit with non-ASCII text entry, a real clipboard-pasted image
+  surviving a full editor remount, and a real rendered PNG thumbnail.
 
 ## Phase I — Stabilization and Attachment Block Redesign — **complete**
 

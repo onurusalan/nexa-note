@@ -124,6 +124,14 @@ props (`isCollaborating`, `onPointerUpdate`) are ever passed —
 Excalidraw has no backend of its own, so omitting them means no code
 path can make a live-share call.
 
+**A later session** built out the remaining whiteboard product flow
+(Trash UI, theme integration, export/import, page-links, local images,
+an embedded page block, thumbnails, built-in templates — see
+[WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md)) entirely on
+top of this same dependency and existing Tauri/attachment
+infrastructure — **no new npm package, crate, Tauri capability, or
+build-time toolchain requirement was added.**
+
 ## Native Speech Bridge (No New Package — a Build-Time Toolchain Dependency)
 
 Offline audio transcription (see

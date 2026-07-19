@@ -669,9 +669,22 @@ function TranscriptionPanel({
 
   if (transcription.state === "processing") {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground" role="status" aria-live="polite">
-        <Loader2 className="nn-spin" size={14} aria-hidden="true" />
-        Transcribing on-device… this can take a while for longer recordings.
+      <div
+        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground"
+        role="status"
+        aria-live="polite"
+      >
+        <span className="flex items-center gap-2">
+          <Loader2 className="nn-spin" size={14} aria-hidden="true" />
+          Transcribing on-device… this can take a while for longer recordings.
+        </span>
+        <button
+          type="button"
+          className="shrink-0 rounded px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={() => void transcription.cancel()}
+        >
+          Cancel
+        </button>
       </div>
     );
   }

@@ -106,6 +106,8 @@ export function toUserMessage(error: unknown): string {
         return "This transcript could not be found.";
       case "TRANSCRIPTION_ALREADY_IN_PROGRESS":
         return "This audio is already being transcribed.";
+      case "TRANSCRIPTION_CANCELLED":
+        return "Transcription was cancelled.";
       default:
         return "Something went wrong.";
     }

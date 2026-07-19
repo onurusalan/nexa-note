@@ -46,6 +46,7 @@ pub fn run() {
             speech::check_speech_support,
             speech::request_speech_authorization,
             speech::transcribe_audio_attachment,
+            speech::cancel_transcription,
             speech::get_transcript_for_attachment,
             speech::update_transcript_text,
             speech::delete_transcript,

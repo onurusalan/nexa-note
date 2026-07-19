@@ -41,6 +41,8 @@ export interface UseTranscriptionResult {
   setLanguageCode: (code: string) => void;
   /** Begins (or re-runs) transcription for the current language. */
   transcribe: () => Promise<void>;
+  /** Only valid while `processing` — asks the native task to stop; returns to `ready` on success, never writes a transcript. */
+  cancel: () => Promise<void>;
   /** Only valid from `conflict` — discards the existing edited transcript and retranscribes. */
   confirmReplace: () => Promise<void>;
   /** Only valid from `conflict` — keeps the existing edited transcript, returns to `completed`. */
@@ -121,11 +123,29 @@ export function useTranscription(
         setState("conflict");
         return;
       }
+      if (err instanceof AppError && err.code === "TRANSCRIPTION_CANCELLED") {
+        // User-initiated cancellation, not a failure — nothing was
+        // written, the audio and any prior transcript are untouched.
+        setState("ready");
+        return;
+      }
       logDevError("useTranscription.transcribe", err);
       setErrorMessage(toUserMessage(err));
       setState("failed");
     }
   }, [attachmentId, languageCode, transcriptRepository]);
+
+  const cancel = useCallback(async () => {
+    if (!attachmentId || state !== "processing") return;
+    try {
+      await transcriptRepository.cancelTranscription(attachmentId);
+    } catch (err) {
+      // Best-effort — the operation may have already finished, or the
+      // command itself failed; either way, the UI shouldn't get stuck
+      // in `processing` forever waiting for a cancel that won't land.
+      logDevError("useTranscription.cancel", err);
+    }
+  }, [attachmentId, state, transcriptRepository]);
 
   const transcribe = useCallback(async () => {
     if (state === "permission_needed") {
@@ -204,6 +224,7 @@ export function useTranscription(
     languageCode,
     setLanguageCode,
     transcribe,
+    cancel,
     confirmReplace,
     keepExisting,
     saveEdit,

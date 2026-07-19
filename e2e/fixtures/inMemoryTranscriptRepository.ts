@@ -2,6 +2,7 @@ import type { TranscriptRepository } from "../../src/repositories/transcriptRepo
 import {
   AttachmentNotFoundError,
   OfflineRecognitionUnavailableError,
+  TranscriptionCancelledError,
   TranscriptNotFoundError,
   TranscriptUserEditedConflictError,
 } from "../../src/domain/errors";
@@ -15,16 +16,25 @@ import type { AuthStatus, SpeechSupport, Transcript } from "../../src/domain/tra
  * deterministically. Configurable per test via the `options` the fixture
  * is constructed with — see `?transcriptionUnsupported=1` etc. in
  * `harnessMain.tsx` for how a spec selects a scenario.
+ *
+ * `transcribeDelayMs` + `cancelTranscription` simulate the real
+ * cancellation flow (`SpeechState`/`speech_cancel_transcription` on the
+ * Rust/Swift side) deterministically, without a real native task: a
+ * pending transcription can be interrupted by a matching
+ * `cancelTranscription` call before its delay elapses.
  */
 export function createInMemoryTranscriptRepository(options?: {
   supported?: boolean;
   authStatus?: AuthStatus;
   transcriptText?: string;
+  transcribeDelayMs?: number;
 }): TranscriptRepository {
   const supported = options?.supported ?? true;
   let authStatus: AuthStatus = options?.authStatus ?? "authorized";
   const transcriptText = options?.transcriptText ?? "This is a simulated on-device transcript.";
+  const transcribeDelayMs = options?.transcribeDelayMs ?? 0;
   const transcripts = new Map<string, Transcript>();
+  const pendingCancellers = new Map<string, () => void>();
   let counter = 0;
 
   function now(): string {
@@ -46,6 +56,21 @@ export function createInMemoryTranscriptRepository(options?: {
       const existing = transcripts.get(attachmentId);
       if (existing?.isUserEdited) throw new TranscriptUserEditedConflictError(attachmentId);
 
+      if (transcribeDelayMs > 0) {
+        let timer: ReturnType<typeof setTimeout>;
+        try {
+          await new Promise<void>((resolve, reject) => {
+            timer = setTimeout(resolve, transcribeDelayMs);
+            pendingCancellers.set(attachmentId, () => {
+              clearTimeout(timer);
+              reject(new TranscriptionCancelledError());
+            });
+          });
+        } finally {
+          pendingCancellers.delete(attachmentId);
+        }
+      }
+
       counter += 1;
       const created = existing?.createdAt ?? now();
       const record: Transcript = {
@@ -64,6 +89,10 @@ export function createInMemoryTranscriptRepository(options?: {
       };
       transcripts.set(attachmentId, record);
       return record;
+    },
+
+    async cancelTranscription(attachmentId: string): Promise<void> {
+      pendingCancellers.get(attachmentId)?.();
     },
 
     async getTranscriptForAttachment(attachmentId: string): Promise<Transcript | null> {

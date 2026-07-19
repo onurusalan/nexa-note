@@ -141,20 +141,16 @@ without a real device reproduction:
 
 ## What Was NOT Changed, and Why
 
-- **The bridge is still fully synchronous/blocking**, not restructured
-  into a streaming/cancellable async design. True mid-flight
-  cancellation from the UI (the checklist's "Allow cancellation" for an
-  in-progress operation) is **not implemented** — the only cancellation
-  path is the existing 300-second internal timeout inside
-  `speech_transcribe_file_sync` itself, which now correctly does not
-  hold the DB lock while waiting. Restructuring to a cancellable
-  streaming bridge is a materially larger architectural change (a new
-  callback-based Swift entry point, an async command surface, a
-  cancellation token threaded through Rust and the frontend) that was
-  judged out of scope for a stabilization slice — attempting it under
-  time pressure risked introducing new, less-understood bugs into
-  exactly the code path this session's job was to make safer. Flagged
-  here explicitly as a known gap, not silently dropped.
+- **The bridge is still fully synchronous/blocking** for the
+  transcription call itself (one `semaphore.wait()`), not restructured
+  into a streaming/async design with incremental progress. **Mid-flight
+  user cancellation, however, *is* implemented** — see the Addendum
+  below: a real `TaskRegistry`/`speech_cancel_transcription` path lets a
+  separate Rust thread cancel the live `SFSpeechRecognitionTask` any
+  time before it finishes, not just via the pre-existing 300-second
+  timeout. What's still true: there is no incremental/streaming
+  progress reporting, and cancellation is all-or-nothing (stop now),
+  not "pause"/"resume."
 - **No out-of-process sandboxing was added.** If the native `Speech`
   framework itself ever raises an uncaught Objective-C exception or
   corrupts memory internally, no amount of Rust-side `catch_unwind` can
@@ -181,6 +177,57 @@ without a real device reproduction:
 `src/components/editor/__tests__/AudioBlock.test.tsx` (`+1` test):
 
 - `disables Replace and Remove audio while a transcription is actively processing`
+
+## Addendum (Later Session) — Health Check, Cancellation, No Out-of-Process Helper
+
+A later session reviewed this fix and added real interactive
+cancellation. Three decisions worth recording explicitly:
+
+**1. "Health check before enabling Transcribe" — already covered, not
+duplicated.** `check_speech_support` (called by `useTranscription` on
+mount, before the "Transcribe audio" button is ever shown as usable) is
+already a real runtime call into the Speech framework
+(`supports_on_device`/`authorization_status`), not a cached or assumed
+value — if that call itself ever failed or threw, `useTranscription`'s
+existing catch path already sets state to `failed`, never `ready`.
+Adding a second, separate "health check" function would have
+duplicated this without adding real coverage: `NativeSpeechEngine` is a
+statically-linked library (compiled directly into the binary by
+`build.rs`), not a dynamically loaded/optional bridge, so there is no
+meaningful "the bridge failed to load, but the rest of the binary still
+works" scenario to guard against beyond what a real API call already
+exercises.
+
+**2. Interactive cancellation — implemented for real, not a fake
+button.** `native/SpeechBridge.swift` gained a thread-safe
+`TaskRegistry` mapping a per-call operation id to the real, live
+`SFSpeechRecognitionTask`; a new `speech_cancel_transcription(operation_id)`
+function looks up and calls `.cancel()` on it from a *different* Rust
+thread than the one blocked inside `speech_transcribe_file_sync`.
+Cancelling triggers the exact same `resultHandler` code path an
+ordinary recognition error already uses, so no new completion/race
+logic was needed — cancellation reuses the existing duplicate-callback
+guard rather than adding a second one. Rust's `SpeechState` now tracks
+an operation id and a `cancel_requested` flag per in-flight attachment,
+so `transcribe_audio_attachment_with` can distinguish "the user
+cancelled this" (`transcription_cancelled`, not written anywhere, UI
+returns to `ready`) from an ordinary `transcription_failed`. New
+command: `cancel_transcription(attachment_id)`. Verified: `nm` on the
+freshly built binary shows `_speech_cancel_transcription` present; 4
+new Rust tests (`cancel_transcription_with_*`,
+`was_cancel_requested_is_false_until_a_cancel_is_recorded`); a Vitest
+test and a Playwright test (`?transcribeDelayMs=60000`, real click of
+the new Cancel button, confirms return to the ready state with no
+transcript written) both pass.
+
+**3. No out-of-process helper was built.** Per the originating
+instruction ("do not spend the session constructing a complicated
+helper unless a real native fault is proven"), and since no such fault
+has been proven this session either (no new crash report exists),
+building process isolation now would be a disproportionate response
+to a bug (the DB-lock issue) that already fully explains the reported
+symptom. This remains the documented next step *if* a real native fault
+is ever confirmed via an actual crash report from the packaged app.
 
 ## Honest Summary
 

@@ -48,7 +48,8 @@ export type AppErrorCode =
   | "SPEECH_PERMISSION_DENIED"
   | "TRANSCRIPTION_FAILED"
   | "TRANSCRIPT_NOT_FOUND"
-  | "TRANSCRIPTION_ALREADY_IN_PROGRESS";
+  | "TRANSCRIPTION_ALREADY_IN_PROGRESS"
+  | "TRANSCRIPTION_CANCELLED";
 
 /**
  * Base class for all domain/repository errors. UI code (once built) is
@@ -457,6 +458,14 @@ export class TranscriptionFailedError extends AppError {
   constructor(reason: string, options?: { cause?: unknown }) {
     super("TRANSCRIPTION_FAILED", `Transcription failed: ${reason}`, options);
     this.name = "TranscriptionFailedError";
+  }
+}
+
+/** The user cancelled an in-progress transcription via `cancel_transcription` — a normal outcome, never a real failure. */
+export class TranscriptionCancelledError extends AppError {
+  constructor() {
+    super("TRANSCRIPTION_CANCELLED", "Transcription was cancelled");
+    this.name = "TranscriptionCancelledError";
   }
 }
 

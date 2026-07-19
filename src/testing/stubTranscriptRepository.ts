@@ -16,6 +16,7 @@ export function createStubTranscriptRepository(
       overrides.requestSpeechAuthorization ?? notImplemented("requestSpeechAuthorization"),
     transcribeAudioAttachment:
       overrides.transcribeAudioAttachment ?? notImplemented("transcribeAudioAttachment"),
+    cancelTranscription: overrides.cancelTranscription ?? notImplemented("cancelTranscription"),
     getTranscriptForAttachment:
       overrides.getTranscriptForAttachment ?? notImplemented("getTranscriptForAttachment"),
     updateTranscriptText: overrides.updateTranscriptText ?? notImplemented("updateTranscriptText"),

@@ -50,6 +50,7 @@ const recoveryRepository = createInMemoryRecoveryRepository(pages);
 const backupRepository = createInMemoryBackupRepository();
 const transcriptRepository = createInMemoryTranscriptRepository({
   supported: new URLSearchParams(window.location.search).get("transcriptionUnsupported") !== "1",
+  transcribeDelayMs: Number(new URLSearchParams(window.location.search).get("transcribeDelayMs") ?? "0"),
 });
 
 // Test-only seam: `?seedRecoveryDraft=1` pre-populates a recovery draft

@@ -7,7 +7,11 @@ import { createStubRepository } from "../../../testing/stubRepository";
 import { createStubAttachmentRepository } from "../../../testing/stubAttachmentRepository";
 import { createStubTranscriptRepository } from "../../../testing/stubTranscriptRepository";
 import { createAttachmentUri } from "../../../lib/attachmentUri";
-import { AttachmentNotFoundError, TranscriptUserEditedConflictError } from "../../../domain/errors";
+import {
+  AttachmentNotFoundError,
+  TranscriptionCancelledError,
+  TranscriptUserEditedConflictError,
+} from "../../../domain/errors";
 import type { AttachmentRepository } from "../../../repositories/attachmentRepository";
 import type { TranscriptRepository } from "../../../repositories/transcriptRepository";
 import type { Attachment } from "../../../domain/attachment";
@@ -408,5 +412,58 @@ describe("AudioBlock", () => {
     await waitFor(() => expect(screen.getByRole("group", { name: /transcript review/i })).toBeInTheDocument());
     expect(screen.getByRole("button", { name: /replace audio/i })).toBeEnabled();
     expect(screen.getByRole("button", { name: /remove audio block/i })).toBeEnabled();
+  });
+
+  it("clicking Cancel during processing calls cancelTranscription and returns to the ready state", async () => {
+    const attachmentRepository = createStubAttachmentRepository({
+      getAttachmentById: vi.fn().mockResolvedValue(makeAudioAttachment()),
+    });
+    let rejectTranscription: (err: unknown) => void = () => {};
+    const pending = new Promise<Transcript>((_resolve, reject) => {
+      rejectTranscription = reject;
+    });
+    const cancelTranscription = vi.fn().mockImplementation(async () => {
+      rejectTranscription(new TranscriptionCancelledError());
+    });
+    const transcriptRepository = createStubTranscriptRepository({
+      getTranscriptForAttachment: vi.fn().mockResolvedValue(null),
+      checkSpeechSupport: vi.fn().mockResolvedValue({
+        languageCode: "en-US",
+        supported: true,
+        authStatus: "authorized",
+      }),
+      transcribeAudioAttachment: vi.fn().mockReturnValue(pending),
+      cancelTranscription,
+    });
+    let editor: NexaNoteEditor | undefined;
+    renderWithAudio(
+      attachmentRepository,
+      (e) => {
+        editor = e;
+      },
+      transcriptRepository,
+    );
+    await waitFor(() => expect(editor).toBeDefined());
+
+    editor!.insertBlocks(
+      [{ type: "audioNote", props: { url: createAttachmentUri(ATTACHMENT_ID), name: "note.wav" } } as never],
+      editor!.document[0]!.id,
+      "after",
+    );
+    await waitFor(() => expect(document.querySelector("audio")).toBeInTheDocument());
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /toggle transcription panel/i }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^transcribe audio$/i })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /^transcribe audio$/i }));
+
+    await waitFor(() => expect(screen.getByText(/transcribing on-device/i)).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /^cancel$/i }));
+
+    expect(cancelTranscription).toHaveBeenCalledWith(ATTACHMENT_ID);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^transcribe audio$/i })).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("group", { name: /transcript review/i })).not.toBeInTheDocument();
   });
 });

@@ -16,6 +16,44 @@
 import Foundation
 import Speech
 
+/// Thread-safe registry mapping a caller-supplied operation id to the
+/// in-flight `SFSpeechRecognitionTask` it corresponds to — lets
+/// `speech_cancel_transcription` (called from a *different* Rust thread
+/// than the one blocked inside `speech_transcribe_file_sync`) cancel a
+/// specific real native task. `SFSpeechRecognitionTask.cancel()` itself
+/// is documented safe to call from any thread. See
+/// docs/TRANSCRIPTION_CRASH_ANALYSIS.md "Interactive Cancellation".
+private final class TaskRegistry {
+    static let shared = TaskRegistry()
+    private let lock = NSLock()
+    private var tasks: [String: SFSpeechRecognitionTask] = [:]
+
+    func register(_ operationId: String, _ task: SFSpeechRecognitionTask) {
+        lock.lock()
+        defer { lock.unlock() }
+        tasks[operationId] = task
+    }
+
+    func unregister(_ operationId: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        tasks.removeValue(forKey: operationId)
+    }
+
+    /// Returns `true` if a matching in-flight task was found and asked
+    /// to cancel. `false` means either the id is unknown or the
+    /// operation already finished — both are "nothing to cancel", not
+    /// an error.
+    func cancel(_ operationId: String) -> Bool {
+        lock.lock()
+        let task = tasks[operationId]
+        lock.unlock()
+        guard let task = task else { return false }
+        task.cancel()
+        return true
+    }
+}
+
 /// C-string ownership convention for every function below that returns a
 /// `UnsafeMutablePointer<CChar>?`: the returned pointer (when non-nil) was
 /// allocated with `strdup` and MUST be freed by the caller via
@@ -128,10 +166,15 @@ public func speechSupportsOnDevice(_ localeIdentifier: UnsafePointer<CChar>?) ->
 /// causes at the FFI boundary — see `speech_supports_on_device` for the
 /// pre-flight check callers should run first to give a specific,
 /// accurate user-facing message before ever attempting transcription.
+/// `operationId` is a caller-generated (Rust-side, per-call) opaque
+/// string used only to look up this call's task in `TaskRegistry` for
+/// cancellation — never persisted, never shown to the user, never
+/// reused across calls.
 @_cdecl("speech_transcribe_file_sync")
 public func speechTranscribeFileSync(
     _ filePath: UnsafePointer<CChar>?,
-    _ localeIdentifier: UnsafePointer<CChar>?
+    _ localeIdentifier: UnsafePointer<CChar>?,
+    _ operationId: UnsafePointer<CChar>?
 ) -> UnsafeMutablePointer<CChar>? {
     // `@_cdecl` functions are called from an arbitrary Rust-spawned OS
     // thread, not a GCD-managed or Cocoa-registered one — wrapping the
@@ -142,7 +185,8 @@ public func speechTranscribeFileSync(
     // guaranteed to have. See docs/TRANSCRIPTION_CRASH_ANALYSIS.md.
     autoreleasepool {
         guard let filePath = filePath, let pathStr = String(validatingUTF8: filePath),
-              let localeIdentifier = localeIdentifier, let localeStr = String(validatingUTF8: localeIdentifier) else {
+              let localeIdentifier = localeIdentifier, let localeStr = String(validatingUTF8: localeIdentifier),
+              let operationId = operationId, let operationIdStr = String(validatingUTF8: operationId) else {
             return nil
         }
 
@@ -205,12 +249,26 @@ public func speechTranscribeFileSync(
             }
         }
 
+        // Registered only for the duration of this call, so
+        // `speech_cancel_transcription` (called concurrently from a
+        // different Rust thread) can reach this exact task — always
+        // unregistered before returning, on every exit path, so a
+        // cancel call after this function has already returned is a
+        // harmless no-op ("nothing to cancel") rather than acting on a
+        // stale/reused id.
+        TaskRegistry.shared.register(operationIdStr, task)
+        defer { TaskRegistry.shared.unregister(operationIdStr) }
+
         // Bounded wait: real long-form recognition still completes well
         // within this on typical note-length recordings; a hang here
         // would otherwise block the calling thread forever. See
         // docs/NATIVE_SPEECH_BRIDGE.md "Long-Audio Behavior" for the
         // documented duration limit this is paired with at the Rust
-        // layer.
+        // layer. A user-initiated cancel (via `speech_cancel_transcription`)
+        // calls `task.cancel()` directly, which triggers this same
+        // `resultHandler` with an error — so it also unblocks this wait
+        // well before the 300s bound, through the exact same code path
+        // as any other recognition error.
         let waitResult = semaphore.wait(timeout: .now() + 300)
         if waitResult == .timedOut {
             task.cancel()
@@ -226,4 +284,18 @@ public func speechTranscribeFileSync(
         }
         return strdup(text)
     }
+}
+
+/// Cancels an in-flight transcription started with the given
+/// `operationId`, if one is still running. Returns `1` if a matching
+/// task was found and cancelled, `0` if there was nothing to cancel
+/// (already finished, timed out, or an unknown id) — both are treated
+/// as "no in-progress transcription" by the Rust caller, never an error
+/// worth surfacing to the user.
+@_cdecl("speech_cancel_transcription")
+public func speechCancelTranscription(_ operationId: UnsafePointer<CChar>?) -> Int32 {
+    guard let operationId = operationId, let operationIdStr = String(validatingUTF8: operationId) else {
+        return 0
+    }
+    return TaskRegistry.shared.cancel(operationIdStr) ? 1 : 0
 }

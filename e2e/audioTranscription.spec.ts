@@ -171,3 +171,20 @@ test("shows an unsupported message when the language has no on-device recognizer
   await expect(page.getByText(/on-device speech recognition isn't available/i)).toBeVisible();
   await expect(page.getByRole("button", { name: /^transcribe audio$/i })).toHaveCount(0);
 });
+
+test("cancelling an in-progress transcription returns to the ready state without a transcript", async ({
+  page,
+}) => {
+  await page.goto("/e2e/fixtures/harness.html?transcribeDelayMs=60000");
+  await page.waitForSelector("[contenteditable=true]");
+  await recordAndSaveAudioBlock(page);
+
+  await page.getByRole("button", { name: /toggle transcription panel/i }).click();
+  await page.getByRole("button", { name: /^transcribe audio$/i }).click();
+
+  await expect(page.getByText(/transcribing on-device/i)).toBeVisible();
+  await page.getByRole("button", { name: /^cancel$/i }).click();
+
+  await expect(page.getByRole("button", { name: /^transcribe audio$/i })).toBeVisible();
+  await expect(page.getByRole("group", { name: /transcript review/i })).toHaveCount(0);
+});

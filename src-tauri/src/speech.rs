@@ -13,7 +13,7 @@
 
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::path::Path;
@@ -34,7 +34,9 @@ extern "C" {
     fn speech_transcribe_file_sync(
         file_path: *const c_char,
         locale_identifier: *const c_char,
+        operation_id: *const c_char,
     ) -> *mut c_char;
+    fn speech_cancel_transcription(operation_id: *const c_char) -> i32;
 }
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,8 +75,14 @@ pub(crate) trait SpeechEngine: Send + Sync {
     /// `None` on any failure (see `SpeechBridge.swift`'s doc comment —
     /// deliberately not further subdivided at this layer; callers run
     /// `supports_on_device` first to give a specific message before ever
-    /// attempting transcription).
-    fn transcribe_file(&self, path: &Path, locale: &str) -> Option<String>;
+    /// attempting transcription). Also `None` if cancelled via `cancel`
+    /// with the same `operation_id` while this call is in flight.
+    fn transcribe_file(&self, path: &Path, locale: &str, operation_id: &str) -> Option<String>;
+    /// Best-effort: cancels the in-flight `transcribe_file` call
+    /// registered under `operation_id`, if any. `false` means there was
+    /// nothing to cancel (already finished, or an unknown id) — never
+    /// an error condition.
+    fn cancel(&self, operation_id: &str) -> bool;
 }
 
 pub(crate) struct NativeSpeechEngine;
@@ -97,10 +105,13 @@ impl SpeechEngine for NativeSpeechEngine {
         }
     }
 
-    fn transcribe_file(&self, path: &Path, locale: &str) -> Option<String> {
+    fn transcribe_file(&self, path: &Path, locale: &str, operation_id: &str) -> Option<String> {
         let c_path = CString::new(path.to_str()?).ok()?;
         let c_locale = CString::new(locale).ok()?;
-        let result_ptr = unsafe { speech_transcribe_file_sync(c_path.as_ptr(), c_locale.as_ptr()) };
+        let c_operation_id = CString::new(operation_id).ok()?;
+        let result_ptr = unsafe {
+            speech_transcribe_file_sync(c_path.as_ptr(), c_locale.as_ptr(), c_operation_id.as_ptr())
+        };
         if result_ptr.is_null() {
             return None;
         }
@@ -116,17 +127,26 @@ impl SpeechEngine for NativeSpeechEngine {
         unsafe { speech_free_string(result_ptr) };
         Some(text)
     }
+
+    fn cancel(&self, operation_id: &str) -> bool {
+        let Ok(c_operation_id) = CString::new(operation_id) else {
+            return false;
+        };
+        unsafe { speech_cancel_transcription(c_operation_id.as_ptr()) == 1 }
+    }
 }
 
-/// Tracks attachment ids with a transcription currently in flight.
-/// **This is the fix for the real, code-verifiable crash-adjacent bug
-/// found this session**: `transcribe_audio_attachment_with` previously
-/// held `DbState`'s single shared SQLite `Mutex` for its *entire*
-/// duration — including the interactive (potentially unbounded, prior
-/// to this session's fix) permission-dialog wait and up to 300s of
-/// on-device recognition. Since every other DB-touching command in the
-/// app (autosave, page loads, backups, ...) shares that same mutex, a
-/// user who did anything else in the app during that window would have
+/// Tracks attachment ids with a transcription currently in flight, and
+/// the operation id each one is running under (so `cancel_transcription`
+/// can look up which native task to cancel). **This is the fix for the
+/// real, code-verifiable crash-adjacent bug found in an earlier
+/// session**: `transcribe_audio_attachment_with` previously held
+/// `DbState`'s single shared SQLite `Mutex` for its *entire* duration —
+/// including the interactive (potentially unbounded, prior to that
+/// session's fix) permission-dialog wait and up to 300s of on-device
+/// recognition. Since every other DB-touching command in the app
+/// (autosave, page loads, backups, ...) shares that same mutex, a user
+/// who did anything else in the app during that window would have
 /// every such action hang until transcription finished — a real app
 /// freeze a user would very plausibly describe as "the app crashed" or
 /// force-quit, even though no memory-safety fault occurred. Fixed by
@@ -135,30 +155,71 @@ impl SpeechEngine for NativeSpeechEngine {
 /// lightweight, per-attachment guard instead — so at most one
 /// transcription runs per attachment at a time, without blocking
 /// unrelated DB work. See docs/TRANSCRIPTION_CRASH_ANALYSIS.md.
+#[derive(Debug, Clone)]
+struct InFlightEntry {
+    operation_id: String,
+    /// Set by `cancel_transcription` once it successfully asks the
+    /// native task to cancel — lets `transcribe_audio_attachment_with`
+    /// distinguish "the user cancelled this" from an ordinary
+    /// recognition failure when `transcribe_file` returns `None`, so the
+    /// UI can show an accurate "Cancelled" state rather than "Failed".
+    cancel_requested: bool,
+}
+
 #[derive(Default)]
-pub struct SpeechState(StdMutex<HashSet<String>>);
+pub struct SpeechState(StdMutex<HashMap<String, InFlightEntry>>);
 
 #[derive(Debug)]
 struct InFlightGuard<'a> {
-    set: &'a StdMutex<HashSet<String>>,
+    map: &'a StdMutex<HashMap<String, InFlightEntry>>,
     attachment_id: String,
 }
 impl<'a> InFlightGuard<'a> {
-    fn acquire(set: &'a StdMutex<HashSet<String>>, attachment_id: &str) -> Result<Self, String> {
-        let mut guard = set.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !guard.insert(attachment_id.to_string()) {
+    /// Registers `attachment_id` as in-flight under a freshly generated
+    /// operation id, returning both the guard (which removes the entry
+    /// on drop, on every exit path — success, error, or panic) and the
+    /// operation id to pass to the native call.
+    fn acquire(
+        map: &'a StdMutex<HashMap<String, InFlightEntry>>,
+        attachment_id: &str,
+    ) -> Result<(Self, String), String> {
+        let mut guard = map.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.contains_key(attachment_id) {
             return Err("transcription_already_in_progress".to_string());
         }
-        Ok(InFlightGuard {
-            set,
-            attachment_id: attachment_id.to_string(),
-        })
+        let operation_id = uuid::Uuid::new_v4().to_string();
+        guard.insert(
+            attachment_id.to_string(),
+            InFlightEntry {
+                operation_id: operation_id.clone(),
+                cancel_requested: false,
+            },
+        );
+        drop(guard);
+        Ok((
+            InFlightGuard {
+                map,
+                attachment_id: attachment_id.to_string(),
+            },
+            operation_id,
+        ))
+    }
+
+    /// Whether `cancel_transcription` was called for this attachment
+    /// before this guard dropped.
+    fn was_cancel_requested(&self) -> bool {
+        self.map
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&self.attachment_id)
+            .map(|entry| entry.cancel_requested)
+            .unwrap_or(false)
     }
 }
 impl Drop for InFlightGuard<'_> {
     fn drop(&mut self) {
         let mut guard = self
-            .set
+            .map
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.remove(&self.attachment_id);
@@ -400,8 +461,10 @@ fn transcribe_audio_attachment_with(
     // Prevents two concurrent transcriptions of the same attachment (the
     // UI already disables the action while `processing`, but this is a
     // real server-side invariant, not just a UI nicety — see
-    // `SpeechState`'s doc comment).
-    let _in_flight = InFlightGuard::acquire(&speech_state.0, &attachment_id)?;
+    // `SpeechState`'s doc comment). `operation_id` is handed to the
+    // native call so a later `cancel_transcription` (from a different
+    // Rust thread) can cancel this exact task.
+    let (in_flight, operation_id) = InFlightGuard::acquire(&speech_state.0, &attachment_id)?;
 
     // Phase 1: pre-flight + conflict check. The DB lock is held only for
     // this brief read, then dropped before anything that can block for a
@@ -424,9 +487,13 @@ fn transcribe_audio_attachment_with(
     // docs/TRANSCRIPTION_CRASH_ANALYSIS.md.
     check_authorization(engine, &language_code)?;
     let path = resolve_attachment_path(app, &attachment_id)?;
-    let text = engine
-        .transcribe_file(&path, &language_code)
-        .ok_or_else(|| "transcription_failed".to_string())?;
+    let text = match engine.transcribe_file(&path, &language_code, &operation_id) {
+        Some(text) => text,
+        None if in_flight.was_cancel_requested() => {
+            return Err("transcription_cancelled".to_string())
+        }
+        None => return Err("transcription_failed".to_string()),
+    };
 
     // Phase 3: re-acquire the lock only for the final write, and
     // re-validate the conflict condition — the transcript could have been
@@ -439,6 +506,41 @@ fn transcribe_audio_attachment_with(
         .map_err(|_| "database_lock_failure".to_string())?;
     preflight_and_check_conflict(&conn, &attachment_id)?;
     upsert_transcript(&conn, &attachment, &attachment_id, &language_code, &text)
+}
+
+/// Cancels an in-flight transcription for `attachment_id`, if one is
+/// running. A no-op (not an error) if nothing is in flight — the UI
+/// only ever shows a Cancel button while `processing`, but a request
+/// racing the operation's own natural completion is a normal, harmless
+/// outcome, not a failure worth surfacing.
+#[tauri::command]
+pub fn cancel_transcription(
+    speech_state: tauri::State<SpeechState>,
+    attachment_id: String,
+) -> Result<(), String> {
+    cancel_transcription_with(&NativeSpeechEngine, speech_state.inner(), attachment_id)
+}
+
+/// Takes a plain `&SpeechState` (not `&tauri::State<SpeechState>`) so
+/// this is unit-testable without a real Tauri app context — same
+/// reasoning as `preflight_and_check_conflict`.
+fn cancel_transcription_with(
+    engine: &dyn SpeechEngine,
+    speech_state: &SpeechState,
+    attachment_id: String,
+) -> Result<(), String> {
+    let mut guard = speech_state
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(entry) = guard.get_mut(&attachment_id) else {
+        return Ok(()); // nothing in flight — harmless no-op
+    };
+    entry.cancel_requested = true;
+    let operation_id = entry.operation_id.clone();
+    drop(guard);
+    engine.cancel(&operation_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -518,6 +620,18 @@ mod tests {
         on_device: Option<bool>,
         auth: StdMutex<AuthStatus>,
         transcript: Option<String>,
+        #[allow(dead_code)]
+        cancelled_operation_ids: StdMutex<Vec<String>>,
+    }
+    impl Default for FakeSpeechEngine {
+        fn default() -> Self {
+            FakeSpeechEngine {
+                on_device: Some(true),
+                auth: StdMutex::new(AuthStatus::Authorized),
+                transcript: Some("hello".to_string()),
+                cancelled_operation_ids: StdMutex::new(Vec::new()),
+            }
+        }
     }
     impl SpeechEngine for FakeSpeechEngine {
         fn authorization_status(&self) -> AuthStatus {
@@ -530,8 +644,20 @@ mod tests {
         fn supports_on_device(&self, _locale: &str) -> Option<bool> {
             self.on_device
         }
-        fn transcribe_file(&self, _path: &Path, _locale: &str) -> Option<String> {
+        fn transcribe_file(
+            &self,
+            _path: &Path,
+            _locale: &str,
+            _operation_id: &str,
+        ) -> Option<String> {
             self.transcript.clone()
+        }
+        fn cancel(&self, operation_id: &str) -> bool {
+            self.cancelled_operation_ids
+                .lock()
+                .unwrap()
+                .push(operation_id.to_string());
+            true
         }
     }
 
@@ -541,6 +667,7 @@ mod tests {
             on_device: Some(false),
             auth: StdMutex::new(AuthStatus::Authorized),
             transcript: None,
+            cancelled_operation_ids: StdMutex::new(Vec::new()),
         };
         let result = check_speech_support_with(&engine, "xx-XX".to_string()).unwrap();
         assert!(!result.supported);
@@ -552,6 +679,7 @@ mod tests {
             on_device: None,
             auth: StdMutex::new(AuthStatus::NotDetermined),
             transcript: None,
+            cancelled_operation_ids: StdMutex::new(Vec::new()),
         };
         let result = check_speech_support_with(&engine, "zz-ZZ".to_string()).unwrap();
         assert!(!result.supported);
@@ -563,6 +691,7 @@ mod tests {
             on_device: Some(true),
             auth: StdMutex::new(AuthStatus::Authorized),
             transcript: None,
+            cancelled_operation_ids: StdMutex::new(Vec::new()),
         };
         let result = check_speech_support_with(&engine, "en-US".to_string()).unwrap();
         assert!(result.supported);
@@ -672,6 +801,7 @@ mod tests {
             on_device: Some(false),
             auth: StdMutex::new(AuthStatus::Authorized),
             transcript: None,
+            cancelled_operation_ids: StdMutex::new(Vec::new()),
         };
         assert_eq!(
             check_authorization(&engine, "xx-XX").unwrap_err(),
@@ -685,6 +815,7 @@ mod tests {
             on_device: Some(true),
             auth: StdMutex::new(AuthStatus::NotDetermined),
             transcript: None,
+            cancelled_operation_ids: StdMutex::new(Vec::new()),
         };
         assert!(check_authorization(&engine, "en-US").is_ok());
         assert_eq!(engine.authorization_status(), AuthStatus::Authorized);
@@ -696,6 +827,7 @@ mod tests {
             on_device: Some(true),
             auth: StdMutex::new(AuthStatus::Denied),
             transcript: None,
+            cancelled_operation_ids: StdMutex::new(Vec::new()),
         };
         assert_eq!(
             check_authorization(&engine, "en-US").unwrap_err(),
@@ -760,6 +892,46 @@ mod tests {
             "the in-flight guard must be scoped per attachment id, not a single global lock \
              (unlike BackupState's single-operation lock — different attachments are unrelated work)"
         );
+    }
+
+    #[test]
+    fn cancel_transcription_with_marks_the_entry_and_calls_engine_cancel() {
+        let state = SpeechState::default();
+        let (guard, operation_id) = InFlightGuard::acquire(&state.0, "a1").unwrap();
+        let engine = FakeSpeechEngine::default();
+
+        assert!(!guard.was_cancel_requested());
+        cancel_transcription_with(&engine, &state, "a1".to_string()).unwrap();
+
+        assert!(
+            guard.was_cancel_requested(),
+            "cancel_transcription_with must mark the in-flight entry as cancelled so \
+             transcribe_audio_attachment_with can distinguish Cancelled from Failed"
+        );
+        assert_eq!(
+            engine.cancelled_operation_ids.lock().unwrap().as_slice(),
+            &[operation_id],
+            "must call the engine's real cancel() with the exact operation id the native task was registered under"
+        );
+    }
+
+    #[test]
+    fn cancel_transcription_with_is_a_harmless_noop_when_nothing_is_in_flight() {
+        let state = SpeechState::default();
+        let engine = FakeSpeechEngine::default();
+        let result = cancel_transcription_with(&engine, &state, "unknown-attachment".to_string());
+        assert!(result.is_ok());
+        assert!(
+            engine.cancelled_operation_ids.lock().unwrap().is_empty(),
+            "must not call engine.cancel() when there was nothing to cancel"
+        );
+    }
+
+    #[test]
+    fn was_cancel_requested_is_false_until_a_cancel_is_recorded() {
+        let state = SpeechState::default();
+        let (guard, _operation_id) = InFlightGuard::acquire(&state.0, "a1").unwrap();
+        assert!(!guard.was_cancel_requested());
     }
 
     #[test]

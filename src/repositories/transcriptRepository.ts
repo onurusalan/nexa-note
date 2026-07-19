@@ -7,6 +7,7 @@ import {
   OfflineRecognitionUnavailableError,
   SpeechPermissionDeniedError,
   TranscriptionAlreadyInProgressError,
+  TranscriptionCancelledError,
   TranscriptionFailedError,
   TranscriptNotFoundError,
   TranscriptUserEditedConflictError,
@@ -36,6 +37,8 @@ export interface TranscriptRepository {
   checkSpeechSupport(languageCode: string): Promise<SpeechSupport>;
   requestSpeechAuthorization(): Promise<AuthStatus>;
   transcribeAudioAttachment(attachmentId: string, languageCode: string): Promise<Transcript>;
+  /** Best-effort: a no-op if nothing is in progress for this attachment. */
+  cancelTranscription(attachmentId: string): Promise<void>;
   getTranscriptForAttachment(attachmentId: string): Promise<Transcript | null>;
   updateTranscriptText(transcriptId: string, text: string): Promise<Transcript>;
   deleteTranscript(transcriptId: string): Promise<void>;
@@ -89,6 +92,8 @@ function mapTranscriptError(code: unknown, attachmentOrTranscriptId?: string): n
       throw new TranscriptNotFoundError(attachmentOrTranscriptId ?? "unknown");
     case "transcription_already_in_progress":
       throw new TranscriptionAlreadyInProgressError(attachmentOrTranscriptId ?? "unknown");
+    case "transcription_cancelled":
+      throw new TranscriptionCancelledError();
     default:
       throw new DatabaseError(typeof code === "string" ? code : "Unexpected speech error", {
         cause: code,
@@ -124,6 +129,10 @@ export function createTranscriptRepository(): TranscriptRepository {
           ),
         attachmentId,
       ),
+    cancelTranscription: (attachmentId) =>
+      withErrorWrapping(async () => {
+        await invoke("cancel_transcription", { attachmentId });
+      }, attachmentId),
     getTranscriptForAttachment: (attachmentId) =>
       withErrorWrapping(async () => {
         const dto = await invoke<unknown>("get_transcript_for_attachment", { attachmentId });

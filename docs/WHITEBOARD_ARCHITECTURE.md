@@ -445,10 +445,9 @@ Model Canvas**, **Organization Chart**, **Decision Tree**,
 built from the same small set of hand-written helper functions
 (`rect`/`ellipse`/`diamond`/`label`/`arrow`) the original 5 already
 established. Once the gallery reached 20 items, `TemplatePickerDialog.tsx`
-gained a search box (title/description substring match) and a
-category `<select>` filter — both apply only to the built-in section;
-the "Your templates" section (user-saved templates) is small enough
-not to need one yet.
+gained a search box and a category filter. It was later fully rebuilt
+into the professional gallery described in "Professional Template
+Gallery" below.
 
 ### Visual Quality Redesign
 
@@ -512,6 +511,18 @@ can be created directly from the toolbar — see
 structural-vs-decorative audit, the movement/resize/auto-layout proof
 against the real template scenes, and the connector preset/label/
 decision-branch systems built on top of it.
+
+### Professional Template Gallery
+
+`TemplatePickerDialog.tsx` ("New from template") is a real gallery,
+not a text list: Built-in/My Templates tabs, Turkish-aware search, a
+category filter, real rendered scene thumbnails (cached, bounded
+concurrency), a full read-only preview dialog, a bounded Recently Used
+list, and user-template management (rename/duplicate/export/delete)
+reusing `WhiteboardsHomeView`'s existing handlers rather than a second
+implementation. See
+[WHITEBOARD_TEMPLATE_GALLERY.md](WHITEBOARD_TEMPLATE_GALLERY.md) for
+the full design.
 
 ## User-Saved Templates
 

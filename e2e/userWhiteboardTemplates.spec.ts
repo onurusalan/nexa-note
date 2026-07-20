@@ -114,7 +114,7 @@ test.describe("user-saved whiteboard templates", () => {
     await expect(page.getByText("Unrelated Sketch")).toHaveCount(0);
   });
 
-  test("the New from template picker lists user templates in their own section, above built-in templates", async ({
+  test("the New from template picker lists user templates on their own 'My Templates' tab, separate from built-ins", async ({
     page,
   }) => {
     await page.goto("/e2e/fixtures/harness.html#/whiteboards");
@@ -126,10 +126,13 @@ test.describe("user-saved whiteboard templates", () => {
     await page.getByRole("button", { name: /back to whiteboards/i }).click();
 
     await page.getByRole("button", { name: /new from template/i }).click();
+    await expect(page.getByRole("list", { name: "Whiteboard templates" })).toContainText("Kanban Board");
+    await expect(page.getByRole("list", { name: "Whiteboard templates" })).not.toContainText("Custom Picker Template");
+
+    await page.getByRole("tab", { name: /my templates/i }).click();
     await expect(page.getByRole("list", { name: "Your templates" })).toContainText(
       "Custom Picker Template",
     );
-    await expect(page.getByRole("list", { name: "Whiteboard templates" })).toContainText("Kanban Board");
   });
 
   test("importing an .excalidraw file creates a new template after naming it", async ({ page }) => {

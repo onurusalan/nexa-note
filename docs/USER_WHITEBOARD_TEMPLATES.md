@@ -99,10 +99,15 @@ permanently-broken image.
     and saved as a new template after naming it. **Local images are
     always stripped on import, not a user choice** — see "Known Gaps."
 - **`TemplatePickerDialog.tsx`** ("New from template", opened from the
-  Boards tab) now shows a "Your templates" section above the 5
-  built-in ones whenever at least one user template exists — selecting
-  one calls `createWhiteboardFromTemplate`, selecting a built-in one
-  still uses the original static-`scene_json` path.
+  Boards tab) — as of Phase 9 this is the full professional gallery
+  (Built-in/My Templates tabs, search, category filter, real
+  thumbnails, a large preview, Recently Used) rather than a plain list;
+  see [WHITEBOARD_TEMPLATE_GALLERY.md](WHITEBOARD_TEMPLATE_GALLERY.md).
+  Selecting a user template calls `createWhiteboardFromTemplate`,
+  selecting a built-in one still uses the original static-`scene_json`
+  path. Rename/duplicate/export/delete on a user template from inside
+  the gallery reuse the exact same handlers as the Templates tab —
+  there is only one user-template management implementation.
 
 ## Known Gaps
 
@@ -113,13 +118,6 @@ permanently-broken image.
   mean a template with silently-broken image elements. `ImportTemplateDialog`
   states this plainly rather than offering a non-functional "keep
   images" choice.
-- **No thumbnail generation for templates.** Ordinary whiteboards get
-  a real rendered thumbnail when closed after drawing (see
-  [WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md)
-  "Thumbnails"); templates are never opened as a live canvas
-  themselves; a template's card falls back to the fixed icon
-  placeholder until/unless a future slice generates one from
-  `scene_json` directly.
 - **No template categories are enforced server-side** —
   `template_category` is a plain nullable `TEXT` column; the UI only
   ever offers `TEMPLATE_CATEGORIES` (`src/lib/whiteboard/templates.ts`)

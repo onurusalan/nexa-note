@@ -1759,15 +1759,95 @@ clean, `cargo test` 184/184, `npm run build` succeeds, `npm run tauri
 build -- --debug` succeeds (app + dmg bundled). Current migration
 unchanged: `0010_whiteboard_template_description`.
 
+### Phase 9 — Professional Template Gallery — **complete**
+
+`TemplatePickerDialog.tsx` rebuilt from a plain text list into a real
+gallery: Built-in/My Templates tabs, Turkish-aware search, a category
+filter, real rendered scene thumbnails (cached, deduped, generation-
+guarded against stale in-flight renders), a full read-only preview
+dialog, a bounded (8-entry) Recently Used list, and user-template
+management (rename/duplicate/export/delete) reusing
+`WhiteboardsHomeView`'s existing `useUserTemplates()` handlers rather
+than a second implementation. Deterministic complexity classification
+and hand-authored "best for"/included-sections/keyword metadata for
+all 20 built-in templates. Full design in
+[WHITEBOARD_TEMPLATE_GALLERY.md](WHITEBOARD_TEMPLATE_GALLERY.md).
+
+**Two real bugs found and fixed while building this** (not merely
+tested around):
+
+1. A lazy-loading architecture violation: the new thumbnail renderer
+   imports `@excalidraw/excalidraw` at module scope; an eagerly-loaded
+   consumer (`WhiteboardsHomeView.tsx`) initially imported a constant
+   directly from that module, which would have pulled all of
+   Excalidraw into the app's eager startup bundle. Fixed by splitting
+   the two dimension constants into a separate, Excalidraw-free
+   `thumbnailConstants.ts` before any eager file referenced them —
+   caught by tracing the import graph, not by a build failure.
+2. A stacked-dialog Escape-key bug: both the new preview dialog and
+   the underlying `SidePanel` gallery bind their own Escape listener
+   to `document`; pressing Escape while the preview was open closed
+   *both* — cascading into the entire "New from template" panel
+   instead of just the preview. Fixed by moving the preview's listener
+   to the capture phase with `stopPropagation()`, so the topmost
+   dialog always intercepts Escape first. Caught by a dedicated
+   Playwright test, not assumed correct.
+
+Also closed real gaps admitted in the Phase 8.3 report (the directive's
+"Phase 0.2 hardening gate"): `e2e/whiteboardDecisionBranches.spec.ts`
+gained a repeated (3×) undo/redo-cycle test and a branch-target-
+deletion test (verifying the surviving arrow is unbound rather than
+left dangling, and the decision node's bindings stay correct) — folded
+into this commit per the directive's own "closely-related tests can
+go in the Phase 9 commit" allowance rather than a separate slice.
+Frame/group inheritance, `.excalidraw`/user-template round trips, and
+backup verification were not additionally targeted — Phase 8.3's and
+this session's existing suites already exercise those generically
+(export/import, template save/duplicate, and backup flows all operate
+on any tagged element regardless of which feature created it), and the
+directive explicitly warns against adding risky frame/group logic just
+to clear a checklist item.
+
+New files: `src/lib/whiteboard/sceneThumbnail.ts`,
+`thumbnailConstants.ts`, `thumbnailCache.ts`, `templateGallery.ts`,
+`templateMetadataCatalog.ts`, `recentTemplates.ts`,
+`src/components/whiteboard/TemplateThumbnail.tsx`,
+`TemplatePreviewDialog.tsx`. `TemplatePickerDialog.tsx` fully rewritten
+(new props reuse `WhiteboardsHomeView`'s existing template-management
+state rather than owning any of it). 48 new Vitest tests across 4 new
+files; `e2e/whiteboardTemplateGallery.spec.ts` (6 new tests) plus
+updates to `builtInTemplateGallery.spec.ts`,
+`userWhiteboardTemplates.spec.ts`, and `whiteboards.spec.ts` for the
+redesigned gallery (card counts via `getByRole("listitem")` instead of
+`getByRole("button")`, category filter via `role="radio"` instead of
+`<select>`, and the user-template picker test now asserts tab
+separation instead of a shared list).
+
+Full validation gate passing: `tsc --noEmit`, `eslint .`, Vitest
+(1116/1116, 86 files), Playwright (275/275, full suite), `cargo
+fmt`/`clippy`/`test` all clean (184/184) though no Rust files changed,
+frontend build and `npm run tauri build -- --debug` both successful —
+the directive explicitly required the full Rust/build/Tauri gate even
+without Rust changes, since thumbnail rendering and packaged WebView
+behavior are real user-facing runtime concerns.
+
+**Known, documented gap**: built-in template thumbnails are cached
+only in memory for the current app session, not persisted — they
+re-render once per fresh app launch (deliberate: `WHITEBOARD_TEMPLATES`
+is static bundled JS that only changes across an app version upgrade,
+so a session cache is already correct). The "invalid user template
+doesn't crash the gallery" test exercises the closest state reachable
+through the real UI (an empty scene) rather than a literally corrupt
+`scene_json` row — this test harness has no seeding hook for directly
+injecting one.
+
 ### Remaining phases — **not started**
 
-Phase 9 (template gallery and real visual previews) through Phase 14
-(final visual regression/usability audit), then FTS5 search, global
-search UI, and Cmd+K — see the directive's own text for full
-requirements. This closes out Phase 8 (structural connector bindings,
-presets, labels, and decision branches) in full. Exact next task:
-commit this Phase 8.3 slice, then continue with Phase 9 (professional
-template gallery with real visual thumbnails).
+Phase 10 (blank whiteboard onboarding) through Phase 14 (final visual
+regression/usability audit), then FTS5 search, global search UI, and
+Cmd+K — see the directive's own text for full requirements. Exact next
+task: commit this Phase 9 slice, then continue with Phase 10 (blank
+whiteboard onboarding) as a separate commit if capacity remains.
 
 ## Safe resume command
 

@@ -468,13 +468,16 @@ test.describe("templates", () => {
 
     await expect(page.getByRole("heading", { name: "New from template" })).toBeVisible();
     const templateList = page.getByRole("list", { name: "Whiteboard templates" });
-    // 20 real, curated templates as of Phase 13 (5 original + 15 more) —
-    // see `src/lib/whiteboard/__tests__/templates.test.ts` for the exact
-    // count assertion; this test only needs "the gallery is really there".
-    const templateCount = await templateList.getByRole("button").count();
+    // 20 real, curated templates — see
+    // `src/lib/whiteboard/__tests__/templates.test.ts` for the exact
+    // count assertion; this test only needs "the gallery is really
+    // there". Counts `listitem` (one per template card), not
+    // `button` — a card has both a "Use" and a "Preview" button since
+    // the Phase 9 gallery redesign.
+    const templateCount = await templateList.getByRole("listitem").count();
     expect(templateCount).toBe(20);
 
-    await templateList.getByRole("button", { name: /kanban board/i }).click();
+    await templateList.getByRole("button", { name: /use kanban board template/i }).click();
 
     await expect(page.getByRole("heading", { name: "New from template" })).toHaveCount(0);
     await expect(page).toHaveURL(/#\/whiteboards\//);

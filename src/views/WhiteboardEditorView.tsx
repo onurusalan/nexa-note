@@ -303,7 +303,7 @@ export function WhiteboardEditorView() {
       let sceneJson = saveTemplateSceneJson;
       if (!submission.keepPageLinks) sceneJson = stripPageLinks(sceneJson);
       if (!submission.keepLocalImages) sceneJson = stripLocalImages(sceneJson);
-      await whiteboardRepository.saveWhiteboardAsTemplate({
+      const newTemplate = await whiteboardRepository.saveWhiteboardAsTemplate({
         title: submission.title,
         description: submission.description.length > 0 ? submission.description : null,
         category: submission.category,
@@ -311,6 +311,23 @@ export function WhiteboardEditorView() {
         duplicateFilesFrom: submission.keepLocalImages ? whiteboardId : null,
       });
       setSaveTemplateOpen(false);
+      // Real thumbnail generation for the new template — rendered
+      // from the exact `sceneJson` actually stored (after any
+      // page-link/local-image stripping), not the live canvas, so the
+      // gallery never shows a thumbnail with content the saved
+      // template doesn't actually have. Best-effort: a failure here
+      // must never surface as a "save as template" error — the
+      // gallery's own lazy client-side rendering already covers a
+      // template with no stored thumbnail.
+      void (async () => {
+        try {
+          const { renderSceneThumbnailFromJson } = await import("../lib/whiteboard/sceneThumbnail");
+          const dataUrl = await renderSceneThumbnailFromJson(sceneJson);
+          if (dataUrl) await whiteboardRepository.saveWhiteboardThumbnail(newTemplate.id, dataUrl);
+        } catch (error) {
+          logDevError("WhiteboardEditorView.saveAsTemplateThumbnail", error);
+        }
+      })();
     } catch (error) {
       logDevError("WhiteboardEditorView.saveAsTemplate", error);
       setTemplateError(toUserMessage(error));

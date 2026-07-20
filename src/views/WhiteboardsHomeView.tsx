@@ -24,6 +24,8 @@ import { ConfirmationDialog } from "../components/ui/ConfirmationDialog";
 import { TemplatePickerDialog } from "../components/whiteboard/TemplatePickerDialog";
 import { EditTemplateMetadataDialog } from "../components/whiteboard/EditTemplateMetadataDialog";
 import { ImportTemplateDialog } from "../components/whiteboard/ImportTemplateDialog";
+import { TemplateThumbnail } from "../components/whiteboard/TemplateThumbnail";
+import { GALLERY_THUMBNAIL_MAX_DIMENSION } from "../lib/whiteboard/thumbnailConstants";
 import { logDevError, toUserMessage } from "../lib/errorMessages";
 import type { WhiteboardTemplate } from "../lib/whiteboard/templates";
 import type { Whiteboard } from "../domain/whiteboard";
@@ -154,7 +156,12 @@ function TemplateCard({
               draggable={false}
             />
           ) : (
-            <LayoutGrid aria-hidden="true" size={28} />
+            <TemplateThumbnail
+              templateId={template.id}
+              sceneJson={template.sceneJson}
+              alt={template.title}
+              maxDimension={GALLERY_THUMBNAIL_MAX_DIMENSION}
+            />
           )}
         </div>
         <span className="mt-1 font-medium text-foreground">{template.title}</span>
@@ -608,6 +615,11 @@ export function WhiteboardsHomeView() {
         onSelect={(template) => void handleUseTemplate(template)}
         userTemplates={userTemplates}
         onSelectUserTemplate={(template) => void handleUseUserTemplate(template)}
+        busyTemplateId={busyTemplateId}
+        onEditTemplate={(template) => setEditingTemplate(template)}
+        onDuplicateTemplate={(template) => void duplicateTemplate(template.id)}
+        onExportTemplate={(template) => void handleExportTemplate(template)}
+        onRequestDeleteTemplate={(template) => setPendingDeleteTemplateId(template.id)}
       />
 
       <EditTemplateMetadataDialog

@@ -153,6 +153,112 @@ test("undo removes the whole Yes+No branch structure together, and redo restores
   expect(liveAfterRedo.length).toBe(afterAdd.elements.filter((el) => !el.isDeleted).length);
 });
 
+test("Phase 0.2 hardening — repeated undo/redo cycles on a branch never corrupt element counts or reciprocal bindings", async ({ page }) => {
+  const box = await createFlowchartWhiteboard(page);
+  const before = await downloadAndParseExcalidraw(page);
+  const countBefore = before.elements.filter((el) => !el.isDeleted).length;
+
+  await selectDecisionNode(page, box);
+  await page.getByLabel("Decision branch").click();
+  const panel = page.getByRole("dialog", { name: "Decision branch" });
+  await panel.getByRole("button", { name: "Add Yes and No branches" }).click();
+  await page.getByLabel("Close", { exact: true }).click();
+
+  const afterAdd = await downloadAndParseExcalidraw(page);
+  const countAfterAdd = afterAdd.elements.filter((el) => !el.isDeleted).length;
+  expect(countAfterAdd).toBeGreaterThan(countBefore);
+
+  for (let cycle = 0; cycle < 3; cycle += 1) {
+    // The canvas must be refocused before each shortcut — exporting via
+    // the toolbar button (inside `downloadAndParseExcalidraw`) moves
+    // focus away from it, exactly as the app's own working single-cycle
+    // undo/redo test already does before every keypress.
+    await page.mouse.click(box.x + 50, box.y + 20);
+    await page.keyboard.press("Meta+z");
+    const afterUndo = await downloadAndParseExcalidraw(page);
+    expect(afterUndo.elements.filter((el) => !el.isDeleted).length, `cycle ${cycle} undo`).toBe(countBefore);
+
+    await page.mouse.click(box.x + 50, box.y + 20);
+    await page.keyboard.press("Meta+Shift+z");
+    const afterRedo = await downloadAndParseExcalidraw(page);
+    expect(afterRedo.elements.filter((el) => !el.isDeleted).length, `cycle ${cycle} redo`).toBe(countAfterAdd);
+  }
+
+  // After 3 full undo/redo round trips, reciprocal bindings between the
+  // decision node and its two new branch arrows must still hold — a
+  // repeated-cycle regression class distinct from a single undo/redo.
+  const final = await downloadAndParseExcalidraw(page);
+  const decisionNode = final.elements.find((el) => el.id === "flow-decision")!;
+  const preexistingArrowIds = new Set(["flow-arrow-yes", "flow-arrow-no", "flow-arrow-loop"]);
+  const newArrows = final.elements.filter(
+    (el) => el.type === "arrow" && !el.isDeleted && el.startBinding?.elementId === "flow-decision" && !preexistingArrowIds.has(el.id),
+  );
+  expect(newArrows.length).toBe(2);
+  for (const arrow of newArrows) {
+    expect(decisionNode.boundElements?.some((b) => b.id === arrow.id && b.type === "arrow")).toBe(true);
+    const target = final.elements.find((el) => el.id === arrow.endBinding?.elementId)!;
+    expect(target.boundElements?.some((b) => b.id === arrow.id && b.type === "arrow")).toBe(true);
+  }
+});
+
+test.describe("Phase 0.2 hardening — branch target deletion", () => {
+  // A wider viewport than the rest of this file so both the decision
+  // node and a newly created branch target (which can land well to the
+  // right of it) are simultaneously on-screen at zoom 100% — avoiding
+  // any need to pan/scroll the canvas (and the scene-to-screen
+  // coordinate math that would require) just to click the target.
+  test.use({ viewport: { width: 1600, height: 900 } });
+
+  test("deleting a branch target node afterward does not crash the editor or leave a dangling binding on the decision node", async ({ page }) => {
+    const box = await createFlowchartWhiteboard(page);
+    await selectDecisionNode(page, box);
+    await page.getByLabel("Decision branch").click();
+    const panel = page.getByRole("dialog", { name: "Decision branch" });
+    await panel.getByRole("button", { name: "Add Yes and No branches" }).click();
+    await page.getByLabel("Close", { exact: true }).click();
+
+    const afterAdd = await downloadAndParseExcalidraw(page);
+    const preexistingArrowIds = new Set(["flow-arrow-yes", "flow-arrow-no", "flow-arrow-loop"]);
+    const newArrow = afterAdd.elements.find(
+      (el) => el.type === "arrow" && !el.isDeleted && el.startBinding?.elementId === "flow-decision" && !preexistingArrowIds.has(el.id),
+    )!;
+    const targetNode = afterAdd.elements.find((el) => el.id === newArrow.endBinding?.elementId)!;
+
+    // Click near the target node's bottom-right corner (not its center,
+    // which the incoming bound arrow's head can overlap and intercept
+    // the click instead), then delete it.
+    const cx = targetNode.x + targetNode.width - 20;
+    const cy = targetNode.y + targetNode.height - 15;
+    await page.mouse.click(box.x + cx, box.y + cy);
+    await page.keyboard.press("Delete");
+
+    // The editor keeps working — selecting the decision node again and
+    // reopening the panel doesn't throw or hang.
+    await selectDecisionNode(page, box);
+    await page.getByLabel("Decision branch").click();
+    await expect(panel).toBeVisible();
+    await page.getByLabel("Close", { exact: true }).click();
+
+    // "Export as .excalidraw" serializes with Excalidraw's "local" mode,
+    // which omits soft-deleted elements entirely — so a genuinely
+    // deleted target is simply absent, not present with `isDeleted: true`.
+    const afterDelete = await downloadAndParseExcalidraw(page);
+    expect(afterDelete.elements.find((el) => el.id === targetNode.id)).toBeUndefined();
+
+    // The arrow itself is not cascade-deleted — it survives, now
+    // unbound, rather than left dangling with a reference to a target
+    // that no longer exists.
+    const survivingArrow = afterDelete.elements.find((el) => el.id === newArrow.id)!;
+    expect(survivingArrow).toBeTruthy();
+    expect(survivingArrow.isDeleted).toBeFalsy();
+    expect(survivingArrow.endBinding?.elementId).not.toBe(targetNode.id);
+
+    // The decision node keeps its live binding to the surviving arrow.
+    const decisionNode = afterDelete.elements.find((el) => el.id === "flow-decision")!;
+    expect(decisionNode.boundElements?.some((b) => b.id === newArrow.id && b.type === "arrow")).toBe(true);
+  });
+});
+
 test("a custom branch label is validated (empty rejected), created correctly, and survives an immediate label edit and a reload", async ({ page }) => {
   const box = await createFlowchartWhiteboard(page);
   await selectDecisionNode(page, box);

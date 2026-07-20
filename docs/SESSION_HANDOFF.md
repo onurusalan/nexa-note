@@ -1706,8 +1706,7 @@ unchanged: `0010_whiteboard_template_description`.
 
 ### Phase 8.3 — Decision-Branch Creation — **complete**
 
-Committed as "Add NexaNote decision branches"
-(commit hash recorded below once created). Full account in
+Committed as "Add NexaNote decision branches" (`6ef8433`). Full account in
 [WHITEBOARD_CONNECTORS.md](WHITEBOARD_CONNECTORS.md)'s "Phase 8.3"
 section. Summary: a "Decision branch" toolbar panel offering Add Yes/
 Add No/Add Yes and No/custom-labeled branch, active only for exactly

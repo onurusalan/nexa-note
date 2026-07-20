@@ -77,6 +77,28 @@ export function findOrphanConnectors(elements: TemplateElementInput[]): string[]
   return problems;
 }
 
+/** A connector must never bind its start and end to the same element — a real authoring bug, not a valid (zero-length) relationship. */
+export function findSelfBoundConnectors(elements: TemplateElementInput[]): string[] {
+  return elements
+    .filter((el) => el.type === "arrow" && el.startBinding && el.endBinding && el.startBinding.elementId === el.endBinding.elementId)
+    .map((el) => el.id);
+}
+
+/** A shape's `boundElements` must list a given connector id at most once — Excalidraw itself only ever writes one reciprocal record per real binding, so a duplicate is always an authoring bug (e.g. `bindConnector` called twice for the same arrow/shape pair). */
+export function findDuplicateBoundElementReferences(elements: TemplateElementInput[]): string[] {
+  const problems: string[] = [];
+  for (const el of elements) {
+    const seen = new Map<string, number>();
+    for (const bound of el.boundElements ?? []) {
+      seen.set(bound.id, (seen.get(bound.id) ?? 0) + 1);
+    }
+    for (const [id, count] of seen) {
+      if (count > 1) problems.push(`${el.id}: boundElements lists "${id}" ${count} times`);
+    }
+  }
+  return problems;
+}
+
 /** Any text element (free or bound) must carry non-empty text — a silently-empty label is a real authoring bug, not valid content. */
 export function findEmptyTextLabels(elements: TemplateElementInput[]): string[] {
   return elements.filter((el) => el.type === "text" && (!el.text || el.text.trim().length === 0)).map((el) => el.id);
@@ -156,6 +178,8 @@ export interface SceneValidationResult {
   duplicateIds: string[];
   invalidBindings: string[];
   orphanConnectors: string[];
+  selfBoundConnectors: string[];
+  duplicateBoundElementReferences: string[];
   emptyTextLabels: string[];
   invalidDimensions: string[];
   outOfBoundsElements: string[];
@@ -167,6 +191,8 @@ export function validateScene(elements: TemplateElementInput[], bounds?: SceneBo
   const duplicateIds = findDuplicateIds(elements);
   const invalidBindings = findInvalidBindings(elements);
   const orphanConnectors = findOrphanConnectors(elements);
+  const selfBoundConnectors = findSelfBoundConnectors(elements);
+  const duplicateBoundElementReferences = findDuplicateBoundElementReferences(elements);
   const emptyTextLabels = findEmptyTextLabels(elements);
   const invalidDimensions = findInvalidDimensions(elements);
   const outOfBoundsElements = findOutOfBoundsElements(elements, bounds);
@@ -176,6 +202,8 @@ export function validateScene(elements: TemplateElementInput[], bounds?: SceneBo
       duplicateIds.length === 0 &&
       invalidBindings.length === 0 &&
       orphanConnectors.length === 0 &&
+      selfBoundConnectors.length === 0 &&
+      duplicateBoundElementReferences.length === 0 &&
       emptyTextLabels.length === 0 &&
       invalidDimensions.length === 0 &&
       outOfBoundsElements.length === 0 &&
@@ -183,6 +211,8 @@ export function validateScene(elements: TemplateElementInput[], bounds?: SceneBo
     duplicateIds,
     invalidBindings,
     orphanConnectors,
+    selfBoundConnectors,
+    duplicateBoundElementReferences,
     emptyTextLabels,
     invalidDimensions,
     outOfBoundsElements,

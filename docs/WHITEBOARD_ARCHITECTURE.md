@@ -499,6 +499,16 @@ design, including how insertion position is computed from Excalidraw's
 own viewport APIs and why inserted elements are run through
 Excalidraw's own `restoreElements()` before joining the live scene.
 
+### Connector Bindings
+
+Structural connectors across the built-in templates (Mind Map,
+Flowchart Starter, User Journey, Organization Chart, Decision Tree,
+Goal Planning, Software Architecture) use real, reciprocal Excalidraw
+`startBinding`/`endBinding`/`boundElements` relationships — see
+[WHITEBOARD_CONNECTORS.md](WHITEBOARD_CONNECTORS.md) for the full
+structural-vs-decorative audit and the movement/resize/auto-layout
+proof against the real template scenes.
+
 ## User-Saved Templates
 
 Turning one of *your own* whiteboards into a reusable template — a

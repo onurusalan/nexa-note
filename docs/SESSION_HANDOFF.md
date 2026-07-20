@@ -1541,13 +1541,82 @@ passing: `tsc --noEmit`, `eslint .`, Vitest (974/974), Playwright
 `blockInteractions.spec.ts` confirmed to pass in isolation, not a
 regression from this phase).
 
+### Phase 8 (core) — Real Connector Bindings — **complete**; presets/labels/decision-branch UI — **not started**
+
+About to commit as "Improve NexaNote whiteboard connectors." Full
+account, including the per-template structural-vs-decorative audit
+table, in [WHITEBOARD_CONNECTORS.md](WHITEBOARD_CONNECTORS.md).
+
+**What's real and proven, not just claimed**: audited every
+`createConnector()` call across all 20 built-in templates (17 call
+sites; some templates loop, producing more actual arrows); classified
+each as structural or decorative; migrated the 28 structural
+connectors across 7 templates (Mind Map, Flowchart Starter, User
+Journey, Organization Chart, Decision Tree, Goal Planning, Software
+Architecture) to real, reciprocal Excalidraw bindings via the
+already-existing (but previously never-called) `bindConnector()`
+helper. The other 13 templates genuinely have zero arrows — confirmed
+by grep, not assumed. Two new structural-validator checks
+(`findSelfBoundConnectors`, `findDuplicateBoundElementReferences`)
+extend the existing `validateScene()`, already run against all 20
+templates. A dedicated test asserts the exact structural-connector
+count per template against the audit table, so future drift fails a
+test. Movement, resize, save/reload, and diagram-auto-layout proof run
+against the real template scenes (not synthetic fixtures) for all 5
+templates the directive names — including a real, intentionally
+authored cycle in Flowchart Starter's rework loop, correctly refused
+by the cycle detector. The 6 diagram-node Phase 7 components were
+verified as real `bindConnector()` targets. A live-browser e2e spec
+proves real binding behavior: dragging a bound process node in the
+actual running editor moves its connector's endpoint (verified via
+`.excalidraw` export, not a visible-connection assumption), and the
+binding survives a reload.
+
+**Deliberately not attempted this slice** (documented, not silently
+skipped): connector presets as a live editor menu (8.1), connector
+labels beyond template-authoring-time captions (8.2), decision-branch
+creation actions (8.3), and their undo/redo (8.8). These are real,
+separate UI features on top of the binding foundation just built, not
+rushed alongside a "must not be rushed" structural migration — see
+WHITEBOARD_CONNECTORS.md's "Known limitations / not yet started".
+
+**Phase 0/0.1 fresh baseline** (re-verified at HEAD `4d12554`, not
+reused from an earlier commit): `tsc --noEmit` clean, `eslint .`
+clean, Vitest 974/974 (78 files), Playwright 251/251 at normal worker
+concurrency, `cargo fmt --check` clean, `cargo clippy --all-targets
+--all-features -- -D warnings` clean, `cargo test` 184/184, `npm run
+build` succeeds, `npm run tauri build -- --debug` succeeds
+(app + dmg bundled).
+
+**Phase 0.2 flake investigation**: the previously-reported
+`blockInteractions.spec.ts` flake (a hover-then-click side-menu
+interaction) did not reproduce on a fresh full-suite run at this HEAD,
+nor under a bounded `--repeat-each=6` stress run of the specific spec
+in isolation (42/42 passed). No code or test changes were made — per
+the standing rule against claiming a flake fixed from one clean run,
+this is recorded as **not reproduced this session, not confirmed
+fixed**, not as resolved. No timeout was inflated, no test skipped, no
+worker count forced down.
+
+After this commit: `tsc --noEmit` clean, `eslint .` clean, Vitest
+1008/1008 (79 files — 34 new: 4 in templateValidation.test.ts, 2 in
+templates.test.ts, 26 in the new templateConnectors.test.ts, 2 in
+whiteboardComponents.test.ts), Playwright 254/254 (3 new in the new
+whiteboardConnectors.spec.ts). No Rust files touched this phase, so
+`cargo fmt --check` was re-confirmed clean; `cargo clippy`/`cargo
+test`/`npm run tauri build` were not re-run a second time at the same
+unchanged HEAD within this same phase (already fresh from Phase 0.1
+moments earlier).
+
 ### Remaining phases — **not started**
 
-Phase 8 (connector improvements and real binding migration for all 20
-built-in templates) through Phase 14 (final visual regression/
-usability audit), then FTS5 search, global search UI, and Cmd+K — see
-the directive's own text for full requirements. Exact next task:
-commit Phase 7, then continue with Phase 8 (connector improvements).
+Phase 8.1–8.3 (connector presets/labels/decision-branch UI), Phase 9
+(template gallery and real visual previews) through Phase 14 (final
+visual regression/usability audit), then FTS5 search, global search
+UI, and Cmd+K — see the directive's own text for full requirements.
+Exact next task: commit this Phase 8 slice, then continue with either
+the remaining Phase 8.1–8.3 UI work or Phase 9 (template gallery),
+whichever the next session prioritizes.
 
 ## Safe resume command
 

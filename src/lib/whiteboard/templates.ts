@@ -19,6 +19,7 @@
  */
 
 import {
+  bindConnector,
   createBadge,
   createCard,
   createColumn,
@@ -288,6 +289,10 @@ function mindMap(): WhiteboardTemplate {
     const toX = bx + (b.dx > 0 ? 0 : 220);
     const toY = by + 45;
     elements.push(...createConnector(`mindmap-arrow-${i}`, [fromX, fromY], [toX, toY], "secondaryArrow"));
+    // Structural: each branch is a real child of the central topic —
+    // moving either the center card or a branch card must keep the
+    // connector attached. See docs/WHITEBOARD_CONNECTORS.md.
+    bindConnector(elements, `mindmap-arrow-${i}`, "mindmap-center", `mindmap-branch-${i}`);
   });
 
   elements.push(createFooterHint("mindmap-footer", TITLE_X, center[1] + 320, "Tip: add a second ring of sub-branches for more detail."));
@@ -334,6 +339,13 @@ function flowchartStarter(): WhiteboardTemplate {
   elements.push(...createConnector("flow-arrow-yes", [cx, CONTENT_Y + 400], [cx, CONTENT_Y + 480], "decisionBranch", "Yes"));
   elements.push(...createConnector("flow-arrow-no", [cx + 130, CONTENT_Y + 340], [cx + 260, CONTENT_Y + 300], "decisionBranch", "No"));
   elements.push(...createConnector("flow-arrow-loop", [cx + 260, CONTENT_Y + 300], [cx + 130, CONTENT_Y + 340], "dashedDependency"));
+  // All five arrows are real structural flow edges — see
+  // docs/WHITEBOARD_CONNECTORS.md's Flowchart row.
+  bindConnector(elements, "flow-arrow-1", "flow-start", "flow-process");
+  bindConnector(elements, "flow-arrow-2", "flow-process", "flow-decision");
+  bindConnector(elements, "flow-arrow-yes", "flow-decision", "flow-end");
+  bindConnector(elements, "flow-arrow-no", "flow-decision", "flow-rework");
+  bindConnector(elements, "flow-arrow-loop", "flow-rework", "flow-decision");
 
   elements.push(
     ...createLegend("flow-legend", cx + 260, CONTENT_Y, [
@@ -493,6 +505,11 @@ function userJourney(): WhiteboardTemplate {
     });
     if (i < stages.length - 1) {
       elements.push(...createConnector(`journey-arrow-${i}`, [x + columnWidth, CONTENT_Y + 22], [x + columnWidth + SPACING.cardGap, CONTENT_Y + 22], "primaryArrow"));
+      // Structural: sequential stage flow between column headers. The
+      // separate `journey-emotion-curve` polyline is a decorative
+      // annotation across multiple points, not a two-node edge, and is
+      // deliberately never bound — see docs/WHITEBOARD_CONNECTORS.md.
+      bindConnector(elements, `journey-arrow-${i}`, `journey-header-${i}`, `journey-header-${i + 1}`);
     }
   });
 
@@ -556,6 +573,9 @@ function organizationChart(): WhiteboardTemplate {
       ...createCard({ id: `org-report-${i}`, x: r.x, y: CONTENT_Y + 220, width: 220, height: 90, title: r.title, body: r.role, colorFamily: "blue", preset: "primaryCard" }),
     );
     elements.push(...createConnector(`org-arrow-${i}`, [top.x + 110, top.y + 90], [r.x + 110, CONTENT_Y + 220], "primaryArrow"));
+    // Structural: a real reporting relationship — see
+    // docs/WHITEBOARD_CONNECTORS.md's Organization Chart row.
+    bindConnector(elements, `org-arrow-${i}`, "org-top", `org-report-${i}`);
   });
   return {
     id: "organization-chart",
@@ -581,6 +601,10 @@ function decisionTree(): WhiteboardTemplate {
     ...createConnector("dtree-arrow-yes", [480, CONTENT_Y + 190], [250, CONTENT_Y + 220], "decisionBranch", "Yes"),
     ...createConnector("dtree-arrow-no", [680, CONTENT_Y + 190], [830, CONTENT_Y + 220], "decisionBranch", "No"),
   ];
+  // Structural: real decision branches — see
+  // docs/WHITEBOARD_CONNECTORS.md's Decision Tree row.
+  bindConnector(elements, "dtree-arrow-yes", "dtree-root", "dtree-yes");
+  bindConnector(elements, "dtree-arrow-no", "dtree-root", "dtree-no");
   return {
     id: "decision-tree",
     title: "Decision Tree",
@@ -682,6 +706,9 @@ function goalPlanning(): WhiteboardTemplate {
         "secondaryArrow",
       ),
     );
+    // Structural: each branch is a real child of the main goal — see
+    // docs/WHITEBOARD_CONNECTORS.md's Goal Planning row.
+    bindConnector(elements, `goal-arrow-${i}`, "goal-main", `goal-branch-${i}`);
   });
   return {
     id: "goal-planning",
@@ -880,6 +907,15 @@ function softwareArchitecture(): WhiteboardTemplate {
   elements.push(...createConnector("arch-arrow-4", [340, CONTENT_Y + 350], [320, CONTENT_Y + 390], "primaryArrow"));
   elements.push(...createConnector("arch-arrow-5", [560, CONTENT_Y + 350], [560, CONTENT_Y + 390], "primaryArrow"));
   elements.push(...createConnector("arch-arrow-external", [660, CONTENT_Y + 315], [940, CONTENT_Y + 315], "dashedDependency"));
+
+  // All six are real structural data-flow edges — see
+  // docs/WHITEBOARD_CONNECTORS.md's Software Architecture row.
+  bindConnector(elements, "arch-arrow-1", "arch-client", "arch-api");
+  bindConnector(elements, "arch-arrow-2", "arch-api", "arch-auth");
+  bindConnector(elements, "arch-arrow-3", "arch-api", "arch-core");
+  bindConnector(elements, "arch-arrow-4", "arch-auth", "arch-db");
+  bindConnector(elements, "arch-arrow-5", "arch-core", "arch-queue");
+  bindConnector(elements, "arch-arrow-external", "arch-core", "arch-external");
 
   elements.push(
     ...createLegend("arch-legend", 940, CONTENT_Y, [

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  findDuplicateBoundElementReferences,
   findDuplicateIds,
   findEmptyTextLabels,
   findInvalidBindings,
@@ -7,6 +8,7 @@ import {
   findOrphanConnectors,
   findOutOfBoundsElements,
   findOverlappingPrimaryShapes,
+  findSelfBoundConnectors,
   validateScene,
 } from "../templateValidation";
 import type { TemplateElementInput } from "../templateComponents";
@@ -87,6 +89,49 @@ describe("findOrphanConnectors", () => {
     };
     // Deliberately never set from/to's boundElements.
     expect(findOrphanConnectors([from, to, arrow])).toHaveLength(2);
+  });
+});
+
+describe("findSelfBoundConnectors", () => {
+  it("passes for an arrow bound to two different shapes", () => {
+    const from = rect("from", 0, 0);
+    const to = rect("to", 200, 0);
+    const arrow: TemplateElementInput = {
+      type: "arrow",
+      id: "a1",
+      x: 100,
+      y: 0,
+      startBinding: { elementId: "from", focus: 0, gap: 4 },
+      endBinding: { elementId: "to", focus: 0, gap: 4 },
+    };
+    expect(findSelfBoundConnectors([from, to, arrow])).toEqual([]);
+  });
+
+  it("finds an arrow whose start and end bind the same element", () => {
+    const shape = rect("shape", 0, 0);
+    const arrow: TemplateElementInput = {
+      type: "arrow",
+      id: "a1",
+      x: 100,
+      y: 0,
+      startBinding: { elementId: "shape", focus: 0, gap: 4 },
+      endBinding: { elementId: "shape", focus: 0, gap: 4 },
+    };
+    expect(findSelfBoundConnectors([shape, arrow])).toEqual(["a1"]);
+  });
+});
+
+describe("findDuplicateBoundElementReferences", () => {
+  it("passes when boundElements lists each connector once", () => {
+    const shape = rect("shape", 0, 0);
+    shape.boundElements = [{ id: "a1", type: "arrow" }, { id: "a2", type: "arrow" }];
+    expect(findDuplicateBoundElementReferences([shape])).toEqual([]);
+  });
+
+  it("finds the same connector id listed twice on one shape", () => {
+    const shape = rect("shape", 0, 0);
+    shape.boundElements = [{ id: "a1", type: "arrow" }, { id: "a1", type: "arrow" }];
+    expect(findDuplicateBoundElementReferences([shape])).toHaveLength(1);
   });
 });
 

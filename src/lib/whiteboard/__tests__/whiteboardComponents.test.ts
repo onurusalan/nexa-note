@@ -7,6 +7,9 @@ import {
   searchComponents,
 } from "../whiteboardComponents";
 import { isTemplateElement } from "../templateMetadata";
+import { bindConnector, createConnector } from "../templateComponents";
+import { reattachConnectors, type LayoutElement } from "../layoutTools";
+import { validateScene } from "../templateValidation";
 
 describe("WHITEBOARD_COMPONENTS", () => {
   it("has no duplicate ids", () => {
@@ -159,5 +162,56 @@ describe("computeComponentInsertPosition", () => {
     const first = computeComponentInsertPosition(200, 100, 1000, 600, 0);
     const cycled = computeComponentInsertPosition(200, 100, 1000, 600, 8);
     expect(cycled).toEqual(first);
+  });
+});
+
+describe("connector binding compatibility (Phase 8.7)", () => {
+  // The diagram-node-shaped components a connector would realistically
+  // bind two of after insertion — not every component needs to be a
+  // valid connector endpoint (a badge or persona card isn't), but
+  // every one of these must be.
+  const CONNECTABLE_NODE_IDS = ["client-node", "api-node", "database-node", "process-node", "decision-node", "start-end-node"];
+
+  it("every diagram-node component is real, bindable connector target — bindConnector() succeeds and produces a valid, reciprocal binding", () => {
+    for (const id of CONNECTABLE_NODE_IDS) {
+      const definition = getComponentById(id)!;
+      expect(definition, id).toBeTruthy();
+      const nodeA = definition.build("node-a", 0, 0);
+      const nodeB = definition.build("node-b", 400, 0);
+      const arrow = createConnector("connector-1", [200, 40], [400, 40]);
+      const elements = [...nodeA, ...nodeB, ...arrow];
+
+      const shapeAId = nodeA.find((el) => el.type !== "text")!.id;
+      const shapeBId = nodeB.find((el) => el.type !== "text")!.id;
+      bindConnector(elements, "connector-1", shapeAId, shapeBId);
+
+      const result = validateScene(elements);
+      expect(result.invalidBindings, id).toEqual([]);
+      expect(result.orphanConnectors, id).toEqual([]);
+      expect(result.selfBoundConnectors, id).toEqual([]);
+
+      const connector = elements.find((el) => el.id === "connector-1")!;
+      expect(connector.startBinding?.elementId).toBe(shapeAId);
+      expect(connector.endBinding?.elementId).toBe(shapeBId);
+    }
+  });
+
+  it("a connector bound between two inserted components stays attached after one of them moves", () => {
+    const definition = getComponentById("process-node")!;
+    const nodeA = definition.build("node-a", 0, 0);
+    const nodeB = definition.build("node-b", 400, 0);
+    const arrow = createConnector("connector-1", [200, 40], [400, 40]);
+    const elements = [...nodeA, ...nodeB, ...arrow];
+    const shapeAId = nodeA.find((el) => el.type !== "text")!.id;
+    const shapeBId = nodeB.find((el) => el.type !== "text")!.id;
+    bindConnector(elements, "connector-1", shapeAId, shapeBId);
+
+    const before = elements.find((el) => el.id === "connector-1")!;
+    const moved = (elements as unknown as LayoutElement[]).map((el) =>
+      el.id === shapeBId ? { ...el, x: el.x + 600, y: el.y + 300 } : el,
+    );
+    const reattached = reattachConnectors(moved);
+    const after = reattached.find((el) => el.id === "connector-1")!;
+    expect(after.x !== before.x || after.y !== before.y).toBe(true);
   });
 });

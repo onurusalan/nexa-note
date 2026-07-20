@@ -79,6 +79,62 @@ describe("WHITEBOARD_TEMPLATES", () => {
     }
   });
 
+  it("every template's structural (bound) connector count matches the Phase 8 connector audit — see docs/WHITEBOARD_CONNECTORS.md", () => {
+    // A "structural" connector here is an arrow with a real, reciprocal
+    // startBinding/endBinding — decorative lines (timeline axes,
+    // matrix dividers, the User Journey emotion curve) never get one.
+    // These exact counts are the audit's source of truth: if a future
+    // template edit changes this, it must be a deliberate, reviewed
+    // change to the audit table, not a silent drift.
+    const expectedStructuralConnectorCounts: Record<string, number> = {
+      "kanban-board": 0,
+      "swot-analysis": 0,
+      "retro-board": 0,
+      "mind-map": 4,
+      "flowchart-starter": 5,
+      "project-roadmap": 0,
+      "user-journey": 3,
+      "business-model-canvas": 0,
+      "organization-chart": 3,
+      "decision-tree": 2,
+      "timeline": 0,
+      "weekly-planning": 0,
+      "goal-planning": 5,
+      "study-plan": 0,
+      "product-planning": 0,
+      "meeting-agenda": 0,
+      "software-architecture": 6,
+      "pros-and-cons": 0,
+      "eisenhower-matrix": 0,
+      "customer-persona": 0,
+    };
+    expect(Object.keys(expectedStructuralConnectorCounts).sort()).toEqual(
+      WHITEBOARD_TEMPLATES.map((t) => t.id).sort(),
+    );
+    for (const template of WHITEBOARD_TEMPLATES) {
+      const elements = parsedElements(template);
+      const structuralConnectors = elements.filter((el) => el.type === "arrow" && el.startBinding && el.endBinding);
+      expect(structuralConnectors.length, `${template.title} (${template.id})`).toBe(
+        expectedStructuralConnectorCounts[template.id],
+      );
+    }
+  });
+
+  it("every structural connector's source and target are different, real elements — no self-binding, no dangling reference", () => {
+    for (const template of WHITEBOARD_TEMPLATES) {
+      const elements = parsedElements(template);
+      const ids = new Set(elements.map((el) => el.id));
+      const structuralConnectors = elements.filter((el) => el.type === "arrow" && el.startBinding && el.endBinding);
+      for (const connector of structuralConnectors) {
+        const fromId = connector.startBinding!.elementId;
+        const toId = connector.endBinding!.elementId;
+        expect(fromId, `${template.title}/${connector.id}`).not.toBe(toId);
+        expect(ids.has(fromId), `${template.title}/${connector.id}: missing source "${fromId}"`).toBe(true);
+        expect(ids.has(toId), `${template.title}/${connector.id}: missing target "${toId}"`).toBe(true);
+      }
+    }
+  });
+
   it("no template opens to mostly-empty placeholder content — every card-shaped element has a real, non-generic label", () => {
     const genericPlaceholders = ["idea 1", "idea 2", "sub-goal 1", "subject 1", "name, age, role"];
     for (const template of WHITEBOARD_TEMPLATES) {

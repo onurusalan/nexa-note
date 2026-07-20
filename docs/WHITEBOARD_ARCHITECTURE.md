@@ -504,10 +504,14 @@ Excalidraw's own `restoreElements()` before joining the live scene.
 Structural connectors across the built-in templates (Mind Map,
 Flowchart Starter, User Journey, Organization Chart, Decision Tree,
 Goal Planning, Software Architecture) use real, reciprocal Excalidraw
-`startBinding`/`endBinding`/`boundElements` relationships — see
+`startBinding`/`endBinding`/`boundElements` relationships. Connectors
+can also be styled via 7 presets, carry one real bound label, and (for
+a real, metadata-recognized decision node) new Yes/No/custom branches
+can be created directly from the toolbar — see
 [WHITEBOARD_CONNECTORS.md](WHITEBOARD_CONNECTORS.md) for the full
-structural-vs-decorative audit and the movement/resize/auto-layout
-proof against the real template scenes.
+structural-vs-decorative audit, the movement/resize/auto-layout proof
+against the real template scenes, and the connector preset/label/
+decision-branch systems built on top of it.
 
 ## User-Saved Templates
 

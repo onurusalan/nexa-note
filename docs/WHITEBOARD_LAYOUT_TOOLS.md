@@ -130,6 +130,13 @@ right/lower portion of the canvas, clear of that panel, and this
 finding is left here for any future spec that draws shapes
 programmatically.
 
+## Decision-branch elements (Phase 8.3)
+
+A branch's target node and connector are plain tagged shapes/arrows —
+`reattachConnectors()` and `layoutDiagram()` handle them exactly like
+any other bound shape/connector, with no branch-specific code. See
+[WHITEBOARD_CONNECTORS.md](WHITEBOARD_CONNECTORS.md) "Phase 8.3".
+
 ## Known limitations
 
 - No drag-to-reorder or manual override of Tidy Selection's grid

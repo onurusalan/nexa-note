@@ -11,6 +11,7 @@ import {
   Palette,
   Star,
   Upload,
+  GitBranch,
   LayoutGrid,
   Shapes,
   Spline,
@@ -45,6 +46,15 @@ import { computeComponentInsertPosition, type WhiteboardComponentDefinition } fr
 import { getRecentComponentIds, recordRecentComponentId } from "../lib/whiteboard/recentComponents";
 import { applyConnectorPreset, reverseConnectorDirection } from "../lib/whiteboard/connectorEditing";
 import { setConnectorLabel, removeConnectorLabel } from "../lib/whiteboard/connectorLabels";
+import { WhiteboardDecisionBranchPanel } from "../components/whiteboard/WhiteboardDecisionBranchPanel";
+import {
+  createDecisionBranch,
+  defaultLabelText,
+  defaultTargetText,
+  detectOrientation,
+  isDecisionNode,
+  type BranchKind,
+} from "../lib/whiteboard/decisionBranches";
 import type { ConnectorPresetKey } from "../lib/whiteboard/designTokens";
 import { EMPTY_SCENE_JSON, type Whiteboard } from "../domain/whiteboard";
 import type { Page } from "../domain/page";
@@ -122,6 +132,9 @@ export function WhiteboardEditorView() {
   const [selectedArrowCount, setSelectedArrowCount] = useState(0);
   const [reversibleArrowId, setReversibleArrowId] = useState<string | null>(null);
   const [currentLabelText, setCurrentLabelText] = useState<string | null>(null);
+  const [decisionBranchPanelOpen, setDecisionBranchPanelOpen] = useState(false);
+  const [selectedDecisionNodeId, setSelectedDecisionNodeId] = useState<string | null>(null);
+  const branchInsertCountRef = useRef(0);
   // Fileids already persisted (loaded from `whiteboard_files`, or
   // persisted earlier in this session) — new ones seen in `onFilesChange`
   // are the only ones worth writing to disk again.
@@ -533,6 +546,63 @@ export function WhiteboardEditorView() {
     setCurrentLabelText(null);
   }
 
+  function handleOpenDecisionBranchPanel() {
+    const api = apiRef.current;
+    if (!api) return;
+    const elements = api.getSceneElements();
+    const selectedIds = Object.keys(selectedElementIdsRef.current).filter((id) => selectedElementIdsRef.current[id]);
+    const single = selectedIds.length === 1 ? elements.find((el) => el.id === selectedIds[0]) : undefined;
+    const compatible = single && !("locked" in single && single.locked) && isDecisionNode(single as never);
+    setSelectedDecisionNodeId(compatible ? single!.id : null);
+    setDecisionBranchPanelOpen(true);
+  }
+
+  function commitDecisionBranches(kinds: BranchKind[], customLabelText?: string) {
+    const decisionNodeId = selectedDecisionNodeId;
+    if (!decisionNodeId) return;
+    void commitSceneTransform((elements) => {
+      const orientation = detectOrientation(elements as never, decisionNodeId);
+      let current = elements as never as ReturnType<typeof createDecisionBranch>["elements"];
+      let anyChanged = false;
+      kinds.forEach((kind, index) => {
+        const lane = index === 0 ? "primary" : "secondary";
+        const labelText = kind === "custom" ? (customLabelText ?? "") : defaultLabelText(kind);
+        const targetText = kind === "custom" ? (customLabelText ?? "New step") : defaultTargetText(kind);
+        branchInsertCountRef.current += 1;
+        const result = createDecisionBranch({
+          elements: current,
+          decisionNodeId,
+          kind,
+          labelText,
+          lane,
+          orientation,
+          idPrefix: `branch-${decisionNodeId}-${branchInsertCountRef.current}`,
+          targetText,
+        });
+        if (result.error) return;
+        current = result.elements;
+        anyChanged = true;
+      });
+      return { elements: anyChanged ? current : (elements as unknown[]), viewBackgroundColor: null };
+    });
+  }
+
+  function handleAddYesBranch() {
+    commitDecisionBranches(["yes"]);
+  }
+
+  function handleAddNoBranch() {
+    commitDecisionBranches(["no"]);
+  }
+
+  function handleAddBothBranches() {
+    commitDecisionBranches(["yes", "no"]);
+  }
+
+  function handleAddCustomBranch(labelText: string) {
+    commitDecisionBranches(["custom"], labelText);
+  }
+
   function handleOpenComponentBrowser() {
     setRecentComponentIds(getRecentComponentIds());
     setComponentBrowserOpen(true);
@@ -710,6 +780,9 @@ export function WhiteboardEditorView() {
           <IconButton label="Connector style" onClick={handleOpenConnectorPanel}>
             <Spline aria-hidden="true" size={16} />
           </IconButton>
+          <IconButton label="Decision branch" onClick={handleOpenDecisionBranchPanel}>
+            <GitBranch aria-hidden="true" size={16} />
+          </IconButton>
           {whiteboard && (
             <IconButton
               label={whiteboard.isFavorite ? "Remove from favorites" : "Add to favorites"}
@@ -770,6 +843,15 @@ export function WhiteboardEditorView() {
         onReverse={handleReverseConnector}
         onSetLabel={handleSetConnectorLabel}
         onRemoveLabel={handleRemoveConnectorLabel}
+      />
+      <WhiteboardDecisionBranchPanel
+        open={decisionBranchPanelOpen}
+        decisionNodeSelected={selectedDecisionNodeId !== null}
+        onClose={() => setDecisionBranchPanelOpen(false)}
+        onAddYes={handleAddYesBranch}
+        onAddNo={handleAddNoBranch}
+        onAddBoth={handleAddBothBranches}
+        onAddCustom={handleAddCustomBranch}
       />
       <div className="min-h-0 flex-1">
         {state.status === "ready" && (

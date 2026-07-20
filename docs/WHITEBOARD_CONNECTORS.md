@@ -1,10 +1,10 @@
 # NexaNote Whiteboard Connectors
 
 Phase 8 (structural connector bindings), Phase 8.1 (connector presets
-and editing UI), and Phase 8.2 (reliable connector labels) of the
-whiteboard interaction directive. Decision-branch creation UI (Phase
-8.3) remains not started (see "Known limitations / not yet started"
-below, and `docs/SESSION_HANDOFF.md`).
+and editing UI), Phase 8.2 (reliable connector labels), and Phase 8.3
+(decision-branch creation) of the whiteboard interaction directive.
+See "Known limitations / not yet started" below, and
+`docs/SESSION_HANDOFF.md`, for what's genuinely deferred.
 
 ## The problem this fixes
 
@@ -384,14 +384,143 @@ node + arrow + label together) benefits automatically.
   working was a real, reproducible failure before the fix, not a
   flaky test.
 
+## Phase 8.3 — Decision-branch creation
+
+The "Decision branch" toolbar button opens a panel
+(`WhiteboardDecisionBranchPanel.tsx`) offering "Add Yes branch" /
+"Add No branch" / "Add Yes and No branches" / a custom-labeled
+branch, active only when exactly one real decision node is selected.
+
+### Built entirely from existing primitives, not a parallel system
+
+`src/lib/whiteboard/decisionBranches.ts`'s `createDecisionBranch()`
+composes three already-tested building blocks rather than a new
+scene-construction path:
+
+- `createCard()` (target node — real bound title text, theme-aware
+  color, design-token dimensions, the same construction every
+  template card already uses)
+- `createConnector()` + `bindConnector()` (the real structural
+  connector, using the existing `"decisionBranch"` preset Flowchart
+  and Decision Tree already apply)
+- `setConnectorLabel()` (Phase 8.2 — the real bound label)
+
+### Decision-node recognition — semantic metadata, never shape alone
+
+`isDecisionNode(element)` checks
+`readTemplateMetadata(element)?.shapePreset === "decisionNode"` — the
+exact tag `createDecisionNode()` already applies via
+`applyShapePreset()` (used by Flowchart Starter, Decision Tree, and
+the Phase 7 "Decision node" component). A plain, hand-drawn, or
+imported diamond with no NexaNote metadata is correctly rejected —
+branch creation is a semantic operation, and this is the same
+metadata-based recognition mechanism the customization panel (Phase
+5) already established, reused rather than reinvented.
+
+### Orientation and placement
+
+`detectOrientation()` looks at every real structural connector already
+touching the decision node and classifies each by whether the other
+node sits predominantly beside it (horizontal) or above/below it
+(vertical); majority wins, and **no existing connectors at all falls
+back to horizontal** — the documented default, not a single arbitrary
+pixel comparison.
+
+`findSafeBranchPosition()` is a bounded, deterministic search — try
+the preferred lane position, then offset by one and two spacing units,
+then the opposite lane, then a fixed fallback relative to the decision
+node — checking each candidate against every visible shape/image/frame
+already on the board (text and connectors are never collision
+obstacles). Never an unbounded search; the same scene always produces
+the same placement. Two branches created together (Yes + No) are
+placed in distinct lanes and verified (by both unit and e2e tests) to
+never overlap each other.
+
+### Atomicity and purity
+
+`createDecisionBranch()` is a pure function: it validates the source
+is a real decision node and the label is non-empty *before* building
+anything, and returns the *same* input array with `changedCount: 0`
+and a specific `error` code (`"not-decision-node"` / `"empty-label"`)
+for any invalid input — never a partially-built branch. A real bug was
+found and fixed while building this: `bindConnector()` mutates its
+arguments in place (safe for template authoring, where it only ever
+touches freshly-built objects), but this function spreads in *live*
+scene elements shared by reference with the caller — calling
+`bindConnector()` directly against a shallow-spread array would have
+mutated the caller's original decision-node object. Fixed by giving
+the decision node a shallow copy before binding, verified by a
+dedicated "does not mutate the input" test.
+
+"Add Yes and No branches" calls this pure function twice within one
+`commitSceneTransform()` transform callback, so both branches — 2
+targets, 2 connectors, 2 labels, all reciprocal references — commit
+through a single `updateScene()` call: one real undo step removes
+(and redo restores) the entire structure together, not one branch at
+a time.
+
+### Frame and group behavior (scoped, documented)
+
+Target nodes are placed adjacent to the decision node in plain scene
+coordinates; no frame-membership or group-membership logic was added
+in this phase — a branch target does not inherit the decision node's
+`frameId` or `groupIds`. This is a deliberate scope reduction (frame/
+group-aware placement is a materially larger feature — safe space
+calculation inside an arbitrary frame, group-compatible binding
+rules) rather than a rushed, undertested implementation of it. None of
+the 20 built-in templates currently place their decision nodes inside
+a frame or group, so this doesn't affect any existing template.
+
+### Custom branch validation
+
+The panel rejects empty/whitespace-only input with a real, associated
+(`aria-describedby`) validation message rather than silently doing
+nothing, trims outer whitespace while preserving internal whitespace,
+and caps length at 60 characters. Cancelling (closing the panel
+without submitting) creates nothing — verified by the "does not
+mutate" / `changedCount: 0` guarantees `createDecisionBranch()` itself
+provides for any invalid or unsubmitted input.
+
+### Testing
+
+- `src/lib/whiteboard/__tests__/decisionBranches.test.ts` (22 tests) —
+  recognition (including explicit rejection of a shape-only diamond
+  with no metadata), orientation detection, deterministic collision
+  avoidance, full branch construction (target/connector/label/every
+  reciprocal reference), two-branches-together non-overlap, Turkish/
+  Unicode labels, empty-label rejection, non-decision-node rejection,
+  input immutability (which caught the `bindConnector` mutation bug
+  above), and vertical-orientation placement.
+- `e2e/whiteboardDecisionBranches.spec.ts` (5 tests, real WebKit
+  browser, using the Flowchart Starter template's real, already-tagged
+  `flow-decision` node) — empty state vs. enabled state, a plain
+  process node correctly *not* enabling branch actions, "Add Yes and
+  No branches" verified via real exported scene structure (finite
+  versions on every new element — the exact `NaN`/`null` bug class
+  Phase 8.2 found and fixed, explicitly asserted against here — real
+  reciprocal bindings in both directions, correct labels, non-
+  overlapping targets), a full undo→redo cycle removing and restoring
+  the entire two-branch structure together, and a custom branch with
+  validation, immediate correctness, and reload persistence.
+
+### Not independently re-tested this phase (shared mechanism, not a gap)
+
+Auto-layout (`layoutDiagram`/`reattachConnectors`) and template
+customization (`applyCustomization`/`resetTemplateStyling`) both
+already operate generically on any tagged shape/connector/text,
+regardless of *how* that element was created — a branch's target/
+connector/label are tagged and structured identically to a
+template-authored one. Phase 6 and Phase 8's own test suites already
+prove these mechanisms work correctly against that same element
+shape; this phase did not duplicate those tests specifically for
+decision-branch output, on the basis that doing so would test the
+same shared code path a second time rather than cover new ground.
+
 ## Known limitations / not yet started
 
-**Not implemented yet** (left for a dedicated follow-up, rather than
-rushed and under-tested here):
-
-- **Decision-branch actions** ("Add Yes branch" / "Add No branch" /
-  "Add Yes and No branches" from a selected decision node) — not
-  implemented (Phase 8.3).
+- Branch targets don't inherit the decision node's frame/group
+  membership (see "Frame and group behavior" above) — a deliberate
+  scope reduction, not an oversight.
 - The connector panel does not expose raw stroke-thickness/arrowhead
   pickers beyond what the 7 presets set — a deliberate scope choice
   ("provide NexaNote's meaningful high-level choices,” not a rebuild

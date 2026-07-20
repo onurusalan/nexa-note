@@ -110,6 +110,16 @@ that work ahead of time here was deliberately avoided.
   is clickable), persistence across a full reload, recently-used
   tracking, and a no-external-network-request check.
 
+## Decision-branch compatibility (Phase 8.3)
+
+The "Decision node" component is tagged the same way
+`createDecisionNode()` tags a template-authored one
+(`shapePreset: "decisionNode"`), so once inserted it's immediately
+recognized by `isDecisionNode()` — the "Decision branch" toolbar panel
+works on it exactly like a template's decision node, with no special
+casing. See [WHITEBOARD_CONNECTORS.md](WHITEBOARD_CONNECTORS.md)
+"Phase 8.3".
+
 ## Known limitations
 
 - 18 components, not the full wishlist — see "Scope" above.

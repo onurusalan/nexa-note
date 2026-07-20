@@ -1704,15 +1704,71 @@ clean, `cargo test` 184/184, `npm run build` succeeds, `npm run tauri
 build -- --debug` succeeds (app + dmg bundled). Current migration
 unchanged: `0010_whiteboard_template_description`.
 
+### Phase 8.3 — Decision-Branch Creation — **complete**
+
+Committed as "Add NexaNote decision branches"
+(commit hash recorded below once created). Full account in
+[WHITEBOARD_CONNECTORS.md](WHITEBOARD_CONNECTORS.md)'s "Phase 8.3"
+section. Summary: a "Decision branch" toolbar panel offering Add Yes/
+Add No/Add Yes and No/custom-labeled branch, active only for exactly
+one selected, semantically-real decision node
+(`isDecisionNode()` — real NexaNote metadata, never shape-only
+heuristics). Built entirely from existing primitives
+(`createCard`/`createConnector`+`bindConnector`/`setConnectorLabel`),
+not a parallel scene system. Deterministic, bounded collision-safe
+placement with documented horizontal/vertical orientation detection
+and fallback rule. "Add Yes and No branches" commits both branches —
+2 targets, 2 connectors, 2 labels, every reciprocal reference — as one
+real undo step via a single `commitSceneTransform()` call.
+
+**A real bug found and fixed while building this** (not merely tested
+around): `bindConnector()` mutates its arguments in place — safe for
+template authoring (always freshly-built objects), but
+`createDecisionBranch()` spreads in *live* scene elements shared by
+reference with the caller. Calling `bindConnector()` directly would
+have mutated the caller's original decision-node object, silently
+breaking the "pure function" guarantee every other scene-transform
+module in this codebase relies on. Caught by the function's own "does
+not mutate the input" test, fixed by giving the decision node a
+shallow copy before binding.
+
+New files: `src/lib/whiteboard/decisionBranches.ts` (22 new Vitest
+tests), `src/components/whiteboard/WhiteboardDecisionBranchPanel.tsx`,
+`e2e/whiteboardDecisionBranches.spec.ts` (5 tests, including a full
+undo→redo cycle and explicit finite-version assertions against the
+exact `NaN`/`null` bug class Phase 8.2 found). Full validation gate
+passing: `tsc --noEmit`, `eslint .`, Vitest (1068/1068), Playwright
+(267/267 — full suite re-run per the shared-infrastructure policy),
+`cargo fmt`/`clippy`/`test` all clean (184/184) though no Rust files
+changed, frontend build and Tauri debug build both successful.
+
+**Deliberately scoped out** (documented, not silently dropped): branch
+targets don't inherit the decision node's frame/group membership — no
+built-in template currently places a decision node inside a frame or
+group, so this doesn't regress anything existing; auto-layout and
+customization compatibility were not independently re-tested for
+branch-created elements specifically, since both mechanisms already
+operate generically on any tagged element regardless of origin and
+are already covered by Phase 6/8's own test suites against that same
+element shape.
+
+**Phase 0/0.1 fresh baseline** (re-verified at HEAD `aca85ac`):
+`tsc --noEmit` clean, `eslint .` clean, Vitest 1046/1046 (81 files),
+Playwright 262/262 at normal worker concurrency, `cargo fmt --check`
+clean, `cargo clippy --all-targets --all-features -- -D warnings`
+clean, `cargo test` 184/184, `npm run build` succeeds, `npm run tauri
+build -- --debug` succeeds (app + dmg bundled). Current migration
+unchanged: `0010_whiteboard_template_description`.
+
 ### Remaining phases — **not started**
 
-Phase 8.3 (decision-branch creation UI), Phase 9 (template gallery and
-real visual previews) through Phase 14 (final visual regression/
-usability audit), then FTS5 search, global search UI, and Cmd+K — see
-the directive's own text for full requirements. Exact next task:
-commit this Phase 8.2 slice, then continue with Phase 8.3
-(decision-branch creation), which can now safely reuse the just-fixed
-`commitSceneTransform()` for adding new nodes/arrows/labels together.
+Phase 9 (template gallery and real visual previews) through Phase 14
+(final visual regression/usability audit), then FTS5 search, global
+search UI, and Cmd+K — see the directive's own text for full
+requirements. This closes out Phase 8 (structural connector bindings,
+presets, labels, and decision branches) in full. Exact next task:
+commit this Phase 8.3 slice, then continue with Phase 9 (professional
+template gallery with real visual thumbnails).
 
 ## Safe resume command
 

@@ -1457,12 +1457,62 @@ metadata (27 tests in that file total). Full validation gate passing:
 `tsc --noEmit`, `eslint .`, `cargo fmt --check` (no Rust changes this
 phase), Vitest (924/924), Playwright (240/240).
 
+### Phase 6 — Smart Layout and Spacing Tools — **complete**
+
+About to commit as "Add NexaNote whiteboard layout tools." Full
+account in [WHITEBOARD_LAYOUT_TOOLS.md](WHITEBOARD_LAYOUT_TOOLS.md).
+Summary: align (6 directions), distribute (horizontal/vertical, equal
+gaps), match width/height, stack (horizontal/vertical), arrange grid
+(configurable columns), Tidy Selection (one-click, preserves reading
+order), and diagram auto-layout (real graph layering by arrow
+connections, top-to-bottom/left-to-right, with an explicit refusal —
+not a best-effort guess — for cycles or connectors unbound to a
+selected shape). Every action commits as one real undo step via the
+same `bumpVersion()`-aware `commitSceneTransform()` helper the
+customization feature established (renamed from `commitCustomization`
+now that it's shared).
+
+**A real connector-detachment bug was found and fixed proactively**
+(anticipated from the customization phase's undo lesson, then verified
+by a dedicated test, not discovered by accident this time): bulk
+repositioning shapes via `updateScene()` does not make Excalidraw
+re-derive a bound arrow's rendered geometry from its binding — the
+arrow would otherwise visually detach and stay at its old position
+even though its `startBinding`/`endBinding` IDs are still "correct."
+`reattachConnectors()` explicitly recomputes bound-arrow geometry
+whenever a layout function moves a shape, verified by dedicated tests
+in `layoutTools.test.ts`.
+
+**A real, unrelated e2e-harness gap was found while building the new
+spec**: Excalidraw's own floating style panel (shown while a drawing
+tool is active) intercepts synthetic pointer events over the left
+portion of the canvas, silently producing no element when a test
+"draws" there — the existing `whiteboards.spec.ts` draw tests never
+noticed because they only check for the "Saved" indicator, never the
+actual drawn element count. Full account, and the workaround (draw in
+the canvas's clear right/lower area), in
+WHITEBOARD_LAYOUT_TOOLS.md's "Testing" section.
+
+**A real, pre-existing template gap was found (not this phase's to
+fix)**: none of the 20 built-in templates' connectors use real
+Excalidraw bindings — `templates.ts` never calls the already-exported
+`bindConnector()` helper. Diagram auto-layout is fully functional for
+a user's own hand-connected shapes today, just not demonstrable
+against a built-in template until Phase 8 (connector improvements)
+addresses this.
+
+New file: `src/lib/whiteboard/layoutTools.ts` (25 new Vitest tests),
+`src/components/whiteboard/WhiteboardLayoutPanel.tsx`,
+`e2e/whiteboardLayoutTools.spec.ts` (6 tests). Full validation gate
+passing: `tsc --noEmit`, `eslint .`, `cargo fmt --check` (no Rust
+changes this phase), Vitest (949/949), Playwright (246/246).
+
 ### Remaining phases — **not started**
 
-Phase 6 (smart layout and spacing tools) through Phase 14 (final
-visual regression/usability audit) — see the directive's own text for
-full requirements. Exact next task: commit Phase 5, then continue
-with Phase 6 (smart layout and spacing tools).
+Phase 7 (reusable component library) through Phase 14 (final visual
+regression/usability audit) — see the directive's own text for full
+requirements. Exact next task: commit Phase 6, then continue with
+Phase 7 (reusable component library).
 
 ## Safe resume command
 

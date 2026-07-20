@@ -11,6 +11,7 @@ import {
   Palette,
   Star,
   Upload,
+  LayoutGrid,
 } from "lucide-react";
 import { useWhiteboardRepository } from "../app/RepositoryContext";
 import { useWhiteboardAutosave } from "../hooks/useWhiteboardAutosave";
@@ -28,12 +29,14 @@ import {
   type SaveAsTemplateSubmission,
 } from "../components/whiteboard/SaveAsTemplateDialog";
 import { WhiteboardCustomizationPanel } from "../components/whiteboard/WhiteboardCustomizationPanel";
+import { WhiteboardLayoutPanel, type LayoutAction } from "../components/whiteboard/WhiteboardLayoutPanel";
 import { makePageLink } from "../lib/whiteboard/pageLink";
 import { loadWhiteboardFiles, persistWhiteboardImageFile } from "../lib/whiteboard/whiteboardImages";
 import { stripLocalImages, stripPageLinks } from "../lib/whiteboard/templatePrivacyScan";
 import { isTemplateElement } from "../lib/whiteboard/templateMetadata";
 import { applyCustomization, resetTemplateStyling, type CustomizationScope } from "../lib/whiteboard/applyCustomization";
 import { getStylePreset, type StylePresetId } from "../lib/whiteboard/customizationPresets";
+import * as layoutTools from "../lib/whiteboard/layoutTools";
 import { EMPTY_SCENE_JSON, type Whiteboard } from "../domain/whiteboard";
 import type { Page } from "../domain/page";
 import type {
@@ -100,6 +103,9 @@ export function WhiteboardEditorView() {
   const [customizePanelOpen, setCustomizePanelOpen] = useState(false);
   const [taggedElementCount, setTaggedElementCount] = useState(0);
   const [taggedSelectedCount, setTaggedSelectedCount] = useState(0);
+  const [layoutPanelOpen, setLayoutPanelOpen] = useState(false);
+  const [layoutSelectedCount, setLayoutSelectedCount] = useState(0);
+  const [diagramLimitation, setDiagramLimitation] = useState<string | null>(null);
   // Fileids already persisted (loaded from `whiteboard_files`, or
   // persisted earlier in this session) — new ones seen in `onFilesChange`
   // are the only ones worth writing to disk again.
@@ -295,17 +301,17 @@ export function WhiteboardEditorView() {
   }
 
   /**
-   * Shared by both Apply and Reset: reads the live scene fresh (so a
-   * customization always acts on exactly what's on screen, never a
-   * stale snapshot), computes the new elements/background via the
-   * given pure transform, and commits the whole result through one
-   * `updateScene` call — a single history entry, so it's one real
-   * undo step regardless of how many elements were restyled. Neither
-   * function ever autosaves directly; the existing `onChange` →
-   * `notifyChange` debounce path (already wired to `WhiteboardCanvas`)
-   * picks this up exactly like any other edit.
+   * Shared by customization (Apply/Reset) and layout tools: reads the
+   * live scene fresh (so an action always acts on exactly what's on
+   * screen, never a stale snapshot), computes the new elements/
+   * background via the given pure transform, and commits the whole
+   * result through one `updateScene` call — a single history entry, so
+   * it's one real undo step regardless of how many elements changed.
+   * Never autosaves directly; the existing `onChange` → `notifyChange`
+   * debounce path (already wired to `WhiteboardCanvas`) picks this up
+   * exactly like any other edit.
    */
-  async function commitCustomization(
+  async function commitSceneTransform(
     transform: (elements: readonly unknown[], selectedIds: Readonly<Record<string, boolean>>) => {
       elements: unknown[];
       viewBackgroundColor: string | null;
@@ -340,7 +346,7 @@ export function WhiteboardEditorView() {
   function handleApplyCustomization(presetId: StylePresetId, scope: CustomizationScope) {
     const preset = getStylePreset(presetId);
     if (!preset) return;
-    void commitCustomization((elements, selectedIds) => {
+    void commitSceneTransform((elements, selectedIds) => {
       const result = applyCustomization({
         elements: elements as never,
         preset,
@@ -352,7 +358,7 @@ export function WhiteboardEditorView() {
   }
 
   function handleResetCustomization(scope: CustomizationScope) {
-    void commitCustomization((elements, selectedIds) => {
+    void commitSceneTransform((elements, selectedIds) => {
       const result = resetTemplateStyling(
         elements as never,
         scope,
@@ -360,6 +366,68 @@ export function WhiteboardEditorView() {
       );
       return result;
     });
+  }
+
+  function handleOpenLayoutPanel() {
+    const api = apiRef.current;
+    if (!api) return;
+    const elements = api.getSceneElements();
+    const selectedIds = selectedElementIdsRef.current;
+    const eligibleSelected = elements.filter(
+      (el) => selectedIds[el.id] && !("locked" in el && el.locked) && el.type !== "arrow" && el.type !== "line",
+    );
+    setLayoutSelectedCount(eligibleSelected.length);
+    setDiagramLimitation(null);
+    setLayoutPanelOpen(true);
+  }
+
+  function handleLayoutAction(action: LayoutAction) {
+    void commitSceneTransform((elements, selectedIds) => {
+      const ids = new Set(Object.keys(selectedIds).filter((id) => selectedIds[id]));
+      const layoutFn = {
+        "align-left": layoutTools.alignLeft,
+        "align-right": layoutTools.alignRight,
+        "align-h-center": layoutTools.alignHorizontalCenters,
+        "align-top": layoutTools.alignTop,
+        "align-bottom": layoutTools.alignBottom,
+        "align-v-center": layoutTools.alignVerticalCenters,
+        "distribute-horizontal": layoutTools.distributeHorizontally,
+        "distribute-vertical": layoutTools.distributeVertically,
+        "match-width": layoutTools.matchWidth,
+        "match-height": layoutTools.matchHeight,
+        "stack-horizontal": layoutTools.stackHorizontally,
+        "stack-vertical": layoutTools.stackVertically,
+        tidy: layoutTools.tidySelection,
+      }[action];
+      const nextElements = layoutFn(elements as never, ids);
+      return { elements: nextElements, viewBackgroundColor: null };
+    });
+  }
+
+  function handleArrangeGrid(columns: number) {
+    void commitSceneTransform((elements, selectedIds) => {
+      const ids = new Set(Object.keys(selectedIds).filter((id) => selectedIds[id]));
+      const nextElements = layoutTools.arrangeGrid(elements as never, ids, columns);
+      return { elements: nextElements, viewBackgroundColor: null };
+    });
+  }
+
+  function handleDiagramLayout(direction: layoutTools.DiagramDirection) {
+    const api = apiRef.current;
+    if (!api) return;
+    const ids = new Set(
+      Object.keys(selectedElementIdsRef.current).filter((id) => selectedElementIdsRef.current[id]),
+    );
+    const result = layoutTools.layoutDiagram(api.getSceneElements() as never, ids, direction);
+    if (!result.applied) {
+      // No scene mutation at all when the selection isn't eligible —
+      // committing an unchanged scene through `updateScene` would still
+      // push a no-op entry onto Excalidraw's undo stack.
+      setDiagramLimitation(result.limitation ?? null);
+      return;
+    }
+    setDiagramLimitation(null);
+    void commitSceneTransform(() => ({ elements: result.elements, viewBackgroundColor: null }));
   }
 
   function handleOpenLinkPicker() {
@@ -381,7 +449,7 @@ export function WhiteboardEditorView() {
     const { CaptureUpdateAction, bumpVersion } = await import("@excalidraw/excalidraw");
     const selectedIds = selectedElementIdsRef.current;
     const uri = makePageLink(page.id);
-    // See `commitCustomization`'s comment on why a plain spread copy
+    // See `commitSceneTransform`'s comment on why a plain spread copy
     // needs `bumpVersion` — otherwise this change applies visually but
     // leaves nothing real for Excalidraw's own undo history to revert.
     const updatedElements = api.getSceneElements().map((element) =>
@@ -484,6 +552,9 @@ export function WhiteboardEditorView() {
           <IconButton label="Customize template" onClick={handleOpenCustomizePanel}>
             <Palette aria-hidden="true" size={16} />
           </IconButton>
+          <IconButton label="Layout tools" onClick={handleOpenLayoutPanel}>
+            <LayoutGrid aria-hidden="true" size={16} />
+          </IconButton>
           {whiteboard && (
             <IconButton
               label={whiteboard.isFavorite ? "Remove from favorites" : "Add to favorites"}
@@ -518,6 +589,15 @@ export function WhiteboardEditorView() {
         onClose={() => setCustomizePanelOpen(false)}
         onApply={handleApplyCustomization}
         onReset={handleResetCustomization}
+      />
+      <WhiteboardLayoutPanel
+        open={layoutPanelOpen}
+        selectedCount={layoutSelectedCount}
+        onClose={() => setLayoutPanelOpen(false)}
+        onAction={(action: LayoutAction) => handleLayoutAction(action)}
+        onArrangeGrid={handleArrangeGrid}
+        onDiagramLayout={handleDiagramLayout}
+        diagramLimitation={diagramLimitation}
       />
       <div className="min-h-0 flex-1">
         {state.status === "ready" && (

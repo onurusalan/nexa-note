@@ -478,6 +478,17 @@ identified via a versioned `customData` tag, the 7 style presets, the
 3 customization scopes, and a real undo-history integration bug that
 was found and fixed (not merely tested around) during this work.
 
+### Layout Tools
+
+Selections of 2+ shapes can be aligned, distributed, matched in size,
+stacked, arranged into a grid, tidied in one action, or auto-laid-out
+as a diagram from the "Layout tools" toolbar button — see
+[WHITEBOARD_LAYOUT_TOOLS.md](WHITEBOARD_LAYOUT_TOOLS.md) for the full
+design, including how bound connectors are kept attached to shapes
+that move (a real Excalidraw integration gap discovered and fixed
+here, not assumed away) and how diagram auto-layout distinguishes a
+real graph from a selection it must refuse to lay out.
+
 ## User-Saved Templates
 
 Turning one of *your own* whiteboards into a reusable template — a

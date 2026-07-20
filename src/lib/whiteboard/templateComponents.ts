@@ -34,7 +34,9 @@ import {
   type ColorFamilyName,
   type ConnectorPresetKey,
   type ShapePresetKey,
+  type TypographyKey,
 } from "./designTokens";
+import { tagWithTemplateMetadata } from "./templateMetadata";
 
 export interface TemplateElementInput {
   type: "rectangle" | "ellipse" | "diamond" | "text" | "arrow" | "frame" | "line";
@@ -63,6 +65,44 @@ export interface TemplateElementInput {
   startBinding?: { elementId: string; focus: number; gap: number };
   endBinding?: { elementId: string; focus: number; gap: number };
   name?: string | null;
+  /** Excalidraw's own host-metadata field — how the customization panel (Phase 5) finds template-built elements and their original style. See `templateMetadata.ts`. */
+  customData?: Record<string, unknown>;
+}
+
+/**
+ * Reverse-looks-up which color family + text role a hex color came
+ * from, by scanning `COLOR_FAMILIES` — lets `createText`/
+ * `createWrappedText` tag their output with real template metadata
+ * without every one of their ~15 call sites needing to additionally
+ * pass a family name alongside the resolved color they already
+ * compute (`family.primaryText`/`family.secondaryText`). Returns
+ * `null` for a color that isn't a known family role (e.g. a raw
+ * `"#ffffff"` used for a badge-on-dark-fill) — those elements simply
+ * aren't tagged, which is correct: there's no real "original family"
+ * to record for them.
+ */
+function resolveColorRole(color: string): { colorFamily: ColorFamilyName; colorRole: "primaryText" | "secondaryText" } | null {
+  for (const [name, family] of Object.entries(COLOR_FAMILIES) as [ColorFamilyName, (typeof COLOR_FAMILIES)[ColorFamilyName]][]) {
+    if (family.primaryText === color) return { colorFamily: name, colorRole: "primaryText" };
+    if (family.secondaryText === color) return { colorFamily: name, colorRole: "secondaryText" };
+  }
+  return null;
+}
+
+function tagTextIfKnownRole(
+  element: TemplateElementInput,
+  color: string,
+  typographyKey: TypographyKey,
+): TemplateElementInput {
+  const resolved = resolveColorRole(color);
+  if (!resolved) return element;
+  return tagWithTemplateMetadata(element, {
+    version: 1,
+    role: "text",
+    originalColorFamily: resolved.colorFamily,
+    colorRole: resolved.colorRole,
+    typographyKey,
+  });
 }
 
 /** Excalidraw's own "adaptive radius" roundness algorithm id — used whenever a preset specifies a numeric `roundness`. */
@@ -80,16 +120,20 @@ function applyShapePreset(
   colorFamilyOverride?: ColorFamilyName,
 ): TemplateElementInput {
   const preset = SHAPE_PRESETS[presetKey];
-  const family = COLOR_FAMILIES[colorFamilyOverride ?? preset.colorFamily];
-  return {
-    ...base,
-    backgroundColor: family.background,
-    strokeColor: family.border,
-    roundness: toRoundness(preset.roundness),
-    strokeWidth: preset.strokeWidth,
-    fillStyle: preset.fillStyle,
-    roughness: preset.roughness,
-  };
+  const colorFamily = colorFamilyOverride ?? preset.colorFamily;
+  const family = COLOR_FAMILIES[colorFamily];
+  return tagWithTemplateMetadata(
+    {
+      ...base,
+      backgroundColor: family.background,
+      strokeColor: family.border,
+      roundness: toRoundness(preset.roundness),
+      strokeWidth: preset.strokeWidth,
+      fillStyle: preset.fillStyle,
+      roughness: preset.roughness,
+    },
+    { version: 1, role: "shape", originalColorFamily: colorFamily, shapePreset: presetKey },
+  );
 }
 
 /**
@@ -154,19 +198,23 @@ export function createWrappedText(
 ): TemplateElementInput {
   const token = TYPOGRAPHY[typographyKey];
   const lines = wrapTextToWidth(text, token.fontSize, maxWidth);
-  return {
-    type: "text",
-    id,
-    x,
-    y,
-    text: lines.join("\n"),
-    fontSize: token.fontSize,
-    fontFamily: token.fontFamily,
-    strokeColor: color,
-    textAlign,
-    width: maxWidth,
-    height: Math.round(lines.length * token.fontSize * 1.25),
-  };
+  return tagTextIfKnownRole(
+    {
+      type: "text",
+      id,
+      x,
+      y,
+      text: lines.join("\n"),
+      fontSize: token.fontSize,
+      fontFamily: token.fontFamily,
+      strokeColor: color,
+      textAlign,
+      width: maxWidth,
+      height: Math.round(lines.length * token.fontSize * 1.25),
+    },
+    color,
+    typographyKey,
+  );
 }
 
 /** A plain, unbound text element using a named typography token. */
@@ -181,19 +229,23 @@ export function createText(
 ): TemplateElementInput {
   const token = TYPOGRAPHY[typographyKey];
   const { width, height } = estimateTextSize(text, token.fontSize);
-  return {
-    type: "text",
-    id,
-    x,
-    y,
-    text,
-    fontSize: token.fontSize,
-    fontFamily: token.fontFamily,
-    strokeColor: color,
-    textAlign,
-    width,
-    height,
-  };
+  return tagTextIfKnownRole(
+    {
+      type: "text",
+      id,
+      x,
+      y,
+      text,
+      fontSize: token.fontSize,
+      fontFamily: token.fontFamily,
+      strokeColor: color,
+      textAlign,
+      width,
+      height,
+    },
+    color,
+    typographyKey,
+  );
 }
 
 /**
@@ -211,21 +263,25 @@ function boundLabel(
 ): [TemplateElementInput, TemplateElementInput] {
   const token = TYPOGRAPHY[typographyKey];
   shape.boundElements = [...(shape.boundElements ?? []), { id: textId, type: "text" }];
-  const textElement: TemplateElementInput = {
-    type: "text",
-    id: textId,
-    x: shape.x,
-    y: shape.y,
-    width: shape.width,
-    height: shape.height,
-    text,
-    fontSize: token.fontSize,
-    fontFamily: token.fontFamily,
-    strokeColor: color,
-    textAlign: "center",
-    verticalAlign: "middle",
-    containerId: shape.id,
-  };
+  const textElement: TemplateElementInput = tagTextIfKnownRole(
+    {
+      type: "text",
+      id: textId,
+      x: shape.x,
+      y: shape.y,
+      width: shape.width,
+      height: shape.height,
+      text,
+      fontSize: token.fontSize,
+      fontFamily: token.fontFamily,
+      strokeColor: color,
+      textAlign: "center",
+      verticalAlign: "middle",
+      containerId: shape.id,
+    },
+    color,
+    typographyKey,
+  );
   return [shape, textElement];
 }
 
@@ -606,7 +662,7 @@ export function createConnector(
   const preset = CONNECTOR_PRESETS[presetKey];
   const family = COLOR_FAMILIES[preset.colorFamily];
   const [x, y] = from;
-  const arrowEl: TemplateElementInput = {
+  const arrowBase: TemplateElementInput = {
     type: "arrow",
     id,
     x,
@@ -620,6 +676,12 @@ export function createConnector(
     strokeWidth: preset.strokeWidth,
     endArrowhead: preset.endArrowhead,
   };
+  const arrowEl: TemplateElementInput = tagWithTemplateMetadata(arrowBase, {
+    version: 1,
+    role: "connector",
+    originalColorFamily: preset.colorFamily,
+    connectorPreset: presetKey,
+  });
   if (!label) return [arrowEl];
   const midX = (from[0] + to[0]) / 2;
   const midY = (from[1] + to[1]) / 2;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { TEMPLATE_CATEGORIES, WHITEBOARD_TEMPLATES, type WhiteboardTemplate } from "../templates";
 import { validateScene } from "../templateValidation";
 import type { TemplateElementInput } from "../templateComponents";
+import { isTemplateElement, readTemplateMetadata } from "../templateMetadata";
 
 function parsedElements(template: WhiteboardTemplate): TemplateElementInput[] {
   const parsed = JSON.parse(template.sceneJson) as { elements: TemplateElementInput[] };
@@ -60,6 +61,21 @@ describe("WHITEBOARD_TEMPLATES", () => {
     for (const template of WHITEBOARD_TEMPLATES) {
       const result = validateScene(parsedElements(template));
       expect(result, `${template.title}: ${JSON.stringify(result)}`).toMatchObject({ valid: true });
+    }
+  });
+
+  it("every template carries real, readable template-origin metadata on its shapes and connectors — the customization panel's identification mechanism", () => {
+    for (const template of WHITEBOARD_TEMPLATES) {
+      const elements = parsedElements(template);
+      const shapesAndConnectors = elements.filter((el) => el.type !== "text" && el.type !== "frame");
+      const tagged = shapesAndConnectors.filter((el) => isTemplateElement(el));
+      expect(tagged.length, `${template.title}: no tagged shapes/connectors found`).toBeGreaterThan(0);
+      // Every tagged element's metadata must itself be well-formed —
+      // not just present, but valid per readTemplateMetadata's own checks.
+      for (const el of tagged) {
+        const meta = readTemplateMetadata(el);
+        expect(meta, `${template.title}/${el.id}: tagged but metadata failed validation`).not.toBeNull();
+      }
     }
   });
 

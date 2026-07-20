@@ -1393,8 +1393,7 @@ backs every template going forward.
 
 ### Phase 4 — Redesign All Built-in Templates — **complete**
 
-Not yet committed as of this handoff update — full validation gate
-passing, about to commit as "Redesign NexaNote whiteboard templates."
+Committed as "Redesign NexaNote whiteboard templates" (`71e9bde`).
 All 20 built-in templates rewritten on the new component library —
 real example content (no more `"Idea 1"`/empty cards), consistent
 hierarchy, semantic connector styling, and every one of the
@@ -1420,12 +1419,50 @@ title rendering vertically centered in the middle of the box,
 colliding with content placed inside it (fixed with an explicit
 `titlePosition: "top-left"` option on `createCard`).
 
+### Phase 5 — Template Customization Panel — **complete**
+
+About to commit as "Add NexaNote whiteboard customization." Full
+design/implementation/testing account in
+[WHITEBOARD_CUSTOMIZATION.md](WHITEBOARD_CUSTOMIZATION.md). Summary:
+a versioned `customData`-based metadata tag identifies template-authored
+elements safely (never touches untagged user content); 7 curated,
+WCAG-contrast-tested style presets; 3 explicit scopes (selection/
+template/whole-scene); Apply and Reset are each one action and one
+real undo step; a "Reset template styling" action gated behind
+confirmation for broad scopes.
+
+**A real bug was found and fixed, not just tested around**: restyled
+elements weren't having their Excalidraw `version`/`versionNonce`
+bumped, so Excalidraw's own undo history had nothing real to diff
+against — Cmd+Z emptied the undo stack without visually reverting
+anything. Caught by a real Playwright test exercising the live undo
+shortcut (`e2e/whiteboardCustomization.spec.ts`, "Apply is one undo
+step"), not by any of the passing unit tests, since the pure
+`applyCustomization`/`resetTemplateStyling` logic never touches
+Excalidraw's history module at all. Fixed at the
+`WhiteboardEditorView.tsx` integration boundary using Excalidraw's own
+exported `bumpVersion()` helper — see WHITEBOARD_CUSTOMIZATION.md's
+"Apply and Reset are each one action, one undo step" section for the
+full root-cause account. The same latent bug was found and fixed in
+the pre-existing "Link to page" flow while investigating.
+
+New files: `src/lib/whiteboard/templateMetadata.ts`,
+`src/lib/whiteboard/customizationPresets.ts`,
+`src/lib/whiteboard/applyCustomization.ts`,
+`src/components/whiteboard/WhiteboardCustomizationPanel.tsx`,
+`e2e/whiteboardCustomization.spec.ts`, plus 3 new Vitest files
+(35 new unit tests) and one new test added to `templates.test.ts`
+verifying every template's shapes/connectors carry real, readable
+metadata (27 tests in that file total). Full validation gate passing:
+`tsc --noEmit`, `eslint .`, `cargo fmt --check` (no Rust changes this
+phase), Vitest (924/924), Playwright (240/240).
+
 ### Remaining phases — **not started**
 
-Phase 5 (template customization panel) through Phase 14 (final visual
-regression/usability audit) — see the directive's own text for full
-requirements. Exact next task: commit Phase 4's redesigned templates,
-then continue with Phase 5 (template customization panel).
+Phase 6 (smart layout and spacing tools) through Phase 14 (final
+visual regression/usability audit) — see the directive's own text for
+full requirements. Exact next task: commit Phase 5, then continue
+with Phase 6 (smart layout and spacing tools).
 
 ## Safe resume command
 

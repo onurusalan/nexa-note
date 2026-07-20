@@ -468,6 +468,16 @@ system. Every template id, title, and category is unchanged, so this
 was a content/rendering upgrade, not a breaking change to anything
 that already referenced a specific template.
 
+### Template Customization
+
+Whiteboards built from templates can be restyled with a curated preset
+picker (the "Customize template" toolbar button) — see
+[WHITEBOARD_CUSTOMIZATION.md](WHITEBOARD_CUSTOMIZATION.md) for the
+full design, including how template-authored elements are safely
+identified via a versioned `customData` tag, the 7 style presets, the
+3 customization scopes, and a real undo-history integration bug that
+was found and fixed (not merely tested around) during this work.
+
 ## User-Saved Templates
 
 Turning one of *your own* whiteboards into a reusable template — a

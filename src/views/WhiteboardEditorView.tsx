@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Link2,
   Loader2,
+  Palette,
   Star,
   Upload,
 } from "lucide-react";
@@ -26,9 +27,13 @@ import {
   SaveAsTemplateDialog,
   type SaveAsTemplateSubmission,
 } from "../components/whiteboard/SaveAsTemplateDialog";
+import { WhiteboardCustomizationPanel } from "../components/whiteboard/WhiteboardCustomizationPanel";
 import { makePageLink } from "../lib/whiteboard/pageLink";
 import { loadWhiteboardFiles, persistWhiteboardImageFile } from "../lib/whiteboard/whiteboardImages";
 import { stripLocalImages, stripPageLinks } from "../lib/whiteboard/templatePrivacyScan";
+import { isTemplateElement } from "../lib/whiteboard/templateMetadata";
+import { applyCustomization, resetTemplateStyling, type CustomizationScope } from "../lib/whiteboard/applyCustomization";
+import { getStylePreset, type StylePresetId } from "../lib/whiteboard/customizationPresets";
 import { EMPTY_SCENE_JSON, type Whiteboard } from "../domain/whiteboard";
 import type { Page } from "../domain/page";
 import type {
@@ -92,6 +97,9 @@ export function WhiteboardEditorView() {
   const [saveTemplateSceneJson, setSaveTemplateSceneJson] = useState(EMPTY_SCENE_JSON);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const [templateError, setTemplateError] = useState<string | null>(null);
+  const [customizePanelOpen, setCustomizePanelOpen] = useState(false);
+  const [taggedElementCount, setTaggedElementCount] = useState(0);
+  const [taggedSelectedCount, setTaggedSelectedCount] = useState(0);
   // Fileids already persisted (loaded from `whiteboard_files`, or
   // persisted earlier in this session) — new ones seen in `onFilesChange`
   // are the only ones worth writing to disk again.
@@ -276,6 +284,84 @@ export function WhiteboardEditorView() {
     }
   }
 
+  function handleOpenCustomizePanel() {
+    const api = apiRef.current;
+    if (!api) return;
+    const elements = api.getSceneElements();
+    const selectedIds = selectedElementIdsRef.current;
+    setTaggedElementCount(elements.filter((el) => isTemplateElement(el)).length);
+    setTaggedSelectedCount(elements.filter((el) => selectedIds[el.id] && isTemplateElement(el)).length);
+    setCustomizePanelOpen(true);
+  }
+
+  /**
+   * Shared by both Apply and Reset: reads the live scene fresh (so a
+   * customization always acts on exactly what's on screen, never a
+   * stale snapshot), computes the new elements/background via the
+   * given pure transform, and commits the whole result through one
+   * `updateScene` call — a single history entry, so it's one real
+   * undo step regardless of how many elements were restyled. Neither
+   * function ever autosaves directly; the existing `onChange` →
+   * `notifyChange` debounce path (already wired to `WhiteboardCanvas`)
+   * picks this up exactly like any other edit.
+   */
+  async function commitCustomization(
+    transform: (elements: readonly unknown[], selectedIds: Readonly<Record<string, boolean>>) => {
+      elements: unknown[];
+      viewBackgroundColor: string | null;
+    },
+  ) {
+    const api = apiRef.current;
+    if (!api) return;
+    const originalElements = api.getSceneElements();
+    const { elements, viewBackgroundColor } = transform(originalElements, selectedElementIdsRef.current);
+    const { CaptureUpdateAction, bumpVersion } = await import("@excalidraw/excalidraw");
+    // `applyCustomization`/`resetTemplateStyling` return plain spread
+    // copies for restyled elements — they deliberately stay
+    // Excalidraw-independent (see applyCustomization.ts) so they never
+    // touch `version`/`versionNonce`/`updated`. Excalidraw's own undo
+    // history diffs elements by those fields, not by object identity or
+    // style values, so an unbumped copy is indistinguishable from the
+    // original as far as history is concerned — the restyle would apply
+    // visually (since `updateScene` sets state directly) but the resulting
+    // history entry would have nothing real to revert to, silently
+    // breaking undo. Bumping version only for elements that actually
+    // changed keeps every untouched element byte-identical.
+    const versionedElements = elements.map((element, index) =>
+      element === originalElements[index] ? element : bumpVersion(element as Parameters<typeof bumpVersion>[0]),
+    );
+    api.updateScene({
+      elements: versionedElements as Parameters<typeof api.updateScene>[0]["elements"],
+      appState: viewBackgroundColor ? { viewBackgroundColor } : undefined,
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }
+
+  function handleApplyCustomization(presetId: StylePresetId, scope: CustomizationScope) {
+    const preset = getStylePreset(presetId);
+    if (!preset) return;
+    void commitCustomization((elements, selectedIds) => {
+      const result = applyCustomization({
+        elements: elements as never,
+        preset,
+        scope,
+        selectedIds: new Set(Object.keys(selectedIds).filter((id) => selectedIds[id])),
+      });
+      return result;
+    });
+  }
+
+  function handleResetCustomization(scope: CustomizationScope) {
+    void commitCustomization((elements, selectedIds) => {
+      const result = resetTemplateStyling(
+        elements as never,
+        scope,
+        new Set(Object.keys(selectedIds).filter((id) => selectedIds[id])),
+      );
+      return result;
+    });
+  }
+
   function handleOpenLinkPicker() {
     const api = apiRef.current;
     if (!api) return;
@@ -292,11 +378,14 @@ export function WhiteboardEditorView() {
     setLinkPickerOpen(false);
     const api = apiRef.current;
     if (!api) return;
-    const { CaptureUpdateAction } = await import("@excalidraw/excalidraw");
+    const { CaptureUpdateAction, bumpVersion } = await import("@excalidraw/excalidraw");
     const selectedIds = selectedElementIdsRef.current;
     const uri = makePageLink(page.id);
+    // See `commitCustomization`'s comment on why a plain spread copy
+    // needs `bumpVersion` — otherwise this change applies visually but
+    // leaves nothing real for Excalidraw's own undo history to revert.
     const updatedElements = api.getSceneElements().map((element) =>
-      selectedIds[element.id] ? { ...element, link: uri } : element,
+      selectedIds[element.id] ? bumpVersion({ ...element, link: uri }) : element,
     );
     api.updateScene({
       elements: updatedElements,
@@ -392,6 +481,9 @@ export function WhiteboardEditorView() {
           <IconButton label="Save as template" onClick={() => void handleOpenSaveAsTemplate()}>
             <BookmarkPlus aria-hidden="true" size={16} />
           </IconButton>
+          <IconButton label="Customize template" onClick={handleOpenCustomizePanel}>
+            <Palette aria-hidden="true" size={16} />
+          </IconButton>
           {whiteboard && (
             <IconButton
               label={whiteboard.isFavorite ? "Remove from favorites" : "Add to favorites"}
@@ -418,6 +510,14 @@ export function WhiteboardEditorView() {
         isSaving={isSavingTemplate}
         onCancel={() => setSaveTemplateOpen(false)}
         onSave={(submission) => void handleSaveAsTemplate(submission)}
+      />
+      <WhiteboardCustomizationPanel
+        open={customizePanelOpen}
+        taggedElementCount={taggedElementCount}
+        taggedSelectedCount={taggedSelectedCount}
+        onClose={() => setCustomizePanelOpen(false)}
+        onApply={handleApplyCustomization}
+        onReset={handleResetCustomization}
       />
       <div className="min-h-0 flex-1">
         {state.status === "ready" && (

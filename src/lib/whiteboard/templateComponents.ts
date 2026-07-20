@@ -67,6 +67,8 @@ export interface TemplateElementInput {
   name?: string | null;
   /** Excalidraw's own host-metadata field — how the customization panel (Phase 5) finds template-built elements and their original style. See `templateMetadata.ts`. */
   customData?: Record<string, unknown>;
+  /** Excalidraw's own soft-delete convention (`_ExcalidrawElementBase.isDeleted`) — used by connector-label removal (Phase 8.2), never by template authoring itself. */
+  isDeleted?: boolean;
 }
 
 /**
@@ -150,7 +152,7 @@ function applyShapePreset(
  * creates now carries an explicit, correct `width`/`height` so
  * Excalidraw never needs to guess.
  */
-function estimateTextSize(text: string, fontSize: number): { width: number; height: number } {
+export function estimateTextSize(text: string, fontSize: number): { width: number; height: number } {
   return {
     width: Math.max(1, Math.round(text.length * fontSize * 0.58)),
     height: Math.round(fontSize * 1.25),

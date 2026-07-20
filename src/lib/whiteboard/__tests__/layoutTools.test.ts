@@ -204,6 +204,55 @@ describe("reattachConnectors", () => {
     const r = rect("a", 0, 0, 10, 10);
     expect(reattachConnectors([r])[0]).toBe(r);
   });
+
+  it("recenters a bound connector label on the arrow's new midpoint after a shape moves", () => {
+    const a = rect("a", 0, 0, 100, 100);
+    const b = rect("b", 500, 0, 100, 100);
+    const link = arrow("arr", "a", "b");
+    const label: LayoutElement = {
+      id: "arr-label",
+      type: "text",
+      x: 100,
+      y: 25,
+      width: 40,
+      height: 20,
+      containerId: "arr",
+    };
+    const moved = [{ ...a, x: 1000, y: 1000 }, b, link, label];
+    const result = reattachConnectors(moved);
+    const resultLabel = result.find((e) => e.id === "arr-label")!;
+    expect(resultLabel.x).not.toBe(100);
+    expect(resultLabel.y).not.toBe(25);
+
+    const resultArrow = result.find((e) => e.id === "arr")!;
+    const arrowStart = { x: resultArrow.x, y: resultArrow.y };
+    const arrowEnd = { x: resultArrow.x + resultArrow.points![1][0], y: resultArrow.y + resultArrow.points![1][1] };
+    const expectedMidX = (arrowStart.x + arrowEnd.x) / 2;
+    const expectedMidY = (arrowStart.y + arrowEnd.y) / 2;
+    expect(resultLabel.x! + resultLabel.width! / 2).toBeCloseTo(expectedMidX, 5);
+    expect(resultLabel.y! + resultLabel.height! / 2).toBeCloseTo(expectedMidY, 5);
+  });
+
+  it("positions a bound label at the arrow's real midpoint even when nothing moved (reattachConnectors always recomputes bound-arrow geometry deterministically, same as it already does for arrows)", () => {
+    const a = rect("a", 0, 0, 100, 100);
+    const b = rect("b", 500, 0, 100, 100);
+    const link = arrow("arr", "a", "b");
+    const label: LayoutElement = { id: "arr-label", type: "text", x: 100, y: 25, width: 40, height: 20, containerId: "arr" };
+    const result = reattachConnectors([a, b, link, label]);
+    const resultArrow = result.find((e) => e.id === "arr")!;
+    const resultLabel = result.find((e) => e.id === "arr-label")!;
+    const arrowMidX = resultArrow.x + resultArrow.points![1][0] / 2;
+    const arrowMidY = resultArrow.y + resultArrow.points![1][1] / 2;
+    expect(resultLabel.x! + resultLabel.width! / 2).toBeCloseTo(arrowMidX, 5);
+    expect(resultLabel.y! + resultLabel.height! / 2).toBeCloseTo(arrowMidY, 5);
+  });
+
+  it("leaves an unrelated bound text (e.g. a card title) untouched", () => {
+    const card = rect("card", 0, 0, 100, 100);
+    const title: LayoutElement = { id: "card-title", type: "text", x: 10, y: 10, width: 80, height: 20, containerId: "card" };
+    const result = reattachConnectors([card, title]);
+    expect(result.find((e) => e.id === "card-title")).toBe(title);
+  });
 });
 
 describe("layoutDiagram", () => {

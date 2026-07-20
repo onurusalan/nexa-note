@@ -1651,15 +1651,68 @@ build -- --debug` succeeds (app + dmg bundled). Current migration:
 `0010_whiteboard_template_description` (no migration work this
 phase).
 
+### Phase 8.2 — Reliable Connector Labels — **complete**
+
+About to commit as "Add NexaNote connector labels." Full account in
+[WHITEBOARD_CONNECTORS.md](WHITEBOARD_CONNECTORS.md)'s "Phase 8.2"
+section. Summary: a real, structurally bound (not free-floating) text
+label per connector, verified against the installed Excalidraw
+version's own type declarations (`ExcalidrawTextContainer` includes
+arrows — confirmed, not assumed) — Excalidraw's data model supports
+exactly one bound text per container, so this implements one reliable
+middle label and honestly never exposes start/end label controls that
+don't structurally exist. Quick-label picker (10 required labels) +
+custom text (Turkish/Unicode tested) + remove, scoped to exactly one
+selected arrow (multi-arrow label editing is deliberately out of
+scope — ambiguous semantics, not an oversight). Extended
+`reattachConnectors()` (Phase 6) to also recenter a bound label when
+its arrow moves. Extended the structural validator with two new
+checks (invalid container type, duplicate live label) and made the
+two pre-existing binding checks `isDeleted`-aware.
+
+**A real, significant bug found and fixed, not merely tested
+around**: `commitSceneTransform()` — the shared commit path every
+whiteboard editing feature since Phase 5 has used — never handled
+committing a *brand-new* element correctly. `bumpVersion()` (used for
+existing-element edits) computes `NaN` when called on an element with
+no prior `version`, which Excalidraw's own reconciliation then
+silently rejects on every later update — "Remove label" right after
+"Add label" appeared to do nothing at all. Caught by a real Playwright
+test inspecting the exported scene (`"version": null`, i.e.
+`JSON.stringify(NaN)`), not a flaky-looking failure explained away.
+Fixed at the shared integration point (id-based comparison instead of
+index-based, brand-new elements routed through `restoreElements()`
+instead of `bumpVersion()`) — this benefits every future feature that
+adds new elements through this path, including Phase 8.3's
+decision-branch creation next.
+
+New files: `src/lib/whiteboard/connectorLabels.ts` (14 new Vitest
+tests). Extended `templateValidation.ts` (8 new tests),
+`layoutTools.ts`'s `reattachConnectors()` (3 new tests),
+`WhiteboardConnectorPanel.tsx`, `WhiteboardEditorView.tsx`'s
+`commitSceneTransform()`. New e2e: `e2e/whiteboardConnectorLabels.spec.ts`
+(4 tests). Full validation gate passing: `tsc --noEmit`, `eslint .`,
+Vitest (1046/1046), Playwright (262/262 — full suite re-run after the
+shared `commitSceneTransform` change, confirming no regression across
+every other feature that depends on it). No Rust changes this phase.
+
+**Phase 0/0.1 fresh baseline** (re-verified at HEAD `ebf88d8`):
+`tsc --noEmit` clean, `eslint .` clean, Vitest 1021/1021 (80 files),
+Playwright 258/258 at normal worker concurrency, `cargo fmt --check`
+clean, `cargo clippy --all-targets --all-features -- -D warnings`
+clean, `cargo test` 184/184, `npm run build` succeeds, `npm run tauri
+build -- --debug` succeeds (app + dmg bundled). Current migration
+unchanged: `0010_whiteboard_template_description`.
+
 ### Remaining phases — **not started**
 
-Phase 8.2–8.3 (connector labels/decision-branch UI), Phase 9
-(template gallery and real visual previews) through Phase 14 (final
-visual regression/usability audit), then FTS5 search, global search
-UI, and Cmd+K — see the directive's own text for full requirements.
-Exact next task: commit this Phase 8.1 slice, then continue with
-either Phase 8.2/8.3 (connector labels/decision branches) or Phase 9
-(template gallery), whichever the next session prioritizes.
+Phase 8.3 (decision-branch creation UI), Phase 9 (template gallery and
+real visual previews) through Phase 14 (final visual regression/
+usability audit), then FTS5 search, global search UI, and Cmd+K — see
+the directive's own text for full requirements. Exact next task:
+commit this Phase 8.2 slice, then continue with Phase 8.3
+(decision-branch creation), which can now safely reuse the just-fixed
+`commitSceneTransform()` for adding new nodes/arrows/labels together.
 
 ## Safe resume command
 

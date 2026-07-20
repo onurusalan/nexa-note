@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   findDuplicateBoundElementReferences,
+  findDuplicateContainerLabels,
   findDuplicateIds,
   findEmptyTextLabels,
   findInvalidBindings,
   findInvalidDimensions,
+  findLabelsOnInvalidContainerType,
   findOrphanConnectors,
   findOutOfBoundsElements,
   findOverlappingPrimaryShapes,
@@ -132,6 +134,65 @@ describe("findDuplicateBoundElementReferences", () => {
     const shape = rect("shape", 0, 0);
     shape.boundElements = [{ id: "a1", type: "arrow" }, { id: "a1", type: "arrow" }];
     expect(findDuplicateBoundElementReferences([shape])).toHaveLength(1);
+  });
+});
+
+describe("findLabelsOnInvalidContainerType", () => {
+  it("passes for a label bound to a rectangle, an arrow, a diamond, or an ellipse", () => {
+    const rectangle = rect("r", 0, 0);
+    const arrow: TemplateElementInput = { type: "arrow", id: "a", x: 0, y: 0 };
+    const rectLabel: TemplateElementInput = { type: "text", id: "rl", x: 0, y: 0, text: "hi", containerId: "r" };
+    const arrowLabel: TemplateElementInput = { type: "text", id: "al", x: 0, y: 0, text: "hi", containerId: "a" };
+    expect(findLabelsOnInvalidContainerType([rectangle, arrow, rectLabel, arrowLabel])).toEqual([]);
+  });
+
+  it("finds a text element bound to another text element", () => {
+    const textA: TemplateElementInput = { type: "text", id: "t1", x: 0, y: 0, text: "hi" };
+    const textB: TemplateElementInput = { type: "text", id: "t2", x: 0, y: 0, text: "bad", containerId: "t1" };
+    expect(findLabelsOnInvalidContainerType([textA, textB])).toHaveLength(1);
+  });
+
+  it("ignores a deleted label", () => {
+    const textA: TemplateElementInput = { type: "text", id: "t1", x: 0, y: 0, text: "hi" };
+    const textB: TemplateElementInput = { type: "text", id: "t2", x: 0, y: 0, text: "bad", containerId: "t1", isDeleted: true };
+    expect(findLabelsOnInvalidContainerType([textA, textB])).toEqual([]);
+  });
+});
+
+describe("findDuplicateContainerLabels", () => {
+  it("passes when a connector has at most one live label", () => {
+    const arrow: TemplateElementInput = { type: "arrow", id: "a", x: 0, y: 0 };
+    const label: TemplateElementInput = { type: "text", id: "l1", x: 0, y: 0, text: "hi", containerId: "a" };
+    expect(findDuplicateContainerLabels([arrow, label])).toEqual([]);
+  });
+
+  it("finds two live text elements both claiming the same containerId", () => {
+    const arrow: TemplateElementInput = { type: "arrow", id: "a", x: 0, y: 0 };
+    const label1: TemplateElementInput = { type: "text", id: "l1", x: 0, y: 0, text: "hi", containerId: "a" };
+    const label2: TemplateElementInput = { type: "text", id: "l2", x: 0, y: 0, text: "dup", containerId: "a" };
+    expect(findDuplicateContainerLabels([arrow, label1, label2])).toEqual(["a"]);
+  });
+
+  it("does not count a soft-deleted label against a new live one", () => {
+    const arrow: TemplateElementInput = { type: "arrow", id: "a", x: 0, y: 0 };
+    const oldLabel: TemplateElementInput = { type: "text", id: "l1", x: 0, y: 0, text: "old", containerId: "a", isDeleted: true };
+    const newLabel: TemplateElementInput = { type: "text", id: "l2", x: 0, y: 0, text: "new", containerId: "a" };
+    expect(findDuplicateContainerLabels([arrow, oldLabel, newLabel])).toEqual([]);
+  });
+});
+
+describe("findInvalidBindings / findOrphanConnectors — deleted-element awareness (Phase 8.2)", () => {
+  it("does not flag a live label whose arrow was soft-deleted as merely 'missing' twice over — it IS a real problem, but reported once via invalidBindings", () => {
+    const arrow: TemplateElementInput = { type: "arrow", id: "a", x: 0, y: 0, isDeleted: true };
+    const label: TemplateElementInput = { type: "text", id: "l1", x: 0, y: 0, text: "hi", containerId: "a" };
+    expect(findInvalidBindings([arrow, label])).toEqual([`l1: containerId "a" does not exist`]);
+  });
+
+  it("does not flag a deleted arrow for no longer being referenced back by its (now also deleted) label", () => {
+    const arrow: TemplateElementInput = { type: "arrow", id: "a", x: 0, y: 0, isDeleted: true, boundElements: [{ id: "l1", type: "text" }] };
+    const label: TemplateElementInput = { type: "text", id: "l1", x: 0, y: 0, text: "hi", containerId: "a", isDeleted: true };
+    expect(findOrphanConnectors([arrow, label])).toEqual([]);
+    expect(findInvalidBindings([arrow, label])).toEqual([]);
   });
 });
 

@@ -37,6 +37,7 @@ export interface LayoutElement {
   startBinding?: { elementId: string; focus: number; gap: number } | null;
   endBinding?: { elementId: string; focus: number; gap: number } | null;
   locked?: boolean;
+  containerId?: string | null;
   [key: string]: unknown;
 }
 
@@ -259,10 +260,28 @@ function pointOnRectEdge(centerX: number, centerY: number, halfW: number, halfH:
   return { x: centerX + dx * t, y: centerY + dy * t };
 }
 
-/** Recomputes every bound arrow's geometry from its (possibly just-moved) bound shapes' current boxes. Arrows with no binding, or whose bound shape isn't present in `elements`, are returned unchanged. */
+/**
+ * Recomputes every bound arrow's geometry from its (possibly
+ * just-moved) bound shapes' current boxes, **and** recenters any
+ * bound connector label (a text element with `containerId` pointing
+ * at that arrow — see `connectorLabels.ts`) on the arrow's new
+ * midpoint. Arrows with no binding, or whose bound shape isn't
+ * present in `elements`, are returned unchanged — same for a label
+ * whose arrow didn't move.
+ *
+ * The label repositioning is not optional/best-effort: Excalidraw
+ * only recalculates a bound text's rendered position from its
+ * container in response to its own interactive drag handlers, the
+ * exact same gap this function already closes for arrow-to-shape
+ * bindings (see this module's own doc comment) — a raw `updateScene()`
+ * geometry change would otherwise leave a connector label visually
+ * stranded at the arrow's old midpoint.
+ */
 export function reattachConnectors(elements: readonly LayoutElement[]): LayoutElement[] {
   const byId = new Map(elements.map((el) => [el.id, el]));
-  return elements.map((el) => {
+  const newMidpoints = new Map<string, { x: number; y: number }>();
+
+  const repositionedArrows = elements.map((el) => {
     if (!isArrow(el) || (!el.startBinding && !el.endBinding)) return el;
     const startEl = el.startBinding ? byId.get(el.startBinding.elementId) : undefined;
     const endEl = el.endBinding ? byId.get(el.endBinding.elementId) : undefined;
@@ -284,6 +303,8 @@ export function reattachConnectors(elements: readonly LayoutElement[]): LayoutEl
       ? offsetTowards(pointOnRectEdge(endCenter.x, endCenter.y, endBox.width / 2, endBox.height / 2, startCenter.x, startCenter.y), startCenter, endGap)
       : endCenter;
 
+    newMidpoints.set(el.id, { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 });
+
     return {
       ...el,
       x: start.x,
@@ -291,10 +312,21 @@ export function reattachConnectors(elements: readonly LayoutElement[]): LayoutEl
       points: [
         [0, 0],
         [end.x - start.x, end.y - start.y],
-      ],
+      ] as [number, number][],
       width: Math.abs(end.x - start.x),
       height: Math.abs(end.y - start.y),
     };
+  });
+
+  if (newMidpoints.size === 0) return repositionedArrows;
+  return repositionedArrows.map((el) => {
+    const containerId = el.containerId ?? undefined;
+    if (el.type !== "text" || !containerId) return el;
+    const midpoint = newMidpoints.get(containerId);
+    if (!midpoint) return el;
+    const width = el.width ?? 0;
+    const height = el.height ?? 0;
+    return { ...el, x: midpoint.x - width / 2, y: midpoint.y - height / 2 };
   });
 }
 

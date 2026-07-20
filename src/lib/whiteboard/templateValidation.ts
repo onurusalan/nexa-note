@@ -36,22 +36,23 @@ export function findDuplicateIds(elements: TemplateElementInput[]): string[] {
   return Array.from(duplicates);
 }
 
-/** Every `containerId`/`startBinding`/`endBinding`/`boundElements[].id` reference must point at a real element in the same scene. */
+/** Every `containerId`/`startBinding`/`endBinding`/`boundElements[].id` reference must point at a real, non-deleted element in the same scene — a soft-deleted (`isDeleted: true`) target counts as missing for this purpose (Phase 8.2: a live label must never point at a deleted connector, and vice versa). */
 export function findInvalidBindings(elements: TemplateElementInput[]): string[] {
-  const ids = new Set(elements.map((e) => e.id));
+  const liveIds = new Set(elements.filter((e) => !e.isDeleted).map((e) => e.id));
   const problems: string[] = [];
   for (const el of elements) {
-    if (el.containerId && !ids.has(el.containerId)) {
+    if (el.isDeleted) continue;
+    if (el.containerId && !liveIds.has(el.containerId)) {
       problems.push(`${el.id}: containerId "${el.containerId}" does not exist`);
     }
-    if (el.startBinding && !ids.has(el.startBinding.elementId)) {
+    if (el.startBinding && !liveIds.has(el.startBinding.elementId)) {
       problems.push(`${el.id}: startBinding "${el.startBinding.elementId}" does not exist`);
     }
-    if (el.endBinding && !ids.has(el.endBinding.elementId)) {
+    if (el.endBinding && !liveIds.has(el.endBinding.elementId)) {
       problems.push(`${el.id}: endBinding "${el.endBinding.elementId}" does not exist`);
     }
     for (const bound of el.boundElements ?? []) {
-      if (!ids.has(bound.id)) {
+      if (!liveIds.has(bound.id)) {
         problems.push(`${el.id}: boundElements references "${bound.id}" which does not exist`);
       }
     }
@@ -59,15 +60,16 @@ export function findInvalidBindings(elements: TemplateElementInput[]): string[] 
   return problems;
 }
 
-/** An arrow with a `startBinding`/`endBinding` is "orphaned" if the shape it claims to bind to doesn't list it back in its own `boundElements` — the relationship must be reciprocal for Excalidraw to treat the connection as live. */
+/** An arrow with a `startBinding`/`endBinding` is "orphaned" if the shape it claims to bind to doesn't list it back in its own `boundElements` — the relationship must be reciprocal for Excalidraw to treat the connection as live. Deleted elements are skipped on both sides. */
 export function findOrphanConnectors(elements: TemplateElementInput[]): string[] {
   const byId = new Map(elements.map((e) => [e.id, e]));
   const problems: string[] = [];
   for (const el of elements) {
-    if (el.type !== "arrow") continue;
+    if (el.type !== "arrow" || el.isDeleted) continue;
     for (const binding of [el.startBinding, el.endBinding]) {
       if (!binding) continue;
       const target = byId.get(binding.elementId);
+      if (target?.isDeleted) continue;
       const backReference = target?.boundElements?.some((b) => b.id === el.id && b.type === "arrow");
       if (!backReference) {
         problems.push(`${el.id}: bound to "${binding.elementId}" but that element doesn't list it back in boundElements`);
@@ -75,6 +77,32 @@ export function findOrphanConnectors(elements: TemplateElementInput[]): string[]
     }
   }
   return problems;
+}
+
+const VALID_TEXT_CONTAINER_TYPES = new Set(["rectangle", "diamond", "ellipse", "arrow"]);
+
+/** A bound text's `containerId` must reference an element of a real Excalidraw container type (`rectangle`/`diamond`/`ellipse`/`arrow`) — a text bound to another text, an image, or a frame is never a valid Excalidraw relationship. */
+export function findLabelsOnInvalidContainerType(elements: TemplateElementInput[]): string[] {
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const problems: string[] = [];
+  for (const el of elements) {
+    if (el.type !== "text" || !el.containerId || el.isDeleted) continue;
+    const container = byId.get(el.containerId);
+    if (container && !VALID_TEXT_CONTAINER_TYPES.has(container.type)) {
+      problems.push(`${el.id}: containerId "${el.containerId}" is a "${container.type}", not a valid text container`);
+    }
+  }
+  return problems;
+}
+
+/** A container can have at most one live bound text — two non-deleted text elements both claiming the same `containerId` is always an authoring/mutation bug (Phase 8.2's `setConnectorLabel` upserts in place specifically to avoid this). */
+export function findDuplicateContainerLabels(elements: TemplateElementInput[]): string[] {
+  const counts = new Map<string, number>();
+  for (const el of elements) {
+    if (el.type !== "text" || !el.containerId || el.isDeleted) continue;
+    counts.set(el.containerId, (counts.get(el.containerId) ?? 0) + 1);
+  }
+  return [...counts.entries()].filter(([, count]) => count > 1).map(([containerId]) => containerId);
 }
 
 /** A connector must never bind its start and end to the same element — a real authoring bug, not a valid (zero-length) relationship. */
@@ -180,6 +208,8 @@ export interface SceneValidationResult {
   orphanConnectors: string[];
   selfBoundConnectors: string[];
   duplicateBoundElementReferences: string[];
+  labelsOnInvalidContainerType: string[];
+  duplicateContainerLabels: string[];
   emptyTextLabels: string[];
   invalidDimensions: string[];
   outOfBoundsElements: string[];
@@ -193,6 +223,8 @@ export function validateScene(elements: TemplateElementInput[], bounds?: SceneBo
   const orphanConnectors = findOrphanConnectors(elements);
   const selfBoundConnectors = findSelfBoundConnectors(elements);
   const duplicateBoundElementReferences = findDuplicateBoundElementReferences(elements);
+  const labelsOnInvalidContainerType = findLabelsOnInvalidContainerType(elements);
+  const duplicateContainerLabels = findDuplicateContainerLabels(elements);
   const emptyTextLabels = findEmptyTextLabels(elements);
   const invalidDimensions = findInvalidDimensions(elements);
   const outOfBoundsElements = findOutOfBoundsElements(elements, bounds);
@@ -204,6 +236,8 @@ export function validateScene(elements: TemplateElementInput[], bounds?: SceneBo
       orphanConnectors.length === 0 &&
       selfBoundConnectors.length === 0 &&
       duplicateBoundElementReferences.length === 0 &&
+      labelsOnInvalidContainerType.length === 0 &&
+      duplicateContainerLabels.length === 0 &&
       emptyTextLabels.length === 0 &&
       invalidDimensions.length === 0 &&
       outOfBoundsElements.length === 0 &&
@@ -213,6 +247,8 @@ export function validateScene(elements: TemplateElementInput[], bounds?: SceneBo
     orphanConnectors,
     selfBoundConnectors,
     duplicateBoundElementReferences,
+    labelsOnInvalidContainerType,
+    duplicateContainerLabels,
     emptyTextLabels,
     invalidDimensions,
     outOfBoundsElements,

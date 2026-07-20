@@ -1,10 +1,10 @@
 # NexaNote Whiteboard Connectors
 
-Phase 8 (structural connector bindings) and Phase 8.1 (connector
-presets and editing UI) of the whiteboard interaction directive.
-Connector labels and decision-branch creation UI (Phase 8.2/8.3)
-remain not started (see "Known limitations / not yet started" below,
-and `docs/SESSION_HANDOFF.md`).
+Phase 8 (structural connector bindings), Phase 8.1 (connector presets
+and editing UI), and Phase 8.2 (reliable connector labels) of the
+whiteboard interaction directive. Decision-branch creation UI (Phase
+8.3) remains not started (see "Known limitations / not yet started"
+below, and `docs/SESSION_HANDOFF.md`).
 
 ## The problem this fixes
 
@@ -247,15 +247,148 @@ template's already-verified-real `flow-arrow-1` (via a precise click
 at its known scene coordinates) rather than depending on hand-drawn
 binding reliability for an unrelated feature's tests.
 
+## Phase 8.2 — Reliable connector labels
+
+### Capability audit (from the installed package's own type declarations, not assumed)
+
+`node_modules/@excalidraw/excalidraw/dist/types/excalidraw/element/types.d.ts`:
+
+```ts
+export type ExcalidrawTextContainer =
+  | ExcalidrawRectangleElement
+  | ExcalidrawDiamondElement
+  | ExcalidrawEllipseElement
+  | ExcalidrawArrowElement;
+```
+
+An arrow is a first-class bound-text container — the exact same
+`containerId`/`boundElements` relationship a card's bound title
+already uses (`boundLabel()` in `templateComponents.ts`). Excalidraw's
+data model has **no native start/end label concept**: a container
+holds at most one bound text element, full stop. This is a hard
+capability boundary, not a NexaNote limitation to work around — so
+this phase implements exactly one reliable, real, structurally bound
+middle label per connector, and the panel never exposes start/end
+label controls (there is nothing to build them out of).
+
+`_ExcalidrawElementBase` also declares `isDeleted: boolean` — the
+package's own soft-delete convention, confirmed the same way, used
+for label removal (below) rather than filtering elements out of the
+array.
+
+### `connectorLabels.ts` — pure, upserting, reciprocal
+
+`setConnectorLabel(elements, arrowId, text)`: creates a real bound
+text element (`containerId: arrowId`, `textAlign: "center"`,
+`verticalAlign: "middle"`, centered on the arrow's current midpoint,
+sized via the same `estimateTextSize()` helper `templateComponents.ts`
+already uses for authoring-time text) and a reciprocal
+`boundElements` entry on the arrow. Calling it again on an
+already-labeled arrow **upserts in place** (same deterministic id,
+`${arrowId}-label`) rather than creating a second label — the panel
+exposes this as one "Add/edit label" flow rather than two, since the
+underlying operation is identical either way.
+
+`removeConnectorLabel(elements, arrowId)`: soft-deletes the label
+(`isDeleted: true`) and drops the arrow's reciprocal reference, so
+neither side keeps a dangling pointer to the other.
+
+Both extend the structural validator (`templateValidation.ts`) with
+two new checks — `findLabelsOnInvalidContainerType` (a text element's
+`containerId` must reference a real container type: rectangle/
+diamond/ellipse/arrow, never another text/image/frame) and
+`findDuplicateContainerLabels` (a container may have at most one
+*live* bound text) — and the pre-existing `findInvalidBindings`/
+`findOrphanConnectors` checks were made `isDeleted`-aware, so a live
+label can never reference a soft-deleted connector, and a soft-deleted
+connector's own now-also-deleted label is correctly excluded from
+reciprocal-reference checks rather than falsely flagged.
+
+### Multi-selection scope (deliberate, documented)
+
+Label controls (quick labels, custom text, remove) are only enabled
+when **exactly one** arrow is selected — the same constraint
+`reverseConnectorDirection` already established in Phase 8.1. A
+custom label applied to several different arrows at once would either
+silently overwrite each with the same text (surprising) or need a
+separate confirmation workflow the directive itself warns against
+("Custom text should not silently overwrite multiple different
+labels"); scoping to one arrow sidesteps the ambiguity entirely rather
+than building a workflow around it.
+
+### `reattachConnectors()` — labels now move with their arrow
+
+The same `layoutTools.ts` function that already recomputes a bound
+arrow's geometry after its shape moves (Phase 6) was extended to also
+recenter any bound label on the arrow's *new* midpoint in the same
+pass — for the identical underlying reason arrows themselves needed
+explicit reattachment: Excalidraw only recalculates a bound element's
+rendered position from its container via its own interactive drag
+handlers, not from a raw `updateScene()` data replacement. Verified
+by dedicated tests in `layoutTools.test.ts` and, live, by the e2e
+spec's node-movement scenario.
+
+### A real, significant bug found and fixed: brand-new elements need `restoreElements()`, not `bumpVersion()`
+
+`commitSceneTransform()` (`WhiteboardEditorView.tsx`) — the shared
+commit path Phase 5's customization panel introduced and Phases 6–8.1
+all reused — only ever handled *existing* elements changing. Adding a
+connector label is the first operation in this codebase that commits
+a **brand-new** element through this path (Phase 7's component
+insertion has its own separate, correct `restoreElements()` call;
+customization/layout/connector-preset operations only ever restyle
+elements that already exist).
+
+`bumpVersion()` increments an element's *existing* `version` field —
+called on a freshly-created plain object with no `version` at all, it
+computes `undefined + 1`, i.e. `NaN`. `JSON.stringify(NaN)` silently
+serializes as `null`, which is exactly what a real Playwright test
+caught in the exported scene (`"version": null`) — and, worse, a
+`NaN` "current version" fails every version-comparison check
+Excalidraw's own reconciliation performs, so it silently **rejected
+every subsequent update** to that element: a "Remove label" action
+immediately after "Add label" appeared to do nothing at all, because
+Excalidraw was refusing to accept the change against a corrupted
+baseline.
+
+Fixed in `commitSceneTransform()` itself (not worked around in this
+feature's own code) by comparing elements **by id** against the
+original scene (not by array index, which also breaks the moment an
+array's length changes) and routing brand-new elements through
+`restoreElements()` — the same normalization Phase 7's component
+insertion already uses — while existing changed elements still go
+through `bumpVersion()` as before. This is shared infrastructure, so
+every future feature that adds new elements through this path
+(**including Phase 8.3's decision-branch creation**, which will add a
+node + arrow + label together) benefits automatically.
+
+### Testing
+
+- `src/lib/whiteboard/__tests__/connectorLabels.test.ts` (14 tests) —
+  add/edit/remove, reciprocal relationships, Unicode/Turkish text,
+  midpoint positioning, empty-text/invalid-target no-ops, immutability,
+  passing every relevant structural validator check.
+- `src/lib/whiteboard/__tests__/templateValidation.test.ts` — 8 new
+  tests for the two new checks plus `isDeleted`-awareness in the two
+  pre-existing binding checks.
+- `src/lib/whiteboard/__tests__/layoutTools.test.ts` — 3 new tests for
+  label repositioning in `reattachConnectors()`.
+- `e2e/whiteboardConnectorLabels.spec.ts` (4 tests, real WebKit
+  browser) — a quick label creating a real bound text element
+  (verified via export structure, not just a click succeeding); a
+  custom Turkish label surviving reversal, node movement, *and* a full
+  reload in sequence; label removal soft-deleting and clearing the
+  reciprocal reference; PNG/SVG export succeeding with a labeled
+  connector present. This is also the suite that caught the
+  `commitSceneTransform` bug above — "Remove label" silently not
+  working was a real, reproducible failure before the fix, not a
+  flaky test.
+
 ## Known limitations / not yet started
 
 **Not implemented yet** (left for a dedicated follow-up, rather than
 rushed and under-tested here):
 
-- **Connector labels** beyond the existing unbound-caption midpoint
-  label `createConnector()` already supports for template authoring
-  (used for "Yes"/"No" in Flowchart and Decision Tree) — no live
-  editor UI to add/edit one on an arbitrary arrow yet (Phase 8.2).
 - **Decision-branch actions** ("Add Yes branch" / "Add No branch" /
   "Add Yes and No branches" from a selected decision node) — not
   implemented (Phase 8.3).
@@ -263,3 +396,6 @@ rushed and under-tested here):
   pickers beyond what the 7 presets set — a deliberate scope choice
   ("provide NexaNote's meaningful high-level choices,” not a rebuild
   of Excalidraw's own property panel), not an oversight.
+- Labels are middle-only, by Excalidraw's own data-model limit (see
+  "Capability audit" above) — this is not planned to change unless the
+  installed Excalidraw version itself adds a different model.

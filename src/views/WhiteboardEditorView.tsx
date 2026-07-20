@@ -44,6 +44,7 @@ import * as layoutTools from "../lib/whiteboard/layoutTools";
 import { computeComponentInsertPosition, type WhiteboardComponentDefinition } from "../lib/whiteboard/whiteboardComponents";
 import { getRecentComponentIds, recordRecentComponentId } from "../lib/whiteboard/recentComponents";
 import { applyConnectorPreset, reverseConnectorDirection } from "../lib/whiteboard/connectorEditing";
+import { setConnectorLabel, removeConnectorLabel } from "../lib/whiteboard/connectorLabels";
 import type { ConnectorPresetKey } from "../lib/whiteboard/designTokens";
 import { EMPTY_SCENE_JSON, type Whiteboard } from "../domain/whiteboard";
 import type { Page } from "../domain/page";
@@ -120,6 +121,7 @@ export function WhiteboardEditorView() {
   const [connectorPanelOpen, setConnectorPanelOpen] = useState(false);
   const [selectedArrowCount, setSelectedArrowCount] = useState(0);
   const [reversibleArrowId, setReversibleArrowId] = useState<string | null>(null);
+  const [currentLabelText, setCurrentLabelText] = useState<string | null>(null);
   // Fileids already persisted (loaded from `whiteboard_files`, or
   // persisted earlier in this session) — new ones seen in `onFilesChange`
   // are the only ones worth writing to disk again.
@@ -315,15 +317,15 @@ export function WhiteboardEditorView() {
   }
 
   /**
-   * Shared by customization (Apply/Reset) and layout tools: reads the
-   * live scene fresh (so an action always acts on exactly what's on
-   * screen, never a stale snapshot), computes the new elements/
-   * background via the given pure transform, and commits the whole
-   * result through one `updateScene` call — a single history entry, so
-   * it's one real undo step regardless of how many elements changed.
-   * Never autosaves directly; the existing `onChange` → `notifyChange`
-   * debounce path (already wired to `WhiteboardCanvas`) picks this up
-   * exactly like any other edit.
+   * Shared by customization (Apply/Reset), layout tools, and connector
+   * editing/labels: reads the live scene fresh (so an action always
+   * acts on exactly what's on screen, never a stale snapshot),
+   * computes the new elements/background via the given pure transform,
+   * and commits the whole result through one `updateScene` call — a
+   * single history entry, so it's one real undo step regardless of how
+   * many elements changed. Never autosaves directly; the existing
+   * `onChange` → `notifyChange` debounce path (already wired to
+   * `WhiteboardCanvas`) picks this up exactly like any other edit.
    */
   async function commitSceneTransform(
     transform: (elements: readonly unknown[], selectedIds: Readonly<Record<string, boolean>>) => {
@@ -334,24 +336,54 @@ export function WhiteboardEditorView() {
     const api = apiRef.current;
     if (!api) return;
     const originalElements = api.getSceneElements();
+    const originalById = new Map(originalElements.map((el) => [el.id, el]));
     const { elements, viewBackgroundColor } = transform(originalElements, selectedElementIdsRef.current);
-    const { CaptureUpdateAction, bumpVersion } = await import("@excalidraw/excalidraw");
-    // `applyCustomization`/`resetTemplateStyling` return plain spread
-    // copies for restyled elements — they deliberately stay
+    const { CaptureUpdateAction, bumpVersion, restoreElements } = await import("@excalidraw/excalidraw");
+
+    // Pure transforms (`applyCustomization`/`layoutTools`/
+    // `connectorEditing`/`connectorLabels`) return plain spread copies
+    // for changed elements — they deliberately stay
     // Excalidraw-independent (see applyCustomization.ts) so they never
-    // touch `version`/`versionNonce`/`updated`. Excalidraw's own undo
-    // history diffs elements by those fields, not by object identity or
-    // style values, so an unbumped copy is indistinguishable from the
-    // original as far as history is concerned — the restyle would apply
-    // visually (since `updateScene` sets state directly) but the resulting
-    // history entry would have nothing real to revert to, silently
-    // breaking undo. Bumping version only for elements that actually
-    // changed keeps every untouched element byte-identical.
-    const versionedElements = elements.map((element, index) =>
-      element === originalElements[index] ? element : bumpVersion(element as Parameters<typeof bumpVersion>[0]),
-    );
+    // touch `version`/`versionNonce`/`updated`. Two distinct gaps that
+    // must each be closed, not just one:
+    //
+    // 1. An EXISTING element that changed needs `bumpVersion()` — an
+    //    unbumped copy is indistinguishable from the original as far
+    //    as Excalidraw's undo-history diffing is concerned, so the
+    //    edit applies visually but leaves nothing real for Cmd+Z to
+    //    revert to (the Phase 5 customization bug).
+    // 2. A BRAND-NEW element (e.g. a freshly added connector label —
+    //    Phase 8.2) has no prior `version` to bump *from* at all:
+    //    `bumpVersion` only increments an existing numeric version, so
+    //    calling it on an element that never had one produces
+    //    `NaN` — which Excalidraw's own reconciliation then silently
+    //    rejects on every later update (a `NaN` "current version"
+    //    fails every version-comparison check), leaving the element
+    //    permanently stuck in whatever broken state it was created
+    //    with. New elements need `restoreElements()` normalization
+    //    (the same one `whiteboardComponents.ts`'s component insertion
+    //    already uses), not `bumpVersion`.
+    const brandNewElements: unknown[] = [];
+    const versionedElements = elements.map((element) => {
+      const id = (element as { id: string }).id;
+      const original = originalById.get(id);
+      if (element === original) return element;
+      if (!original) {
+        brandNewElements.push(element);
+        return element;
+      }
+      return bumpVersion(element as Parameters<typeof bumpVersion>[0]);
+    });
+
+    let finalElements = versionedElements;
+    if (brandNewElements.length > 0) {
+      const restoredNew = restoreElements(brandNewElements as Parameters<typeof restoreElements>[0], null);
+      const restoredById = new Map(restoredNew.map((el) => [el.id, el]));
+      finalElements = versionedElements.map((element) => restoredById.get((element as { id: string }).id) ?? element);
+    }
+
     api.updateScene({
-      elements: versionedElements as Parameters<typeof api.updateScene>[0]["elements"],
+      elements: finalElements as Parameters<typeof api.updateScene>[0]["elements"],
       appState: viewBackgroundColor ? { viewBackgroundColor } : undefined,
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
@@ -451,7 +483,16 @@ export function WhiteboardEditorView() {
     const selectedIds = selectedElementIdsRef.current;
     const selectedArrows = elements.filter((el) => selectedIds[el.id] && el.type === "arrow");
     setSelectedArrowCount(selectedArrows.length);
-    setReversibleArrowId(selectedArrows.length === 1 ? selectedArrows[0].id : null);
+    const singleArrowId = selectedArrows.length === 1 ? selectedArrows[0].id : null;
+    setReversibleArrowId(singleArrowId);
+    if (singleArrowId) {
+      const label = elements.find(
+        (el) => el.type === "text" && (el as { containerId?: string }).containerId === singleArrowId && !el.isDeleted,
+      );
+      setCurrentLabelText((label as { text?: string } | undefined)?.text ?? null);
+    } else {
+      setCurrentLabelText(null);
+    }
     setConnectorPanelOpen(true);
   }
 
@@ -470,6 +511,26 @@ export function WhiteboardEditorView() {
       const result = reverseConnectorDirection(elements as never, arrowId);
       return { elements: result.elements, viewBackgroundColor: null };
     });
+  }
+
+  function handleSetConnectorLabel(text: string) {
+    if (!reversibleArrowId || text.trim().length === 0) return;
+    const arrowId = reversibleArrowId;
+    void commitSceneTransform((elements) => {
+      const result = setConnectorLabel(elements as never, arrowId, text);
+      return { elements: result.elements, viewBackgroundColor: null };
+    });
+    setCurrentLabelText(text);
+  }
+
+  function handleRemoveConnectorLabel() {
+    if (!reversibleArrowId) return;
+    const arrowId = reversibleArrowId;
+    void commitSceneTransform((elements) => {
+      const result = removeConnectorLabel(elements as never, arrowId);
+      return { elements: result.elements, viewBackgroundColor: null };
+    });
+    setCurrentLabelText(null);
   }
 
   function handleOpenComponentBrowser() {
@@ -703,9 +764,12 @@ export function WhiteboardEditorView() {
         open={connectorPanelOpen}
         selectedArrowCount={selectedArrowCount}
         canReverse={reversibleArrowId !== null}
+        currentLabelText={currentLabelText}
         onClose={() => setConnectorPanelOpen(false)}
         onApplyPreset={handleApplyConnectorPreset}
         onReverse={handleReverseConnector}
+        onSetLabel={handleSetConnectorLabel}
+        onRemoveLabel={handleRemoveConnectorLabel}
       />
       <div className="min-h-0 flex-1">
         {state.status === "ready" && (

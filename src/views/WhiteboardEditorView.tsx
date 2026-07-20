@@ -12,6 +12,7 @@ import {
   Star,
   Upload,
   LayoutGrid,
+  Shapes,
 } from "lucide-react";
 import { useWhiteboardRepository } from "../app/RepositoryContext";
 import { useWhiteboardAutosave } from "../hooks/useWhiteboardAutosave";
@@ -30,6 +31,7 @@ import {
 } from "../components/whiteboard/SaveAsTemplateDialog";
 import { WhiteboardCustomizationPanel } from "../components/whiteboard/WhiteboardCustomizationPanel";
 import { WhiteboardLayoutPanel, type LayoutAction } from "../components/whiteboard/WhiteboardLayoutPanel";
+import { WhiteboardComponentBrowser } from "../components/whiteboard/WhiteboardComponentBrowser";
 import { makePageLink } from "../lib/whiteboard/pageLink";
 import { loadWhiteboardFiles, persistWhiteboardImageFile } from "../lib/whiteboard/whiteboardImages";
 import { stripLocalImages, stripPageLinks } from "../lib/whiteboard/templatePrivacyScan";
@@ -37,6 +39,8 @@ import { isTemplateElement } from "../lib/whiteboard/templateMetadata";
 import { applyCustomization, resetTemplateStyling, type CustomizationScope } from "../lib/whiteboard/applyCustomization";
 import { getStylePreset, type StylePresetId } from "../lib/whiteboard/customizationPresets";
 import * as layoutTools from "../lib/whiteboard/layoutTools";
+import { computeComponentInsertPosition, type WhiteboardComponentDefinition } from "../lib/whiteboard/whiteboardComponents";
+import { getRecentComponentIds, recordRecentComponentId } from "../lib/whiteboard/recentComponents";
 import { EMPTY_SCENE_JSON, type Whiteboard } from "../domain/whiteboard";
 import type { Page } from "../domain/page";
 import type {
@@ -106,6 +110,9 @@ export function WhiteboardEditorView() {
   const [layoutPanelOpen, setLayoutPanelOpen] = useState(false);
   const [layoutSelectedCount, setLayoutSelectedCount] = useState(0);
   const [diagramLimitation, setDiagramLimitation] = useState<string | null>(null);
+  const [componentBrowserOpen, setComponentBrowserOpen] = useState(false);
+  const [recentComponentIds, setRecentComponentIds] = useState<string[]>([]);
+  const componentInsertCountRef = useRef(0);
   // Fileids already persisted (loaded from `whiteboard_files`, or
   // persisted earlier in this session) — new ones seen in `onFilesChange`
   // are the only ones worth writing to disk again.
@@ -430,6 +437,52 @@ export function WhiteboardEditorView() {
     void commitSceneTransform(() => ({ elements: result.elements, viewBackgroundColor: null }));
   }
 
+  function handleOpenComponentBrowser() {
+    setRecentComponentIds(getRecentComponentIds());
+    setComponentBrowserOpen(true);
+  }
+
+  /**
+   * Inserts a real, editable component group at the current viewport
+   * center — computed from Excalidraw's own `viewportCoordsToSceneCoords`
+   * against the live `AppState`, never a fixed document coordinate (a
+   * fixed `0,0` would land the component off-screen for any board the
+   * user has panned or zoomed away from its origin). New elements are
+   * run through Excalidraw's own `restoreElements()` before being
+   * merged into the scene — the same normalization
+   * (`version`/`versionNonce`/`seed`/etc.) that loading a whiteboard or
+   * template already relies on, since these are freshly built plain
+   * objects that never went through Excalidraw's own creation path.
+   */
+  async function handleInsertComponent(definition: WhiteboardComponentDefinition) {
+    const api = apiRef.current;
+    if (!api) return;
+    const { restoreElements, CaptureUpdateAction, viewportCoordsToSceneCoords } = await import("@excalidraw/excalidraw");
+    const appState = api.getAppState();
+    const center = viewportCoordsToSceneCoords(
+      { clientX: appState.offsetLeft + appState.width / 2, clientY: appState.offsetTop + appState.height / 2 },
+      appState,
+    );
+    const { x, y } = computeComponentInsertPosition(
+      definition.defaultWidth,
+      definition.defaultHeight,
+      center.x,
+      center.y,
+      componentInsertCountRef.current,
+    );
+    componentInsertCountRef.current += 1;
+    const idPrefix = crypto.randomUUID();
+    const newElements = restoreElements(
+      definition.build(idPrefix, x, y) as unknown as Parameters<typeof restoreElements>[0],
+      null,
+    );
+    api.updateScene({
+      elements: [...api.getSceneElements(), ...newElements] as Parameters<typeof api.updateScene>[0]["elements"],
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+    setRecentComponentIds(recordRecentComponentId(definition.id));
+  }
+
   function handleOpenLinkPicker() {
     const api = apiRef.current;
     if (!api) return;
@@ -555,6 +608,9 @@ export function WhiteboardEditorView() {
           <IconButton label="Layout tools" onClick={handleOpenLayoutPanel}>
             <LayoutGrid aria-hidden="true" size={16} />
           </IconButton>
+          <IconButton label="Components" onClick={handleOpenComponentBrowser}>
+            <Shapes aria-hidden="true" size={16} />
+          </IconButton>
           {whiteboard && (
             <IconButton
               label={whiteboard.isFavorite ? "Remove from favorites" : "Add to favorites"}
@@ -598,6 +654,12 @@ export function WhiteboardEditorView() {
         onArrangeGrid={handleArrangeGrid}
         onDiagramLayout={handleDiagramLayout}
         diagramLimitation={diagramLimitation}
+      />
+      <WhiteboardComponentBrowser
+        open={componentBrowserOpen}
+        recentlyUsedIds={recentComponentIds}
+        onClose={() => setComponentBrowserOpen(false)}
+        onInsert={(definition) => void handleInsertComponent(definition)}
       />
       <div className="min-h-0 flex-1">
         {state.status === "ready" && (

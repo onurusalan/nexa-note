@@ -1507,12 +1507,47 @@ New file: `src/lib/whiteboard/layoutTools.ts` (25 new Vitest tests),
 passing: `tsc --noEmit`, `eslint .`, `cargo fmt --check` (no Rust
 changes this phase), Vitest (949/949), Playwright (246/246).
 
+### Phase 7 — Reusable Whiteboard Component Library — **complete**
+
+About to commit as "Add NexaNote whiteboard components." Full account
+in [WHITEBOARD_COMPONENTS.md](WHITEBOARD_COMPONENTS.md). Summary: 18
+components across all 6 required categories (Planning/Meetings/
+Product/Software/Diagram/Education, 3 each — a deliberately scoped-down
+count from the originating directive's ~50-item wishlist; see the
+doc's "Scope" section for why), built on the existing template
+component framework (real bound-text Excalidraw elements, not
+flattened images), a search+category-filter browser with a bounded
+`localStorage`-backed "Recently used" list, and insertion positioned
+from Excalidraw's own `viewportCoordsToSceneCoords()` against the live
+viewport (never a fixed document coordinate), with a predictable
+diagonal offset for repeated insertions.
+
+**Applied the Phase 5 undo-bug lesson proactively this time**:
+inserted components are freshly-built plain objects that never went
+through Excalidraw's own creation path, so before merging them into
+the live scene they're run through Excalidraw's own exported
+`restoreElements()` to get correct `version`/`versionNonce`/`seed`/etc.
+— the same category of missing-bookkeeping-field gap that broke undo
+in Phase 5, caught by anticipation and a dedicated real-insertion e2e
+test (verified via `.excalidraw` export, not just "the Insert button
+is clickable") rather than by accident this time.
+
+New files: `src/lib/whiteboard/whiteboardComponents.ts` (20 new Vitest
+tests), `src/lib/whiteboard/recentComponents.ts` (5 tests),
+`src/components/whiteboard/WhiteboardComponentBrowser.tsx`,
+`e2e/whiteboardComponents.spec.ts` (5 tests). Full validation gate
+passing: `tsc --noEmit`, `eslint .`, Vitest (974/974), Playwright
+(251/251 — one pre-existing, unrelated flaky test in
+`blockInteractions.spec.ts` confirmed to pass in isolation, not a
+regression from this phase).
+
 ### Remaining phases — **not started**
 
-Phase 7 (reusable component library) through Phase 14 (final visual
-regression/usability audit) — see the directive's own text for full
-requirements. Exact next task: commit Phase 6, then continue with
-Phase 7 (reusable component library).
+Phase 8 (connector improvements and real binding migration for all 20
+built-in templates) through Phase 14 (final visual regression/
+usability audit), then FTS5 search, global search UI, and Cmd+K — see
+the directive's own text for full requirements. Exact next task:
+commit Phase 7, then continue with Phase 8 (connector improvements).
 
 ## Safe resume command
 

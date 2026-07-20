@@ -489,6 +489,16 @@ that move (a real Excalidraw integration gap discovered and fixed
 here, not assumed away) and how diagram auto-layout distinguishes a
 real graph from a selection it must refuse to lay out.
 
+### Component Library
+
+A searchable library of 18 reusable, editable component patterns
+(Planning/Meetings/Product/Software/Diagram/Education) is available
+from the "Components" toolbar button — see
+[WHITEBOARD_COMPONENTS.md](WHITEBOARD_COMPONENTS.md) for the full
+design, including how insertion position is computed from Excalidraw's
+own viewport APIs and why inserted elements are run through
+Excalidraw's own `restoreElements()` before joining the live scene.
+
 ## User-Saved Templates
 
 Turning one of *your own* whiteboards into a reusable template — a

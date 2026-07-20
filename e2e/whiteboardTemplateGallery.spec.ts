@@ -24,6 +24,24 @@ test("a built-in template card renders a real scene thumbnail image, not a gener
   expect(src).toMatch(/^data:image\/png;base64,/);
 });
 
+test("clicking anywhere on a template card — including directly on its thumbnail image, not just the title text — creates the whiteboard", async ({
+  page,
+}) => {
+  await openGallery(page);
+  const mindMapCard = page.getByRole("listitem").filter({ hasText: "Mind Map" });
+  const thumbnail = mindMapCard.locator("img");
+  await expect(thumbnail).toBeVisible({ timeout: 10000 });
+  // Click the thumbnail image itself, not the button's text label below
+  // it — regression coverage for a real bug where the thumbnail sat
+  // outside the clickable button, so clicking the most visually
+  // prominent part of the card silently did nothing.
+  await thumbnail.click();
+
+  await expect(page.getByRole("heading", { name: "New from template" })).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/whiteboards\//);
+  await expect(page.getByText("Drawing canvas")).toBeVisible({ timeout: 10000 });
+});
+
 test("Preview shows a large real scene rendering and real metadata, and Use Template from preview creates the board", async ({ page }) => {
   await openGallery(page);
   const flowchartCard = page.getByRole("listitem").filter({ hasText: "Flowchart Starter" });

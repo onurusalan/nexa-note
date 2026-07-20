@@ -258,15 +258,21 @@ function GalleryCard({
 }) {
   return (
     <li className="flex flex-col gap-1.5 rounded-lg border border-border p-2 text-sm">
-      <div className={`w-full overflow-hidden rounded-md bg-muted ${compact ? "h-16" : "h-24"}`}>
-        <TemplateThumbnail
-          templateId={template.id}
-          sceneJson={template.sceneJson}
-          alt={template.title}
-          maxDimension={GALLERY_THUMBNAIL_MAX_DIMENSION}
-        />
-      </div>
-      <button type="button" className="text-left" onClick={onUse} disabled={busy} aria-label={`Use ${template.title} template`}>
+      <button
+        type="button"
+        className="flex w-full flex-col gap-1.5 text-left"
+        onClick={onUse}
+        disabled={busy}
+        aria-label={`Use ${template.title} template`}
+      >
+        <div className={`w-full overflow-hidden rounded-md bg-muted ${compact ? "h-16" : "h-24"}`}>
+          <TemplateThumbnail
+            templateId={template.id}
+            sceneJson={template.sceneJson}
+            alt={template.title}
+            maxDimension={GALLERY_THUMBNAIL_MAX_DIMENSION}
+          />
+        </div>
         <span className="block font-medium text-foreground">{template.title}</span>
         {!compact && template.description && <span className="block text-xs text-muted-foreground">{template.description}</span>}
         {!compact && <span className="mt-0.5 block text-xs text-muted-foreground">{template.category}</span>}

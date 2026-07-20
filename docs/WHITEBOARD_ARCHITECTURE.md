@@ -444,11 +444,29 @@ Model Canvas**, **Organization Chart**, **Decision Tree**,
 **Pros and Cons**, **Eisenhower Matrix**, **Customer Persona** — each
 built from the same small set of hand-written helper functions
 (`rect`/`ellipse`/`diamond`/`label`/`arrow`) the original 5 already
-established, so no new pattern or dependency was introduced. Once the
-gallery reached 20 items, `TemplatePickerDialog.tsx` gained a search
-box (title/description substring match) and a category `<select>`
-filter — both apply only to the built-in section; the "Your templates"
-section (user-saved templates) is small enough not to need one yet.
+established. Once the gallery reached 20 items, `TemplatePickerDialog.tsx`
+gained a search box (title/description substring match) and a
+category `<select>` filter — both apply only to the built-in section;
+the "Your templates" section (user-saved templates) is small enough
+not to need one yet.
+
+### Visual Quality Redesign
+
+All 20 built-in templates were later fully redesigned (a separate
+session — see `docs/WHITEBOARD_QUALITY_AUDIT.md` for the findings that
+motivated it) on top of a new design-token system and template
+-construction component library — see
+[WHITEBOARD_DESIGN_SYSTEM.md](WHITEBOARD_DESIGN_SYSTEM.md) and
+[WHITEBOARD_TEMPLATE_FRAMEWORK.md](WHITEBOARD_TEMPLATE_FRAMEWORK.md).
+The original `rect`/`ellipse`/`diamond`/`label`/`arrow` helpers were
+replaced by real bound-text cards/sections/badges/connectors (real
+Excalidraw `containerId`/`boundElements` bindings, not free text
+floating on top of an unrelated shape), real example content in place
+of placeholders (`"Idea 1"`, `"Sub-goal 1"`, empty cards), and
+consistent typography/spacing/color drawn from the shared token
+system. Every template id, title, and category is unchanged, so this
+was a content/rendering upgrade, not a breaking change to anything
+that already referenced a specific template.
 
 ## User-Saved Templates
 
@@ -484,10 +502,18 @@ carried over).
   template), `src/lib/whiteboard/__tests__/pageLink.test.ts` (5 tests —
   valid link, null/undefined/empty, external URL rejection, unsafe
   scheme rejection, malformed URI rejection),
-  `src/lib/whiteboard/__tests__/templates.test.ts` (5 tests — exactly
-  4-6 templates, unique ids/non-empty title+description, valid
-  parseable sceneJson with more than one element, unique element ids
-  within a scene, positive width/height on every shape).
+  `src/lib/whiteboard/__tests__/templates.test.ts` (25 tests, expanded
+  for the visual-quality redesign — full `validateScene` structural
+  validation across all 20 templates, a check that no generic
+  placeholder text survived the redesign, and a per-template content
+  test for every one of the 20 templates' specific "must include"
+  requirements), `src/lib/whiteboard/__tests__/designTokens.test.ts`
+  (14 tests), `src/lib/whiteboard/__tests__/templateComponents.test.ts`
+  (29 tests), `src/lib/whiteboard/__tests__/templateValidation.test.ts`
+  (22 tests) — see
+  [WHITEBOARD_DESIGN_SYSTEM.md](WHITEBOARD_DESIGN_SYSTEM.md) and
+  [WHITEBOARD_TEMPLATE_FRAMEWORK.md](WHITEBOARD_TEMPLATE_FRAMEWORK.md)
+  for what these cover.
 - **Playwright** (`e2e/whiteboards.spec.ts`, WebKit, 15 tests): empty
   state → create → real canvas renders; drawing a shape, navigating
   away, and reopening the whiteboard (autosave round-trip); favorite +

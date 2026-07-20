@@ -1289,6 +1289,97 @@ Do not re-attempt the custom callout block — see
 documented, reproducible cursor-position regression that caused two
 prior reverts.
 
+## New directive: "NEXANOTE WHITEBOARD QUALITY OVERHAUL" (2026-07-20)
+
+A new, separate directive issued after the "NEXANOTE EDITOR COMPLETION
+AND GLOBAL SEARCH" directive above was paused with Phases 1-9 complete
+(FTS5 search foundation, global search UI, Cmd+K command palette, and
+the final regression audit from that directive remain **not started**
+— see "Explicitly NOT started yet this session" above, still accurate).
+This new directive is a 14-phase whiteboard visual-quality overhaul:
+the app's whiteboard *mechanics* (autosave, trash/restore, export/
+import, local images, page links, thumbnails, user-saved templates)
+are all real and working — this directive is entirely about the
+*visual/content quality* of the 20 built-in templates and the
+template-picker experience, per real user feedback that they "do not
+feel visually polished, professional, customizable, or comparable to
+Miro templates."
+
+Baseline re-verified at the start of this directive: HEAD `424fa66`,
+clean tree, no remote, 803 Vitest tests / 234 Playwright tests / 184
+Rust tests, typecheck/lint/`cargo fmt`/`cargo clippy`/build all clean
+— matched exactly.
+
+### Phase 1 — Whiteboard Product Audit — **complete**
+
+A real, code-level and visual audit (`docs/WHITEBOARD_QUALITY_AUDIT.md`)
+— read `templates.ts` and `TemplatePickerDialog.tsx` in full, and
+rendered several real templates in the running app. Eight concrete,
+file/line-referenced findings: no visual preview in the template
+picker at all (not just "poor thumbnails" — there is currently no
+thumbnail there whatsoever); every template hand-picking ad hoc font
+sizes/colors with no shared scale; placeholder-only content in several
+templates (`"Idea 1"`, `"Sub-goal 1"`, empty cards); only one level of
+visual hierarchy; uniform connector styling regardless of semantic
+meaning; uneven spacing; no template-level customization; export/theme
+inheriting the same content weaknesses.
+
+### Phase 2 — Whiteboard Design Token System — **complete**
+### Phase 3 — Professional Template Component System — **complete**
+
+Commits: "Add NexaNote whiteboard design system" (`63d71ba`), "Add
+NexaNote whiteboard template framework" (`5f022bc`). See
+`docs/WHITEBOARD_DESIGN_SYSTEM.md` and
+`docs/WHITEBOARD_TEMPLATE_FRAMEWORK.md` for full detail: typed
+typography/spacing/shape-preset/connector-preset/color-family tokens
+(10 color families, each real-WCAG-contrast-verified by a computed
+-ratio unit test that caught and fixed three real accessibility
+failures during authoring), and a 19-function component library
+(`createCard`, `createColumn`, `createMatrix`, `createTimeline`,
+`createPersonaCard`, `createConnector`/`bindConnector`, layout
+helpers, ...) using real Excalidraw bound-text relationships
+(`containerId`/`boundElements`) instead of the original templates'
+free-floating-text-on-top-of-a-shape pattern. A `validateScene`
+structural validator (duplicate ids, invalid/orphaned bindings, empty
+labels, out-of-bounds elements, near-duplicate overlapping shapes)
+backs every template going forward.
+
+### Phase 4 — Redesign All Built-in Templates — **complete**
+
+Not yet committed as of this handoff update — full validation gate
+passing, about to commit as "Redesign NexaNote whiteboard templates."
+All 20 built-in templates rewritten on the new component library —
+real example content (no more `"Idea 1"`/empty cards), consistent
+hierarchy, semantic connector styling, and every one of the
+directive's specific per-template "must include" requirements (Kanban
+WIP hints/priority badges/owner/due-date, SWOT prompt questions,
+User Journey's emotional curve, Business Model Canvas's 9 classic
+sections, Software Architecture's trust boundary + legend, and so on
+for all 20) — each verified by a dedicated content-assertion test in
+the expanded `templates.test.ts` (25 tests total: structural
+validation across all 20 templates, a no-generic-placeholder check,
+and one specific-content test per template).
+
+**Three real bugs found and fixed by actually rendering redesigned
+templates in the running app** (caught by visual inspection, not by
+any unit test — see `docs/WHITEBOARD_TEMPLATE_FRAMEWORK.md` "Real Bugs
+Found and Fixed via Rendering the Templates" for the full account):
+free text elements with no `width`/`height` rendering as unreadably
+tiny wrapped slivers (Excalidraw only auto-measures text created
+through its own live UI, not text loaded from static JSON); long body
+text overflowing past its card's right edge (fixed with a real
+word-wrap helper, `createWrappedText`); a large section container's
+title rendering vertically centered in the middle of the box,
+colliding with content placed inside it (fixed with an explicit
+`titlePosition: "top-left"` option on `createCard`).
+
+### Remaining phases — **not started**
+
+Phase 5 (template customization panel) through Phase 14 (final visual
+regression/usability audit) — see the directive's own text for full
+requirements. Exact next task: commit Phase 4's redesigned templates,
+then continue with Phase 5 (template customization panel).
+
 ## Safe resume command
 
 ```

@@ -1,91 +1,41 @@
 /**
- * Built-in whiteboard starter templates. Deliberately a small, curated
- * set (5, not the 20+ a rushed "template gallery" implies) — each one a
- * real, usable starting layout, not just a title on an empty canvas.
- * See docs/WHITEBOARD_ARCHITECTURE.md "Templates".
+ * Built-in whiteboard starter templates — 20 curated layouts, each
+ * built from `templateComponents.ts` (bound cards/sections/badges/
+ * connectors) and `designTokens.ts` (typography/spacing/color), not
+ * hand-placed raw shapes. Redesigned in full — real example content,
+ * consistent visual hierarchy, semantic connector styling, and
+ * balanced spacing — replacing the original placeholder-heavy
+ * versions. See docs/WHITEBOARD_QUALITY_AUDIT.md for the specific
+ * findings this redesign addresses, and
+ * docs/WHITEBOARD_TEMPLATE_FRAMEWORK.md for the component library
+ * itself.
  *
  * Picking a template creates a brand-new ordinary whiteboard
- * (`is_template = 0`) whose initial `scene_json` is one of these — the
- * template itself is static code, never a database row. This keeps
- * `whiteboards.is_template`/`template_category` reserved for a possible
- * future "save my whiteboard as a reusable template" feature (out of
- * scope this session — see "Known Gaps") without conflating the two.
- *
- * Deliberately has no dependency on `@excalidraw/excalidraw` at all:
- * Excalidraw's own `restore()` (called internally whenever a scene is
- * loaded — see `WhiteboardEditorView.tsx`'s `parseInitialData`) fills in
- * every element property not specified here (`id`, `seed`, `strokeColor`,
- * `roundness`, etc. all get sane defaults), so a template only needs to
- * specify the properties that actually matter: type, position, size,
- * text, and color. This keeps the picker (`TemplatePickerDialog.tsx`,
- * used from the eagerly-loaded `WhiteboardsHomeView.tsx`) free to import
- * this module statically without pulling in Excalidraw's runtime.
+ * (`is_template = 0`), not a reference to some template row — see
+ * docs/WHITEBOARD_ARCHITECTURE.md "Templates" for the full mechanism,
+ * unchanged by this redesign. Every template id is stable across this
+ * redesign (existing tests and any previously-created whiteboards
+ * that happened to start from one are unaffected).
  */
 
-interface TemplateElementInput {
-  type: "rectangle" | "ellipse" | "diamond" | "text" | "arrow";
-  id: string;
-  x: number;
-  y: number;
-  width?: number;
-  height?: number;
-  text?: string;
-  fontSize?: number;
-  strokeColor?: string;
-  backgroundColor?: string;
-  points?: readonly (readonly [number, number])[];
-  textAlign?: "left" | "center" | "right";
-}
-
-function rect(
-  id: string,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  backgroundColor: string,
-  strokeColor = "#1e1e1e",
-): TemplateElementInput {
-  return { type: "rectangle", id, x, y, width, height, backgroundColor, strokeColor };
-}
-
-function ellipse(
-  id: string,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  backgroundColor: string,
-): TemplateElementInput {
-  return { type: "ellipse", id, x, y, width, height, backgroundColor, strokeColor: "#1e1e1e" };
-}
-
-function diamond(id: string, x: number, y: number, width: number, height: number): TemplateElementInput {
-  return { type: "diamond", id, x, y, width, height, backgroundColor: "#ffec99", strokeColor: "#1e1e1e" };
-}
-
-function label(
-  id: string,
-  x: number,
-  y: number,
-  text: string,
-  fontSize = 20,
-  textAlign: "left" | "center" | "right" = "left",
-): TemplateElementInput {
-  return { type: "text", id, x, y, text, fontSize, strokeColor: "#1e1e1e", textAlign };
-}
-
-function arrow(id: string, from: readonly [number, number], to: readonly [number, number]): TemplateElementInput {
-  const [x, y] = from;
-  return {
-    type: "arrow",
-    id,
-    x,
-    y,
-    points: [[0, 0], [to[0] - x, to[1] - y]],
-    strokeColor: "#1e1e1e",
-  };
-}
+import {
+  createBadge,
+  createCard,
+  createColumn,
+  createConnector,
+  createDecisionNode,
+  createFooterHint,
+  createLegend,
+  createPersonaCard,
+  createProcessStep,
+  createSectionHeader,
+  createSticky,
+  createSwimlane,
+  createTimeline,
+  createTitleBlock,
+  type TemplateElementInput,
+} from "./templateComponents";
+import { COLOR_FAMILIES, SPACING, type ColorFamilyName } from "./designTokens";
 
 function buildSceneJson(elements: TemplateElementInput[]): string {
   return JSON.stringify({
@@ -123,455 +73,970 @@ export interface WhiteboardTemplate {
   sceneJson: string;
 }
 
+const TITLE_X = 60;
+const TITLE_Y = 20;
+const CONTENT_Y = 140;
+
+// ---------------------------------------------------------------------------
+// 1. Kanban Board
+// ---------------------------------------------------------------------------
 function kanbanBoard(): WhiteboardTemplate {
-  const columns = [
-    { title: "To Do", x: 60, color: "#ffc9c9" },
-    { title: "In Progress", x: 400, color: "#ffec99" },
-    { title: "Done", x: 740, color: "#b2f2bb" },
+  const columns: {
+    title: string;
+    family: ColorFamilyName;
+    wip?: number;
+    cards: { title: string; owner: string; due: string; badge?: string; badgeFamily?: ColorFamilyName }[];
+  }[] = [
+    { title: "Backlog", family: "gray", cards: [{ title: "Research competitor pricing", owner: "Team", due: "—" }] },
+    {
+      title: "To Do",
+      family: "blue",
+      wip: 3,
+      cards: [{ title: "Design empty states", owner: "Maya", due: "Fri", badge: "High priority", badgeFamily: "red" }],
+    },
+    {
+      title: "In Progress",
+      family: "orange",
+      wip: 2,
+      cards: [{ title: "Build API endpoints", owner: "Sam", due: "Mon", badge: "In progress", badgeFamily: "orange" }],
+    },
+    {
+      title: "Review",
+      family: "purple",
+      wip: 2,
+      cards: [{ title: "Update onboarding copy", owner: "Priya", due: "Today", badge: "Needs review", badgeFamily: "purple" }],
+    },
+    { title: "Done", family: "green", cards: [{ title: "Set up CI pipeline", owner: "Alex", due: "Shipped", badge: "Done", badgeFamily: "green" }] },
   ];
-  const elements: TemplateElementInput[] = [label("kanban-title", 60, 20, "Kanban Board", 28)];
+
+  const columnWidth = 260;
+  const columnHeight = 560;
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("kanban", TITLE_X, TITLE_Y, "Kanban Board", "Track work from backlog to done — drag cards across columns as status changes."),
+  ];
+
   columns.forEach((col, i) => {
-    elements.push(rect(`kanban-col-${i}`, col.x, 100, 300, 480, col.color));
-    elements.push(label(`kanban-col-title-${i}`, col.x + 16, 116, col.title, 20));
-    elements.push(rect(`kanban-card-${i}-a`, col.x + 16, 160, 268, 70, "#ffffff"));
+    const x = TITLE_X + i * (columnWidth + SPACING.sectionGap);
+    const { elements: colElements, contentArea } = createColumn({
+      id: `kanban-col-${i}`,
+      x,
+      y: CONTENT_Y,
+      width: columnWidth,
+      height: columnHeight,
+      title: col.title,
+      colorFamily: col.family,
+    });
+    elements.push(...colElements);
+
+    let cursorY = contentArea.y;
+    if (col.wip) {
+      elements.push(createFooterHint(`kanban-wip-${i}`, contentArea.x, cursorY, `WIP limit: ${col.wip}`));
+      cursorY += 26;
+    }
+    col.cards.forEach((card, j) => {
+      if (card.badge) {
+        elements.push(...createBadge(`kanban-badge-${i}-${j}`, contentArea.x, cursorY, card.badge, card.badgeFamily ?? "gray"));
+        cursorY += 34;
+      }
+      const cardHeight = 90;
+      elements.push(
+        ...createCard({
+          id: `kanban-card-${i}-${j}`,
+          x: contentArea.x,
+          y: cursorY,
+          width: contentArea.width,
+          height: cardHeight,
+          title: card.title,
+          body: `Owner: ${card.owner} · Due: ${card.due}`,
+          colorFamily: "neutral",
+          preset: "secondaryCard",
+        }),
+      );
+      cursorY += cardHeight + SPACING.cardGap;
+    });
   });
+
+  elements.push(
+    createFooterHint(
+      "kanban-footer",
+      TITLE_X,
+      CONTENT_Y + columnHeight + SPACING.groupGap,
+      "Tip: add your own cards, drag between columns, and adjust WIP limits to fit your team.",
+    ),
+  );
+
   return {
     id: "kanban-board",
     title: "Kanban Board",
-    description: "To Do / In Progress / Done columns with starter cards.",
+    description: "Backlog → To Do → In Progress → Review → Done, with sample cards, priority badges, owners, and WIP limits.",
     category: "Planning",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 2. SWOT Analysis
+// ---------------------------------------------------------------------------
 function swotAnalysis(): WhiteboardTemplate {
-  const quadrants = [
-    { title: "Strengths", x: 60, y: 100, color: "#b2f2bb" },
-    { title: "Weaknesses", x: 460, y: 100, color: "#ffc9c9" },
-    { title: "Opportunities", x: 60, y: 420, color: "#a5d8ff" },
-    { title: "Threats", x: 460, y: 420, color: "#ffec99" },
+  const size = 640;
+  const half = (size - SPACING.cardGap) / 2;
+  const quadrants: { title: string; prompt: string; family: ColorFamilyName; x: number; y: number }[] = [
+    { title: "Strengths", prompt: "What do we do well? What advantages do we have?", family: "green", x: TITLE_X, y: CONTENT_Y },
+    { title: "Weaknesses", prompt: "What could we improve? Where do we fall behind?", family: "red", x: TITLE_X + half + SPACING.cardGap, y: CONTENT_Y },
+    { title: "Opportunities", prompt: "What trends or gaps could we take advantage of?", family: "blue", x: TITLE_X, y: CONTENT_Y + half + SPACING.cardGap },
+    {
+      title: "Threats",
+      prompt: "What obstacles or competitors do we face?",
+      family: "yellow",
+      x: TITLE_X + half + SPACING.cardGap,
+      y: CONTENT_Y + half + SPACING.cardGap,
+    },
   ];
-  const elements: TemplateElementInput[] = [label("swot-title", 60, 20, "SWOT Analysis", 28)];
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("swot", TITLE_X, TITLE_Y, "SWOT Analysis", "Strengths, Weaknesses, Opportunities, and Threats — one sticky per idea."),
+  ];
   quadrants.forEach((q, i) => {
-    elements.push(rect(`swot-quad-${i}`, q.x, q.y, 380, 300, q.color));
-    elements.push(label(`swot-quad-title-${i}`, q.x + 16, q.y + 16, q.title, 22));
+    elements.push(
+      ...createCard({ id: `swot-quad-${i}`, x: q.x, y: q.y, width: half, height: half, title: q.title, body: q.prompt, colorFamily: q.family, preset: "matrixQuadrant" }),
+    );
   });
+  elements.push(createFooterHint("swot-footer", TITLE_X, CONTENT_Y + size + SPACING.groupGap, "Add sticky notes under each question as your team brainstorms."));
   return {
     id: "swot-analysis",
     title: "SWOT Analysis",
-    description: "Strengths, Weaknesses, Opportunities, Threats quadrants.",
+    description: "A balanced 2x2 matrix with prompt questions for Strengths, Weaknesses, Opportunities, and Threats.",
     category: "Business",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 3. Retrospective
+// ---------------------------------------------------------------------------
 function retroBoard(): WhiteboardTemplate {
-  const columns = [
-    { title: "Went Well", x: 60, color: "#b2f2bb" },
-    { title: "To Improve", x: 400, color: "#ffc9c9" },
-    { title: "Action Items", x: 740, color: "#a5d8ff" },
+  const columnWidth = 260;
+  const columnHeight = 480;
+  const columns: { title: string; family: ColorFamilyName }[] = [
+    { title: "Went Well", family: "green" },
+    { title: "Could Improve", family: "red" },
+    { title: "Action Items", family: "blue" },
+    { title: "Shout-outs", family: "purple" },
   ];
-  const elements: TemplateElementInput[] = [label("retro-title", 60, 20, "Retrospective", 28)];
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("retro", TITLE_X, TITLE_Y, "Retrospective", "Reflect as a team — what went well, what to improve, and what we'll do next."),
+  ];
   columns.forEach((col, i) => {
-    elements.push(rect(`retro-col-${i}`, col.x, 100, 300, 480, col.color));
-    elements.push(label(`retro-col-title-${i}`, col.x + 16, 116, col.title, 20));
-    elements.push(rect(`retro-note-${i}`, col.x + 16, 160, 268, 60, "#ffffff"));
+    const x = TITLE_X + i * (columnWidth + SPACING.sectionGap);
+    const { elements: colEls, contentArea } = createColumn({ id: `retro-col-${i}`, x, y: CONTENT_Y, width: columnWidth, height: columnHeight, title: col.title, colorFamily: col.family });
+    elements.push(...colEls);
+    if (i === 0) {
+      elements.push(...createSticky("retro-note-0", contentArea.x, contentArea.y, "Shipped the new onboarding flow", col.family));
+    } else if (i === 1) {
+      elements.push(...createSticky("retro-note-1", contentArea.x, contentArea.y, "Standups ran long this sprint", col.family));
+    } else if (i === 2) {
+      elements.push(
+        ...createCard({
+          id: "retro-action-0",
+          x: contentArea.x,
+          y: contentArea.y,
+          width: contentArea.width,
+          height: 90,
+          title: "Timebox standups to 10 min",
+          body: "Owner: Sam · Due: Next sprint",
+          colorFamily: "neutral",
+          preset: "secondaryCard",
+        }),
+      );
+    } else {
+      elements.push(...createSticky("retro-note-3", contentArea.x, contentArea.y, "Great debugging work from Priya!", col.family));
+    }
   });
+  elements.push(
+    createFooterHint("retro-footer", TITLE_X, CONTENT_Y + columnHeight + SPACING.groupGap, "Add a sticky note per idea, then vote and turn the top ones into action items."),
+  );
   return {
     id: "retro-board",
     title: "Retrospective",
-    description: "Went Well / To Improve / Action Items columns.",
+    description: "Went Well / Could Improve / Action Items / Shout-outs, with example stickies and an owner + due date on each action.",
     category: "Meetings",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 4. Mind Map
+// ---------------------------------------------------------------------------
 function mindMap(): WhiteboardTemplate {
-  const center: [number, number] = [460, 300];
-  const branchOffsets: [number, number][] = [
-    [-360, -160],
-    [200, -220],
-    [-360, 160],
-    [200, 180],
+  const center: [number, number] = [700, 420];
+  const branches: { title: string; family: ColorFamilyName; dx: number; dy: number }[] = [
+    { title: "Content Plan", family: "blue", dx: -420, dy: -180 },
+    { title: "Marketing Channels", family: "green", dx: 300, dy: -220 },
+    { title: "Budget & Tools", family: "orange", dx: -420, dy: 180 },
+    { title: "Launch Timeline", family: "purple", dx: 300, dy: 200 },
   ];
   const elements: TemplateElementInput[] = [
-    label("mindmap-title", 60, 20, "Mind Map", 28),
-    ellipse("mindmap-center", center[0], center[1], 220, 100, "#ffec99"),
-    label("mindmap-center-label", center[0] + 40, center[1] + 36, "Main Idea", 20, "center"),
+    ...createTitleBlock("mindmap", TITLE_X, TITLE_Y, "Mind Map", "Start from one central idea and branch outward — duplicate a branch to keep expanding."),
+    ...createCard({ id: "mindmap-center", x: center[0] - 110, y: center[1] - 50, width: 220, height: 100, title: "Campaign Launch", colorFamily: "yellow", preset: "primaryCard" }),
   ];
-  branchOffsets.forEach((offset, i) => {
-    const bx = center[0] + offset[0];
-    const by = center[1] + offset[1];
-    elements.push(rect(`mindmap-branch-${i}`, bx, by, 180, 70, "#a5d8ff"));
-    elements.push(label(`mindmap-branch-label-${i}`, bx + 16, by + 22, `Idea ${i + 1}`, 18));
-    elements.push(
-      arrow(
-        `mindmap-arrow-${i}`,
-        [center[0] + 110, center[1] + 50],
-        [bx + 90, by + 35],
-      ),
-    );
+
+  branches.forEach((b, i) => {
+    const bx = center[0] + b.dx;
+    const by = center[1] + b.dy;
+    elements.push(...createCard({ id: `mindmap-branch-${i}`, x: bx, y: by, width: 220, height: 90, title: b.title, colorFamily: b.family, preset: "primaryCard" }));
+    const fromX = center[0] + (b.dx > 0 ? 110 : -110);
+    const fromY = center[1];
+    const toX = bx + (b.dx > 0 ? 0 : 220);
+    const toY = by + 45;
+    elements.push(...createConnector(`mindmap-arrow-${i}`, [fromX, fromY], [toX, toY], "secondaryArrow"));
   });
+
+  elements.push(createFooterHint("mindmap-footer", TITLE_X, center[1] + 320, "Tip: add a second ring of sub-branches for more detail."));
   return {
     id: "mind-map",
     title: "Mind Map",
-    description: "A central topic with four connected branch ideas.",
+    description: "A central topic with four connected branches, ready to expand with sub-branches.",
     category: "Brainstorming",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 5. Flowchart
+// ---------------------------------------------------------------------------
 function flowchartStarter(): WhiteboardTemplate {
+  const cx = 520;
   const elements: TemplateElementInput[] = [
-    label("flow-title", 60, 20, "Flowchart", 28),
-    ellipse("flow-start", 400, 100, 200, 80, "#b2f2bb"),
-    label("flow-start-label", 460, 128, "Start", 20, "center"),
-    rect("flow-process", 380, 240, 240, 80, "#a5d8ff"),
-    label("flow-process-label", 420, 268, "Do the work", 20, "center"),
-    diamond("flow-decision", 370, 380, 260, 120),
-    label("flow-decision-label", 430, 428, "Ready?", 20, "center"),
-    ellipse("flow-end", 400, 560, 200, 80, "#ffc9c9"),
-    label("flow-end-label", 470, 588, "End", 20, "center"),
-    arrow("flow-arrow-1", [500, 180], [500, 240]),
-    arrow("flow-arrow-2", [500, 320], [500, 380]),
-    arrow("flow-arrow-3", [500, 500], [500, 560]),
+    ...createTitleBlock("flow", TITLE_X, TITLE_Y, "Flowchart", "Map a process step by step — start, do the work, decide, and finish."),
   ];
+  elements.push(...createCard({ id: "flow-start", x: cx - 100, y: CONTENT_Y, width: 200, height: 70, title: "Start", colorFamily: "green", preset: "startEndNode", shapeType: "ellipse" }));
+  elements.push(
+    ...createCard({ id: "flow-process", x: cx - 120, y: CONTENT_Y + 130, width: 240, height: 80, title: "Do the work", colorFamily: "blue", preset: "processNode" }),
+  );
+  elements.push(...createDecisionNode("flow-decision", cx - 130, CONTENT_Y + 280, 260, 120, "Ready to ship?", "yellow"));
+  elements.push(
+    ...createCard({ id: "flow-end", x: cx - 100, y: CONTENT_Y + 480, width: 200, height: 70, title: "End", colorFamily: "red", preset: "startEndNode", shapeType: "ellipse" }),
+  );
+  elements.push(
+    ...createCard({
+      id: "flow-rework",
+      x: cx + 260,
+      y: CONTENT_Y + 260,
+      width: 200,
+      height: 80,
+      title: "Address feedback",
+      colorFamily: "orange",
+      preset: "processNode",
+    }),
+  );
+
+  elements.push(...createConnector("flow-arrow-1", [cx, CONTENT_Y + 70], [cx, CONTENT_Y + 130], "primaryArrow"));
+  elements.push(...createConnector("flow-arrow-2", [cx, CONTENT_Y + 210], [cx, CONTENT_Y + 280], "primaryArrow"));
+  elements.push(...createConnector("flow-arrow-yes", [cx, CONTENT_Y + 400], [cx, CONTENT_Y + 480], "decisionBranch", "Yes"));
+  elements.push(...createConnector("flow-arrow-no", [cx + 130, CONTENT_Y + 340], [cx + 260, CONTENT_Y + 300], "decisionBranch", "No"));
+  elements.push(...createConnector("flow-arrow-loop", [cx + 260, CONTENT_Y + 300], [cx + 130, CONTENT_Y + 340], "dashedDependency"));
+
+  elements.push(
+    ...createLegend("flow-legend", cx + 260, CONTENT_Y, [
+      { colorFamily: "green", label: "Start / End (oval)" },
+      { colorFamily: "blue", label: "Process step (rectangle)" },
+      { colorFamily: "yellow", label: "Decision (diamond)" },
+    ]),
+  );
+
   return {
     id: "flowchart-starter",
     title: "Flowchart Starter",
-    description: "Start → Process → Decision → End, already connected.",
+    description: "Start → Process → Decision → End, already connected, with a Yes/No branch and a shape-meaning legend.",
     category: "Software",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 6. Project Roadmap
+// ---------------------------------------------------------------------------
 function projectRoadmap(): WhiteboardTemplate {
-  const quarters = [
-    { title: "Q1", x: 60, color: "#a5d8ff" },
-    { title: "Q2", x: 320, color: "#b2f2bb" },
-    { title: "Q3", x: 580, color: "#ffec99" },
-    { title: "Q4", x: 840, color: "#ffc9c9" },
+  const columnWidth = 260;
+  const columnHeight = 500;
+  const quarters: { title: string; current?: boolean }[] = [{ title: "Q1" }, { title: "Q2", current: true }, { title: "Q3" }, { title: "Q4" }];
+  const milestones: { quarter: number; title: string; workstream: string; status: "green" | "yellow" | "red" }[] = [
+    { quarter: 0, title: "Discovery complete", workstream: "Engineering", status: "green" },
+    { quarter: 1, title: "Beta launch", workstream: "Engineering", status: "yellow" },
+    { quarter: 1, title: "Brand refresh", workstream: "Design", status: "green" },
+    { quarter: 2, title: "GA release", workstream: "Engineering", status: "red" },
+    { quarter: 3, title: "Expansion campaign", workstream: "Marketing", status: "green" },
   ];
-  const elements: TemplateElementInput[] = [label("roadmap-title", 60, 20, "Project Roadmap", 28)];
+
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("roadmap", TITLE_X, TITLE_Y, "Project Roadmap", "Milestones across the year, grouped by quarter and workstream."),
+  ];
+
+  const columnX: number[] = [];
   quarters.forEach((q, i) => {
-    elements.push(rect(`roadmap-col-${i}`, q.x, 100, 240, 420, q.color));
-    elements.push(label(`roadmap-col-title-${i}`, q.x + 16, 116, q.title, 22));
-    elements.push(rect(`roadmap-milestone-${i}`, q.x + 16, 160, 208, 60, "#ffffff"));
+    const x = TITLE_X + i * (columnWidth + SPACING.sectionGap);
+    columnX.push(x);
+    const { elements: colEls } = createColumn({ id: `roadmap-col-${i}`, x, y: CONTENT_Y, width: columnWidth, height: columnHeight, title: q.title, colorFamily: q.current ? "indigo" : "neutral" });
+    elements.push(...colEls);
+    if (q.current) {
+      elements.push(...createBadge(`roadmap-current-${i}`, x + columnWidth - 76, CONTENT_Y + 6, "Now", "indigo"));
+    }
   });
+
+  const cardHeight = 80;
+  const perQuarterCursor = new Map<number, number>();
+  milestones.forEach((m, i) => {
+    const cursorStart = CONTENT_Y + 68;
+    const cursorY = cursorStart + (perQuarterCursor.get(m.quarter) ?? 0) * (cardHeight + SPACING.cardGap);
+    perQuarterCursor.set(m.quarter, (perQuarterCursor.get(m.quarter) ?? 0) + 1);
+    elements.push(
+      ...createCard({
+        id: `roadmap-milestone-${i}`,
+        x: columnX[m.quarter] + SPACING.innerPadding,
+        y: cursorY,
+        width: columnWidth - 2 * SPACING.innerPadding,
+        height: cardHeight,
+        title: m.title,
+        body: m.workstream,
+        colorFamily: m.status,
+        preset: "secondaryCard",
+      }),
+    );
+  });
+
+  elements.push(
+    ...createLegend("roadmap-legend", TITLE_X, CONTENT_Y + columnHeight + SPACING.titleSpacing, [
+      { colorFamily: "green", label: "On track" },
+      { colorFamily: "yellow", label: "At risk" },
+      { colorFamily: "red", label: "Blocked" },
+    ]),
+  );
+  elements.push(
+    createFooterHint(
+      "roadmap-footer",
+      TITLE_X,
+      CONTENT_Y + columnHeight + SPACING.titleSpacing + 100,
+      "Tip: connect two milestones with a dashed arrow to show a dependency between quarters.",
+    ),
+  );
+
   return {
     id: "project-roadmap",
     title: "Project Roadmap",
-    description: "Quarterly columns for milestones across the year.",
+    description: "Quarterly columns for milestones across the year, with a status legend and a current-period marker.",
     category: "Planning",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 7. User Journey
+// ---------------------------------------------------------------------------
 function userJourney(): WhiteboardTemplate {
   const stages = [
-    { title: "Awareness", x: 60 },
-    { title: "Consideration", x: 320 },
-    { title: "Purchase", x: 580 },
-    { title: "Retention", x: 840 },
+    { title: "Awareness", action: "Sees an ad", thought: "“Is this for me?”", emotionY: 40, pain: "Too much choice", opportunity: "Clear one-line value prop" },
+    { title: "Consideration", action: "Reads reviews", thought: "“Does this actually work?”", emotionY: 10, pain: "Pricing unclear", opportunity: "Show pricing upfront" },
+    { title: "Purchase", action: "Starts checkout", thought: "“This was easy!”", emotionY: -30, pain: "Extra signup steps", opportunity: "One-click checkout" },
+    { title: "Retention", action: "Uses weekly", thought: "“Wish I knew this sooner.”", emotionY: -10, pain: "Feature discovery", opportunity: "In-app tips" },
   ];
-  const elements: TemplateElementInput[] = [label("journey-title", 60, 20, "User Journey", 28)];
+  const columnWidth = 260;
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("journey", TITLE_X, TITLE_Y, "User Journey", "Follow a user from first contact to loyal customer — actions, thoughts, and emotions at each stage."),
+  ];
+
+  const baselineY = CONTENT_Y + 40;
+  const emotionPoints: [number, number][] = [];
   stages.forEach((stage, i) => {
-    elements.push(rect(`journey-stage-${i}`, stage.x, 100, 220, 120, "#a5d8ff"));
-    elements.push(label(`journey-stage-label-${i}`, stage.x + 16, 148, stage.title, 20, "center"));
-    elements.push(rect(`journey-note-${i}`, stage.x, 260, 220, 160, "#ffffff"));
+    const x = TITLE_X + i * (columnWidth + SPACING.cardGap);
+    elements.push(...createSectionHeader(`journey-header-${i}`, x, CONTENT_Y, columnWidth, stage.title, "blue"));
+    emotionPoints.push([x + columnWidth / 2, baselineY + 90 - stage.emotionY]);
+  });
+
+  // Emotional curve: a single connected polyline through each stage's emotion point.
+  const curveOrigin = emotionPoints[0];
+  elements.push({
+    type: "arrow",
+    id: "journey-emotion-curve",
+    x: curveOrigin[0],
+    y: curveOrigin[1],
+    points: emotionPoints.map(([px, py]) => [px - curveOrigin[0], py - curveOrigin[1]]),
+    strokeColor: COLOR_FAMILIES.orange.accent,
+    strokeStyle: "solid",
+    strokeWidth: 2,
+    endArrowhead: null,
+  });
+  elements.push(createFooterHint("journey-emotion-label", TITLE_X, CONTENT_Y + 54, "Emotional curve (higher = more positive)"));
+
+  stages.forEach((stage, i) => {
+    const x = TITLE_X + i * (columnWidth + SPACING.cardGap);
+    let y = baselineY + 130;
+    const rows: { label: string; value: string; family: ColorFamilyName }[] = [
+      { label: "Action", value: stage.action, family: "neutral" },
+      { label: "Thought", value: stage.thought, family: "indigo" },
+      { label: "Pain point", value: stage.pain, family: "red" },
+      { label: "Opportunity", value: stage.opportunity, family: "green" },
+    ];
+    rows.forEach((row, j) => {
+      elements.push(
+        ...createCard({
+          id: `journey-row-${i}-${j}`,
+          x,
+          y,
+          width: columnWidth,
+          height: 70,
+          title: row.label,
+          body: row.value,
+          colorFamily: row.family,
+          preset: "secondaryCard",
+        }),
+      );
+      y += 70 + SPACING.cardGap;
+    });
     if (i < stages.length - 1) {
-      elements.push(arrow(`journey-arrow-${i}`, [stage.x + 220, 160], [stages[i + 1].x, 160]));
+      elements.push(...createConnector(`journey-arrow-${i}`, [x + columnWidth, CONTENT_Y + 22], [x + columnWidth + SPACING.cardGap, CONTENT_Y + 22], "primaryArrow"));
     }
   });
+
   return {
     id: "user-journey",
     title: "User Journey",
-    description: "Awareness → Consideration → Purchase → Retention, with notes per stage.",
+    description: "Awareness → Consideration → Purchase → Retention, with actions, thoughts, pain points, opportunities, and an emotional curve.",
     category: "Business",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 8. Business Model Canvas
+// ---------------------------------------------------------------------------
 function businessModelCanvas(): WhiteboardTemplate {
-  const blocks = [
-    { title: "Key Partners", x: 60, y: 100, w: 260, h: 220, color: "#ffc9c9" },
-    { title: "Key Activities", x: 340, y: 100, w: 260, h: 100, color: "#ffec99" },
-    { title: "Value Propositions", x: 620, y: 100, w: 260, h: 220, color: "#b2f2bb" },
-    { title: "Customer Relationships", x: 900, y: 100, w: 260, h: 100, color: "#a5d8ff" },
-    { title: "Key Resources", x: 340, y: 220, w: 260, h: 100, color: "#ffec99" },
-    { title: "Channels", x: 900, y: 220, w: 260, h: 100, color: "#a5d8ff" },
-    { title: "Customer Segments", x: 1180, y: 100, w: 260, h: 220, color: "#d0bfff" },
-    { title: "Cost Structure", x: 60, y: 340, w: 640, h: 100, color: "#ffc9c9" },
-    { title: "Revenue Streams", x: 720, y: 340, w: 720, h: 100, color: "#b2f2bb" },
+  const blocks: { title: string; prompt: string; x: number; y: number; w: number; h: number; family: ColorFamilyName }[] = [
+    { title: "Key Partners", prompt: "Who helps us deliver value?", x: TITLE_X, y: CONTENT_Y, w: 260, h: 220, family: "red" },
+    { title: "Key Activities", prompt: "What must we do well?", x: TITLE_X + 280, y: CONTENT_Y, w: 260, h: 100, family: "yellow" },
+    { title: "Value Propositions", prompt: "What problem do we solve?", x: TITLE_X + 560, y: CONTENT_Y, w: 260, h: 220, family: "green" },
+    { title: "Customer Relationships", prompt: "How do we engage customers?", x: TITLE_X + 840, y: CONTENT_Y, w: 260, h: 100, family: "blue" },
+    { title: "Key Resources", prompt: "What do we need to deliver this?", x: TITLE_X + 280, y: CONTENT_Y + 120, w: 260, h: 100, family: "yellow" },
+    { title: "Channels", prompt: "How do customers reach us?", x: TITLE_X + 840, y: CONTENT_Y + 120, w: 260, h: 100, family: "blue" },
+    { title: "Customer Segments", prompt: "Who are we creating value for?", x: TITLE_X + 1120, y: CONTENT_Y, w: 260, h: 220, family: "purple" },
+    { title: "Cost Structure", prompt: "What are our biggest costs?", x: TITLE_X, y: CONTENT_Y + 240, w: 620, h: 110, family: "red" },
+    { title: "Revenue Streams", prompt: "How do we make money?", x: TITLE_X + 640, y: CONTENT_Y + 240, w: 740, h: 110, family: "green" },
   ];
-  const elements: TemplateElementInput[] = [label("bmc-title", 60, 20, "Business Model Canvas", 28)];
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("bmc", TITLE_X, TITLE_Y, "Business Model Canvas", "The classic 9-block canvas for mapping out a business model."),
+  ];
   blocks.forEach((b, i) => {
-    elements.push(rect(`bmc-block-${i}`, b.x, b.y, b.w, b.h, b.color));
-    elements.push(label(`bmc-block-title-${i}`, b.x + 12, b.y + 12, b.title, 16));
+    elements.push(
+      ...createCard({ id: `bmc-block-${i}`, x: b.x, y: b.y, width: b.w, height: b.h, title: b.title, body: b.prompt, colorFamily: b.family, preset: "matrixQuadrant" }),
+    );
   });
   return {
     id: "business-model-canvas",
     title: "Business Model Canvas",
-    description: "The classic 9-block canvas for mapping out a business model.",
+    description: "The classic 9-block canvas, with a guiding prompt question in every section.",
     category: "Business",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 9. Organization Chart
+// ---------------------------------------------------------------------------
 function organizationChart(): WhiteboardTemplate {
-  const top = { x: 460, y: 60 };
+  const top = { x: 520, y: CONTENT_Y };
   const reports = [
-    { title: "Engineering", x: 120 },
-    { title: "Product", x: 460 },
-    { title: "Operations", x: 800 },
+    { title: "Engineering", role: "VP Engineering", x: 140 },
+    { title: "Product", role: "VP Product", x: 520 },
+    { title: "Operations", role: "VP Operations", x: 900 },
   ];
   const elements: TemplateElementInput[] = [
-    label("org-title", 60, 20, "Organization Chart", 28),
-    rect("org-top", top.x, top.y, 220, 80, "#ffec99"),
-    label("org-top-label", top.x + 30, top.y + 28, "Leadership", 18, "center"),
+    ...createTitleBlock("org", TITLE_X, TITLE_Y, "Organization Chart", "Leadership branching into teams — duplicate a card and connect it to add more reports."),
+    ...createCard({ id: "org-top", x: top.x, y: top.y, width: 220, height: 90, title: "CEO", body: "Leadership", colorFamily: "indigo", preset: "primaryCard" }),
   ];
   reports.forEach((r, i) => {
-    elements.push(rect(`org-report-${i}`, r.x, 240, 220, 80, "#a5d8ff"));
-    elements.push(label(`org-report-label-${i}`, r.x + 30, 268, r.title, 18, "center"));
-    elements.push(arrow(`org-arrow-${i}`, [top.x + 110, top.y + 80], [r.x + 110, 240]));
+    elements.push(
+      ...createCard({ id: `org-report-${i}`, x: r.x, y: CONTENT_Y + 220, width: 220, height: 90, title: r.title, body: r.role, colorFamily: "blue", preset: "primaryCard" }),
+    );
+    elements.push(...createConnector(`org-arrow-${i}`, [top.x + 110, top.y + 90], [r.x + 110, CONTENT_Y + 220], "primaryArrow"));
   });
   return {
     id: "organization-chart",
     title: "Organization Chart",
-    description: "A leadership box branching into three team boxes.",
+    description: "A leadership box branching into three team boxes with role labels — an expandable pattern for more reports.",
     category: "Business",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 10. Decision Tree
+// ---------------------------------------------------------------------------
 function decisionTree(): WhiteboardTemplate {
   const elements: TemplateElementInput[] = [
-    label("dtree-title", 60, 20, "Decision Tree", 28),
-    diamond("dtree-root", 380, 100, 260, 120),
-    label("dtree-root-label", 430, 148, "Decision?", 20, "center"),
-    rect("dtree-yes", 120, 320, 220, 100, "#b2f2bb"),
-    label("dtree-yes-label", 160, 358, "Yes → Outcome A", 18, "center"),
-    rect("dtree-no", 640, 320, 220, 100, "#ffc9c9"),
-    label("dtree-no-label", 660, 358, "No → Outcome B", 18, "center"),
-    arrow("dtree-arrow-yes", [440, 220], [230, 320]),
-    arrow("dtree-arrow-no", [620, 220], [750, 320]),
+    ...createTitleBlock("dtree", TITLE_X, TITLE_Y, "Decision Tree", "A single decision, its criteria, and the outcomes on each branch."),
+    ...createDecisionNode("dtree-root", 420, CONTENT_Y, 260, 120, "Launch this quarter?", "yellow"),
+    createFooterHint("dtree-criteria", 420, CONTENT_Y + 130, "Criteria: engineering readiness, market timing, budget"),
+    ...createCard({ id: "dtree-yes", x: 120, y: CONTENT_Y + 220, width: 260, height: 110, title: "Yes → Launch as planned", colorFamily: "green", preset: "secondaryCard" }),
+    ...createBadge("dtree-yes-confidence", 120, CONTENT_Y + 340, "High confidence", "green"),
+    ...createCard({ id: "dtree-no", x: 700, y: CONTENT_Y + 220, width: 260, height: 110, title: "No → Delay one sprint", colorFamily: "red", preset: "secondaryCard" }),
+    ...createBadge("dtree-no-risk", 700, CONTENT_Y + 340, "Revenue risk", "red"),
+    ...createConnector("dtree-arrow-yes", [480, CONTENT_Y + 190], [250, CONTENT_Y + 220], "decisionBranch", "Yes"),
+    ...createConnector("dtree-arrow-no", [680, CONTENT_Y + 190], [830, CONTENT_Y + 220], "decisionBranch", "No"),
   ];
   return {
     id: "decision-tree",
     title: "Decision Tree",
-    description: "A single decision branching into Yes/No outcomes.",
+    description: "A single decision branching into Yes/No outcomes, with stated criteria and a confidence/risk marker on each branch.",
     category: "Software",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 11. Timeline
+// ---------------------------------------------------------------------------
 function timeline(): WhiteboardTemplate {
-  const milestones = [
-    { title: "Kickoff", x: 100 },
-    { title: "Milestone 1", x: 380 },
-    { title: "Milestone 2", x: 660 },
-    { title: "Launch", x: 940 },
-  ];
   const elements: TemplateElementInput[] = [
-    label("timeline-title", 60, 20, "Timeline", 28),
-    arrow("timeline-line", [80, 200], [1180, 200]),
+    ...createTitleBlock("timeline", TITLE_X, TITLE_Y, "Timeline", "Key events across the project, left to right."),
+    ...createTimeline({
+      id: "timeline",
+      x: TITLE_X + 40,
+      y: CONTENT_Y + 60,
+      width: 1000,
+      milestones: [
+        { label: "Kickoff", date: "Jan 6" },
+        { label: "Design review", date: "Feb 3" },
+        { label: "Beta", date: "Mar 10" },
+        { label: "Launch", date: "Apr 21" },
+      ],
+      colorFamily: "indigo",
+    }),
+    ...createBadge("timeline-current", TITLE_X + 40 + 1000 / 3 - 20, CONTENT_Y, "We are here", "indigo"),
+    createFooterHint("timeline-footer", TITLE_X, CONTENT_Y + 200, "Tip: add more markers along the line for finer-grained milestones."),
   ];
-  milestones.forEach((m, i) => {
-    elements.push(ellipse(`timeline-dot-${i}`, m.x, 180, 40, 40, "#a5d8ff"));
-    elements.push(label(`timeline-label-${i}`, m.x - 20, 240, m.title, 18, "center"));
-  });
   return {
     id: "timeline",
     title: "Timeline",
-    description: "A horizontal line with four labeled milestones.",
+    description: "A horizontal line with dated milestones and a current-position marker.",
     category: "Planning",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 12. Weekly Planning
+// ---------------------------------------------------------------------------
 function weeklyPlanning(): WhiteboardTemplate {
   const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const elements: TemplateElementInput[] = [label("week-title", 60, 20, "Weekly Planning", 28)];
+  const columnWidth = 150;
+  const columnHeight = 460;
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("week", TITLE_X, TITLE_Y, "Weekly Planning", "One column per day — top priority, notes, and anything carried over."),
+  ];
   days.forEach((day, i) => {
-    const x = 60 + i * 170;
-    elements.push(rect(`week-col-${i}`, x, 100, 150, 420, "#eef2ff"));
-    elements.push(label(`week-col-title-${i}`, x + 12, 116, day, 18));
+    const x = TITLE_X + i * (columnWidth + 12);
+    const { elements: colEls, contentArea } = createColumn({ id: `week-col-${i}`, x, y: CONTENT_Y, width: columnWidth, height: columnHeight, title: day, colorFamily: i >= 5 ? "gray" : "blue" });
+    elements.push(...colEls);
+    elements.push(
+      ...createCard({ id: `week-priority-${i}`, x: contentArea.x, y: contentArea.y, width: contentArea.width, height: 80, title: "Top priority", colorFamily: "yellow", preset: "secondaryCard" }),
+    );
+    elements.push(
+      ...createCard({ id: `week-notes-${i}`, x: contentArea.x, y: contentArea.y + 92, width: contentArea.width, height: 90, title: "Notes", colorFamily: "neutral", preset: "secondaryCard" }),
+    );
+    elements.push(...createBadge(`week-carryover-${i}`, contentArea.x, contentArea.y + 194, "Carry-over", "gray"));
   });
+  elements.push(createFooterHint("week-footer", TITLE_X, CONTENT_Y + columnHeight + SPACING.groupGap, "Tip: mark a day's priority done by adding a check to its card title."));
   return {
     id: "weekly-planning",
     title: "Weekly Planning",
-    description: "Seven columns, one per day of the week.",
+    description: "Seven day columns, each with a top-priority card, notes, and a carry-over marker.",
     category: "Planning",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 13. Goal Planning
+// ---------------------------------------------------------------------------
 function goalPlanning(): WhiteboardTemplate {
-  const subGoals = [
-    { title: "Sub-goal 1", x: 100 },
-    { title: "Sub-goal 2", x: 460 },
-    { title: "Sub-goal 3", x: 820 },
+  const center: [number, number] = [560, CONTENT_Y + 40];
+  const branches: { title: string; body: string; family: ColorFamilyName; dx: number; dy: number }[] = [
+    { title: "Why it matters", body: "Grows our core segment by 20%", family: "purple", dx: -460, dy: -40 },
+    { title: "Milestones", body: "3 checkpoints, one per month", family: "blue", dx: -220, dy: 240 },
+    { title: "Actions", body: "Weekly experiments, tracked", family: "green", dx: 40, dy: 240 },
+    { title: "Metrics", body: "Activation rate, weekly active users", family: "teal", dx: 300, dy: 240 },
+    { title: "Risks", body: "Dependent on the platform migration", family: "red", dx: 300, dy: -40 },
   ];
   const elements: TemplateElementInput[] = [
-    label("goal-title", 60, 20, "Goal Planning", 28),
-    ellipse("goal-main", 420, 100, 260, 100, "#ffec99"),
-    label("goal-main-label", 460, 138, "Main Goal", 22, "center"),
+    ...createTitleBlock("goal", TITLE_X, TITLE_Y, "Goal Planning", "One main goal, broken down into why it matters, milestones, actions, metrics, and risks."),
+    ...createCard({ id: "goal-main", x: center[0] - 130, y: center[1] - 55, width: 260, height: 110, title: "Grow active users 20% this quarter", colorFamily: "yellow", preset: "primaryCard" }),
+    ...createBadge("goal-deadline", center[0] + 40, center[1] - 90, "Deadline: Mar 31", "orange"),
   ];
-  subGoals.forEach((g, i) => {
-    elements.push(rect(`goal-sub-${i}`, g.x, 300, 240, 100, "#a5d8ff"));
-    elements.push(label(`goal-sub-label-${i}`, g.x + 20, 338, g.title, 18, "center"));
-    elements.push(arrow(`goal-arrow-${i}`, [550, 200], [g.x + 120, 300]));
+  branches.forEach((b, i) => {
+    const bx = center[0] + b.dx;
+    const by = center[1] + b.dy;
+    elements.push(...createCard({ id: `goal-branch-${i}`, x: bx, y: by, width: 220, height: 90, title: b.title, body: b.body, colorFamily: b.family, preset: "secondaryCard" }));
+    elements.push(
+      ...createConnector(
+        `goal-arrow-${i}`,
+        [center[0] + (b.dx > 0 ? 130 : -130), center[1]],
+        [bx + (b.dx > 0 ? 0 : 220), by + 45],
+        "secondaryArrow",
+      ),
+    );
   });
   return {
     id: "goal-planning",
     title: "Goal Planning",
-    description: "A main goal broken down into three sub-goals.",
+    description: "A main goal with why it matters, milestones, actions, metrics, risks, and a deadline.",
     category: "Planning",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 14. Study Plan
+// ---------------------------------------------------------------------------
 function studyPlan(): WhiteboardTemplate {
-  const subjects = [
-    { title: "Subject 1", color: "#a5d8ff" },
-    { title: "Subject 2", color: "#b2f2bb" },
-    { title: "Subject 3", color: "#ffec99" },
-    { title: "Subject 4", color: "#ffc9c9" },
+  const subjects: { title: string; topic: string; revision: string; progress: string; family: ColorFamilyName }[] = [
+    { title: "Mathematics", topic: "Integrals & series", revision: "Tue, Thu evenings", progress: "60%", family: "blue" },
+    { title: "Biology", topic: "Cell division", revision: "Mon, Wed mornings", progress: "40%", family: "green" },
+    { title: "History", topic: "20th century conflicts", revision: "Weekend review", progress: "75%", family: "orange" },
+    { title: "English Literature", topic: "Essay structure", revision: "Fri afternoon", progress: "20%", family: "purple" },
   ];
-  const elements: TemplateElementInput[] = [label("study-title", 60, 20, "Study Plan", 28)];
+  const rowHeight = 100;
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("study", TITLE_X, TITLE_Y, "Study Plan", "One row per subject — this week's topic, revision slot, and progress."),
+    createFooterHint("study-exam", TITLE_X, CONTENT_Y - 20, "Exam date: June 12"),
+  ];
   subjects.forEach((s, i) => {
-    const y = 100 + i * 110;
-    elements.push(rect(`study-row-${i}`, 60, y, 900, 90, s.color));
-    elements.push(label(`study-row-label-${i}`, 76, y + 16, s.title, 18));
+    const y = CONTENT_Y + i * (rowHeight + SPACING.cardGap);
+    const { elements: laneEls, contentArea } = createSwimlane({ id: `study-row-${i}`, x: TITLE_X, y, width: 1000, height: rowHeight, title: s.title, colorFamily: s.family });
+    elements.push(...laneEls);
+    elements.push(
+      ...createCard({ id: `study-topic-${i}`, x: contentArea.x, y: contentArea.y, width: 300, height: contentArea.height, title: "This week", body: s.topic, colorFamily: "neutral", preset: "secondaryCard" }),
+    );
+    elements.push(
+      ...createCard({
+        id: `study-revision-${i}`,
+        x: contentArea.x + 320,
+        y: contentArea.y,
+        width: 300,
+        height: contentArea.height,
+        title: "Revision",
+        body: s.revision,
+        colorFamily: "neutral",
+        preset: "secondaryCard",
+      }),
+    );
+    elements.push(...createBadge(`study-progress-${i}`, contentArea.x + 640, contentArea.y + contentArea.height / 2 - 13, `${s.progress} complete`, s.family));
   });
   return {
     id: "study-plan",
     title: "Study Plan",
-    description: "A stacked list of subjects to schedule study time for.",
+    description: "One row per subject, with this week's topic, revision slot, and progress — plus an exam date.",
     category: "Education",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 15. Product Planning
+// ---------------------------------------------------------------------------
 function productPlanning(): WhiteboardTemplate {
-  const columns = [
-    { title: "Now", x: 60, color: "#b2f2bb" },
-    { title: "Next", x: 400, color: "#ffec99" },
-    { title: "Later", x: 740, color: "#a5d8ff" },
+  const topCards: { title: string; body: string; family: ColorFamilyName }[] = [
+    { title: "Problem", body: "Users can't find saved items quickly", family: "red" },
+    { title: "Audience", body: "Power users with 50+ saved items", family: "blue" },
+    { title: "Value Proposition", body: "Instant search across everything saved", family: "green" },
+    { title: "Success Metrics", body: "Search usage, time-to-find", family: "teal" },
   ];
-  const elements: TemplateElementInput[] = [label("product-title", 60, 20, "Product Planning", 28)];
-  columns.forEach((col, i) => {
-    elements.push(rect(`product-col-${i}`, col.x, 100, 300, 480, col.color));
-    elements.push(label(`product-col-title-${i}`, col.x + 16, 116, col.title, 20));
-    elements.push(rect(`product-card-${i}`, col.x + 16, 160, 268, 70, "#ffffff"));
+  const cardWidth = 240;
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("product", TITLE_X, TITLE_Y, "Product Planning", "Frame the problem, then prioritize the work across Now / Next / Later."),
+  ];
+  topCards.forEach((c, i) => {
+    elements.push(
+      ...createCard({ id: `product-frame-${i}`, x: TITLE_X + i * (cardWidth + SPACING.cardGap), y: CONTENT_Y, width: cardWidth, height: 100, title: c.title, body: c.body, colorFamily: c.family, preset: "secondaryCard" }),
+    );
   });
+
+  const boardY = CONTENT_Y + 130;
+  const columns: { title: string; family: ColorFamilyName; feature: string }[] = [
+    { title: "Now", family: "green", feature: "Global search bar" },
+    { title: "Next", family: "yellow", feature: "Filters by type" },
+    { title: "Later", family: "blue", feature: "Saved search alerts" },
+  ];
+  const boardColumnWidth = 300;
+  columns.forEach((col, i) => {
+    const x = TITLE_X + i * (boardColumnWidth + SPACING.sectionGap);
+    const { elements: colEls, contentArea } = createColumn({ id: `product-col-${i}`, x, y: boardY, width: boardColumnWidth, height: 260, title: col.title, colorFamily: col.family });
+    elements.push(...colEls);
+    elements.push(...createCard({ id: `product-card-${i}`, x: contentArea.x, y: contentArea.y, width: contentArea.width, height: 80, title: col.feature, colorFamily: "neutral", preset: "secondaryCard" }));
+  });
+
+  elements.push(
+    ...createCard({
+      id: "product-risks",
+      x: TITLE_X + 3 * (boardColumnWidth + SPACING.sectionGap) - SPACING.sectionGap,
+      y: boardY,
+      width: 260,
+      height: 260,
+      title: "Risks",
+      body: "Search relevance may need tuning after launch",
+      colorFamily: "red",
+      preset: "callout",
+    }),
+  );
+
   return {
     id: "product-planning",
     title: "Product Planning",
-    description: "Now / Next / Later columns for prioritizing product work.",
+    description: "Problem, audience, value proposition, and metrics up top; Now / Next / Later priorities and risks below.",
     category: "Software",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 16. Meeting Agenda
+// ---------------------------------------------------------------------------
 function meetingAgenda(): WhiteboardTemplate {
-  const items = ["Welcome & goals", "Updates", "Discussion", "Decisions", "Next steps"];
-  const elements: TemplateElementInput[] = [label("agenda-title", 60, 20, "Meeting Agenda", 28)];
+  const items: { title: string; timebox: string }[] = [
+    { title: "Welcome & goals", timebox: "5 min" },
+    { title: "Updates", timebox: "10 min" },
+    { title: "Discussion", timebox: "20 min" },
+    { title: "Decisions", timebox: "10 min" },
+    { title: "Next steps", timebox: "5 min" },
+  ];
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("agenda", TITLE_X, TITLE_Y, "Meeting Agenda", "Objective: align on next quarter's priorities."),
+  ];
+  let y = CONTENT_Y;
   items.forEach((item, i) => {
-    const y = 100 + i * 90;
-    elements.push(rect(`agenda-item-${i}`, 60, y, 700, 70, "#eef2ff"));
-    elements.push(label(`agenda-item-label-${i}`, 80, y + 22, `${i + 1}. ${item}`, 18));
+    elements.push(...createProcessStep({ id: `agenda-item-${i}`, x: TITLE_X + 30, y, width: 640, height: 64, stepNumber: i + 1, title: item.title, colorFamily: "blue" }));
+    elements.push(...createBadge(`agenda-timebox-${i}`, TITLE_X + 700, y + 18, item.timebox, "gray"));
+    y += 80;
   });
+
+  elements.push(
+    ...createCard({ id: "agenda-decisions", x: TITLE_X, y: y + SPACING.groupGap, width: 400, height: 110, title: "Decisions", body: "Record what was decided here", colorFamily: "green", preset: "secondaryCard" }),
+  );
+  elements.push(
+    ...createCard({
+      id: "agenda-actions",
+      x: TITLE_X + 420,
+      y: y + SPACING.groupGap,
+      width: 400,
+      height: 110,
+      title: "Action items",
+      body: "Owner: — · Due: — · Follow-up: —",
+      colorFamily: "orange",
+      preset: "secondaryCard",
+    }),
+  );
+
   return {
     id: "meeting-agenda",
     title: "Meeting Agenda",
-    description: "A numbered list of agenda items for a real meeting.",
+    description: "A numbered, timeboxed agenda with a real objective, plus dedicated Decisions and Action Items sections.",
     category: "Meetings",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 17. Software Architecture
+// ---------------------------------------------------------------------------
 function softwareArchitecture(): WhiteboardTemplate {
-  const tiers = [
-    { title: "Client", y: 100, color: "#a5d8ff" },
-    { title: "Server / API", y: 260, color: "#ffec99" },
-    { title: "Database", y: 420, color: "#b2f2bb" },
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("arch", TITLE_X, TITLE_Y, "Software Architecture", "Client, API, services, data, and external systems — trust boundary shaded."),
   ];
-  const elements: TemplateElementInput[] = [label("arch-title", 60, 20, "Software Architecture", 28)];
-  tiers.forEach((tier, i) => {
-    elements.push(rect(`arch-tier-${i}`, 300, tier.y, 400, 120, tier.color));
-    elements.push(label(`arch-tier-label-${i}`, 460, tier.y + 48, tier.title, 20, "center"));
-    if (i < tiers.length - 1) {
-      elements.push(arrow(`arch-arrow-${i}`, [500, tier.y + 120], [500, tiers[i + 1].y]));
-    }
+
+  const client = createCard({ id: "arch-client", x: 420, y: CONTENT_Y, width: 220, height: 70, title: "Client", colorFamily: "blue", preset: "processNode" });
+  const api = createCard({ id: "arch-api", x: 420, y: CONTENT_Y + 120, width: 220, height: 70, title: "API Gateway", colorFamily: "indigo", preset: "processNode" });
+
+  // Trust boundary: a large dashed callout container behind the backend tiers.
+  const boundary = createCard({
+    id: "arch-boundary",
+    x: 180,
+    y: CONTENT_Y + 220,
+    width: 700,
+    height: 260,
+    title: "Trust boundary — internal network",
+    colorFamily: "gray",
+    preset: "callout",
+    titlePosition: "top-left",
   });
+
+  const authService = createCard({ id: "arch-auth", x: 220, y: CONTENT_Y + 280, width: 200, height: 70, title: "Auth Service", colorFamily: "purple", preset: "processNode" });
+  const coreService = createCard({ id: "arch-core", x: 460, y: CONTENT_Y + 280, width: 200, height: 70, title: "Core Service", colorFamily: "purple", preset: "processNode" });
+  const database = createCard({ id: "arch-db", x: 220, y: CONTENT_Y + 390, width: 200, height: 70, title: "Database", colorFamily: "green", preset: "processNode" });
+  const queue = createCard({ id: "arch-queue", x: 460, y: CONTENT_Y + 390, width: 200, height: 70, title: "Message Queue", colorFamily: "green", preset: "processNode" });
+  const external = createCard({ id: "arch-external", x: 940, y: CONTENT_Y + 280, width: 200, height: 70, title: "External Payment API", colorFamily: "orange", preset: "secondaryCard" });
+
+  elements.push(...client, ...api, ...boundary, ...authService, ...coreService, ...database, ...queue, ...external);
+
+  elements.push(...createConnector("arch-arrow-1", [530, CONTENT_Y + 70], [530, CONTENT_Y + 120], "primaryArrow"));
+  elements.push(...createConnector("arch-arrow-2", [500, CONTENT_Y + 190], [340, CONTENT_Y + 280], "primaryArrow"));
+  elements.push(...createConnector("arch-arrow-3", [560, CONTENT_Y + 190], [560, CONTENT_Y + 280], "primaryArrow"));
+  elements.push(...createConnector("arch-arrow-4", [340, CONTENT_Y + 350], [320, CONTENT_Y + 390], "primaryArrow"));
+  elements.push(...createConnector("arch-arrow-5", [560, CONTENT_Y + 350], [560, CONTENT_Y + 390], "primaryArrow"));
+  elements.push(...createConnector("arch-arrow-external", [660, CONTENT_Y + 315], [940, CONTENT_Y + 315], "dashedDependency"));
+
+  elements.push(
+    ...createLegend("arch-legend", 940, CONTENT_Y, [
+      { colorFamily: "indigo", label: "Client / API tier" },
+      { colorFamily: "purple", label: "Internal service" },
+      { colorFamily: "green", label: "Data tier" },
+      { colorFamily: "orange", label: "External system (dashed = network call)" },
+    ]),
+  );
+
   return {
     id: "software-architecture",
     title: "Software Architecture",
-    description: "A three-tier client/server/database layout, already connected.",
+    description: "Client → API → internal services → data tier, a shaded trust boundary, an external system, and a legend.",
     category: "Software",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 18. Pros and Cons
+// ---------------------------------------------------------------------------
 function prosAndCons(): WhiteboardTemplate {
   const elements: TemplateElementInput[] = [
-    label("proscons-title", 60, 20, "Pros and Cons", 28),
-    rect("proscons-pros", 60, 100, 420, 480, "#b2f2bb"),
-    label("proscons-pros-title", 76, 116, "Pros", 22),
-    rect("proscons-cons", 520, 100, 420, 480, "#ffc9c9"),
-    label("proscons-cons-title", 536, 116, "Cons", 22),
+    ...createTitleBlock("proscons", TITLE_X, TITLE_Y, "Pros and Cons", "Decision: should we adopt the new pricing model?"),
   ];
+  const { elements: prosEls, contentArea: prosArea } = createColumn({ id: "proscons-pros", x: TITLE_X, y: CONTENT_Y, width: 420, height: 480, title: "Pros", colorFamily: "green" });
+  const { elements: consEls, contentArea: consArea } = createColumn({ id: "proscons-cons", x: TITLE_X + 440, y: CONTENT_Y, width: 420, height: 480, title: "Cons", colorFamily: "red" });
+  elements.push(...prosEls, ...consEls);
+
+  const pros = [
+    { title: "Simpler to explain to customers", impact: "High impact" },
+    { title: "Matches competitor pricing", impact: "Medium impact" },
+  ];
+  const cons = [
+    { title: "Requires billing system changes", impact: "High effort" },
+    { title: "May confuse existing customers", impact: "Medium risk" },
+  ];
+  let py = prosArea.y;
+  pros.forEach((p, i) => {
+    elements.push(...createCard({ id: `proscons-pro-${i}`, x: prosArea.x, y: py, width: prosArea.width, height: 80, title: p.title, colorFamily: "neutral", preset: "secondaryCard" }));
+    elements.push(...createBadge(`proscons-pro-badge-${i}`, prosArea.x, py + 90, p.impact, "green"));
+    py += 130;
+  });
+  let cy = consArea.y;
+  cons.forEach((c, i) => {
+    elements.push(...createCard({ id: `proscons-con-${i}`, x: consArea.x, y: cy, width: consArea.width, height: 80, title: c.title, colorFamily: "neutral", preset: "secondaryCard" }));
+    elements.push(...createBadge(`proscons-con-badge-${i}`, consArea.x, cy + 90, c.impact, "red"));
+    cy += 130;
+  });
+
+  elements.push(
+    ...createCard({
+      id: "proscons-decision",
+      x: TITLE_X,
+      y: CONTENT_Y + 500,
+      width: 860,
+      height: 90,
+      title: "Final decision",
+      body: "Record the decision and who made it here",
+      colorFamily: "yellow",
+      preset: "callout",
+    }),
+  );
+
   return {
     id: "pros-and-cons",
     title: "Pros and Cons",
-    description: "Two columns for weighing a decision.",
+    description: "A real decision title, weighted pros and cons, and a final-decision area.",
     category: "Brainstorming",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 19. Eisenhower Matrix
+// ---------------------------------------------------------------------------
 function eisenhowerMatrix(): WhiteboardTemplate {
-  const quadrants = [
-    { title: "Urgent & Important — Do", x: 60, y: 100, color: "#ffc9c9" },
-    { title: "Not Urgent & Important — Schedule", x: 460, y: 100, color: "#a5d8ff" },
-    { title: "Urgent & Not Important — Delegate", x: 60, y: 420, color: "#ffec99" },
-    { title: "Not Urgent & Not Important — Delete", x: 460, y: 420, color: "#e9ecef" },
+  const size = 640;
+  const half = (size - SPACING.cardGap) / 2;
+  const quadrants: { title: string; example: string; family: ColorFamilyName; x: number; y: number }[] = [
+    { title: "Do — Urgent & Important", example: "Fix the production bug", family: "red", x: TITLE_X, y: CONTENT_Y },
+    { title: "Schedule — Important, Not Urgent", example: "Plan next quarter's roadmap", family: "blue", x: TITLE_X + half + SPACING.cardGap, y: CONTENT_Y },
+    { title: "Delegate — Urgent, Not Important", example: "Answer routine support tickets", family: "yellow", x: TITLE_X, y: CONTENT_Y + half + SPACING.cardGap },
+    {
+      title: "Eliminate — Not Urgent, Not Important",
+      example: "Unnecessary status meetings",
+      family: "gray",
+      x: TITLE_X + half + SPACING.cardGap,
+      y: CONTENT_Y + half + SPACING.cardGap,
+    },
   ];
-  const elements: TemplateElementInput[] = [label("eisenhower-title", 60, 20, "Eisenhower Matrix", 28)];
+  const elements: TemplateElementInput[] = [
+    ...createTitleBlock("eisenhower", TITLE_X, TITLE_Y, "Eisenhower Matrix", "Sort tasks by urgency and importance to decide what to do, schedule, delegate, or eliminate."),
+  ];
   quadrants.forEach((q, i) => {
-    elements.push(rect(`eisenhower-quad-${i}`, q.x, q.y, 380, 300, q.color));
-    elements.push(label(`eisenhower-quad-title-${i}`, q.x + 16, q.y + 16, q.title, 16));
+    elements.push(
+      ...createCard({ id: `eisenhower-quad-${i}`, x: q.x, y: q.y, width: half, height: half, title: q.title, body: q.example, colorFamily: q.family, preset: "matrixQuadrant" }),
+    );
   });
   return {
     id: "eisenhower-matrix",
     title: "Eisenhower Matrix",
-    description: "Urgent/Important quadrants for prioritizing tasks.",
+    description: "Urgent/Important quadrants — Do, Schedule, Delegate, Eliminate — each with a real example task.",
     category: "Planning",
     sceneJson: buildSceneJson(elements),
   };
 }
 
+// ---------------------------------------------------------------------------
+// 20. Customer Persona
+// ---------------------------------------------------------------------------
 function customerPersona(): WhiteboardTemplate {
-  const traits = [
-    { title: "Goals", x: 700, y: 100 },
-    { title: "Frustrations", x: 700, y: 260 },
-    { title: "Behaviors", x: 700, y: 420 },
-    { title: "Preferred channels", x: 60, y: 420 },
-  ];
   const elements: TemplateElementInput[] = [
-    label("persona-title", 60, 20, "Customer Persona", 28),
-    ellipse("persona-photo", 60, 100, 220, 220, "#e9ecef"),
-    label("persona-name", 60, 340, "Name, age, role", 18, "center"),
+    ...createTitleBlock("persona", TITLE_X, TITLE_Y, "Customer Persona", "A composite sketch of a real user segment — replace with your own research."),
+    ...createPersonaCard({ id: "persona", x: TITLE_X, y: CONTENT_Y, name: "Jordan Lee, 34", role: "Operations Manager", colorFamily: "purple" }),
+    ...createCard({
+      id: "persona-quote",
+      x: TITLE_X,
+      y: CONTENT_Y + 340,
+      width: 260,
+      height: 100,
+      title: "Quote",
+      body: "“I just need this to work without me thinking about it.”",
+      colorFamily: "purple",
+      preset: "callout",
+    }),
+  ];
+
+  const traits: { title: string; body: string; family: ColorFamilyName; x: number; y: number }[] = [
+    { title: "Goals", body: "Ship reports on time without manual work", family: "green", x: 700, y: CONTENT_Y },
+    { title: "Needs", body: "A dashboard that just shows what changed", family: "blue", x: 700, y: CONTENT_Y + 150 },
+    { title: "Frustrations", body: "Too many tools that don't talk to each other", family: "red", x: 700, y: CONTENT_Y + 300 },
+    { title: "Motivations", body: "Wants to look good in front of leadership", family: "yellow", x: 320, y: CONTENT_Y + 340 },
   ];
   traits.forEach((t, i) => {
-    elements.push(rect(`persona-trait-${i}`, t.x, t.y, 380, 140, "#a5d8ff"));
-    elements.push(label(`persona-trait-label-${i}`, t.x + 16, t.y + 16, t.title, 18));
+    elements.push(...createCard({ id: `persona-trait-${i}`, x: t.x, y: t.y, width: 340, height: 130, title: t.title, body: t.body, colorFamily: t.family, preset: "secondaryCard" }));
   });
+
+  elements.push(
+    ...createCard({
+      id: "persona-scenario",
+      x: 700,
+      y: CONTENT_Y + 450,
+      width: 340,
+      height: 110,
+      title: "Scenario",
+      body: "Monday morning: pulls last week's numbers before the team stand-up.",
+      colorFamily: "neutral",
+      preset: "secondaryCard",
+    }),
+  );
+
   return {
     id: "customer-persona",
     title: "Customer Persona",
-    description: "A photo placeholder plus goals/frustrations/behaviors/channels.",
+    description: "Photo placeholder, quote, and goals/needs/frustrations/motivations/scenario for a real user segment.",
     category: "Business",
     sceneJson: buildSceneJson(elements),
   };

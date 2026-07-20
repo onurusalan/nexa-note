@@ -1,5 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { TEMPLATE_CATEGORIES, WHITEBOARD_TEMPLATES } from "../templates";
+import { TEMPLATE_CATEGORIES, WHITEBOARD_TEMPLATES, type WhiteboardTemplate } from "../templates";
+import { validateScene } from "../templateValidation";
+import type { TemplateElementInput } from "../templateComponents";
+
+function parsedElements(template: WhiteboardTemplate): TemplateElementInput[] {
+  const parsed = JSON.parse(template.sceneJson) as { elements: TemplateElementInput[] };
+  return parsed.elements;
+}
+
+/** Every real (non-empty) text string used anywhere in the template — the simplest reliable way to assert "this template really contains X" without depending on exact element ids. */
+function sceneTexts(template: WhiteboardTemplate): string[] {
+  return parsedElements(template)
+    .map((el) => el.text)
+    .filter((text): text is string => typeof text === "string" && text.trim().length > 0);
+}
+
+function findTemplate(id: string): WhiteboardTemplate {
+  const template = WHITEBOARD_TEMPLATES.find((t) => t.id === id);
+  if (!template) throw new Error(`template not found: ${id}`);
+  return template;
+}
+
+/** Asserts at least one scene text contains every given substring (case-insensitive) — the per-template "must include" checks below. */
+function expectTextsToInclude(template: WhiteboardTemplate, phrases: string[]) {
+  const texts = sceneTexts(template).join(" \n ").toLowerCase();
+  for (const phrase of phrases) {
+    expect(texts, `expected "${template.title}" to mention "${phrase}"`).toContain(phrase.toLowerCase());
+  }
+}
 
 describe("WHITEBOARD_TEMPLATES", () => {
   it("has 20 templates — the original 5 plus 15 more, still curated real layouts, not a rushed placeholder gallery", () => {
@@ -17,39 +45,143 @@ describe("WHITEBOARD_TEMPLATES", () => {
     }
   });
 
-  it("every template's sceneJson is valid, parseable, and has at least one real element (not just a title on an empty canvas)", () => {
+  it("every template's sceneJson is valid, parseable, and has real content (not just a title on an empty canvas)", () => {
     for (const template of WHITEBOARD_TEMPLATES) {
-      const parsed = JSON.parse(template.sceneJson) as {
-        type: string;
-        elements: unknown[];
-      };
+      const parsed = JSON.parse(template.sceneJson) as { type: string; elements: unknown[] };
       expect(parsed.type).toBe("excalidraw");
       expect(Array.isArray(parsed.elements)).toBe(true);
-      // More than one element — a real starter layout, not a blank
-      // canvas with just a floating label.
-      expect(parsed.elements.length).toBeGreaterThan(1);
+      // A real starter layout has real content — every redesigned
+      // template has well over a title and a stray label.
+      expect(parsed.elements.length).toBeGreaterThan(10);
     }
   });
 
-  it("every element within a template has a unique id", () => {
+  it("every template passes full structural validation (unique ids, real bindings, no empty labels, in-bounds, no near-duplicate overlaps)", () => {
     for (const template of WHITEBOARD_TEMPLATES) {
-      const parsed = JSON.parse(template.sceneJson) as { elements: { id: string }[] };
-      const ids = new Set(parsed.elements.map((el) => el.id));
-      expect(ids.size).toBe(parsed.elements.length);
+      const result = validateScene(parsedElements(template));
+      expect(result, `${template.title}: ${JSON.stringify(result)}`).toMatchObject({ valid: true });
     }
   });
 
-  it("every shape element has a positive width and height", () => {
+  it("no template opens to mostly-empty placeholder content — every card-shaped element has a real, non-generic label", () => {
+    const genericPlaceholders = ["idea 1", "idea 2", "sub-goal 1", "subject 1", "name, age, role"];
     for (const template of WHITEBOARD_TEMPLATES) {
-      const parsed = JSON.parse(template.sceneJson) as {
-        elements: { type: string; width?: number; height?: number }[];
-      };
-      for (const el of parsed.elements) {
-        if (el.type === "rectangle" || el.type === "ellipse" || el.type === "diamond") {
-          expect(el.width).toBeGreaterThan(0);
-          expect(el.height).toBeGreaterThan(0);
-        }
+      const texts = sceneTexts(template).map((t) => t.toLowerCase());
+      for (const placeholder of genericPlaceholders) {
+        expect(texts, `${template.title} still contains a generic placeholder`).not.toContain(placeholder);
       }
     }
+  });
+});
+
+describe("per-template content requirements", () => {
+  it("Kanban Board includes every required lane and a WIP hint, owner, and due-date example", () => {
+    const t = findTemplate("kanban-board");
+    expectTextsToInclude(t, ["Backlog", "To Do", "In Progress", "Review", "Done", "WIP limit", "Owner:", "Due:"]);
+  });
+
+  it("SWOT Analysis includes all four quadrants with prompt questions", () => {
+    const t = findTemplate("swot-analysis");
+    expectTextsToInclude(t, ["Strengths", "Weaknesses", "Opportunities", "Threats", "What do we do well"]);
+  });
+
+  it("Retrospective includes Went Well, Could Improve, Action Items, and an owner + due date", () => {
+    const t = findTemplate("retro-board");
+    expectTextsToInclude(t, ["Went Well", "Could Improve", "Action Items", "Shout-outs", "Owner:", "Due:"]);
+  });
+
+  it("Mind Map has a real central topic and four named branches", () => {
+    const t = findTemplate("mind-map");
+    expectTextsToInclude(t, ["Campaign Launch", "Content Plan", "Marketing Channels", "Budget & Tools", "Launch Timeline"]);
+  });
+
+  it("Flowchart includes Start, a process step, a decision, Yes/No branches, End, and a legend", () => {
+    const t = findTemplate("flowchart-starter");
+    expectTextsToInclude(t, ["Start", "Do the work", "Ready to ship", "Yes", "No", "End", "Decision (diamond)"]);
+  });
+
+  it("Project Roadmap includes quarters, a status legend, and a current-period marker", () => {
+    const t = findTemplate("project-roadmap");
+    expectTextsToInclude(t, ["Q1", "Q2", "Q3", "Q4", "On track", "At risk", "Blocked", "Now"]);
+  });
+
+  it("User Journey includes all four stages plus action/thought/pain/opportunity rows", () => {
+    const t = findTemplate("user-journey");
+    expectTextsToInclude(t, ["Awareness", "Consideration", "Purchase", "Retention", "Action", "Thought", "Pain point", "Opportunity"]);
+  });
+
+  it("Business Model Canvas includes all nine classic sections", () => {
+    const t = findTemplate("business-model-canvas");
+    expectTextsToInclude(t, [
+      "Key Partners",
+      "Key Activities",
+      "Key Resources",
+      "Value Propositions",
+      "Customer Relationships",
+      "Channels",
+      "Customer Segments",
+      "Cost Structure",
+      "Revenue Streams",
+    ]);
+  });
+
+  it("Organization Chart includes leadership and three team reports with role labels", () => {
+    const t = findTemplate("organization-chart");
+    expectTextsToInclude(t, ["CEO", "Leadership", "Engineering", "Product", "Operations", "VP"]);
+  });
+
+  it("Decision Tree includes a root decision, criteria, Yes/No outcomes, and a confidence/risk marker", () => {
+    const t = findTemplate("decision-tree");
+    expectTextsToInclude(t, ["Launch this quarter", "Criteria:", "Yes", "No", "High confidence", "Revenue risk"]);
+  });
+
+  it("Timeline includes dated milestones and a current marker", () => {
+    const t = findTemplate("timeline");
+    expectTextsToInclude(t, ["Kickoff", "Launch", "Jan 6", "We are here"]);
+  });
+
+  it("Weekly Planning includes all seven days plus priority/notes/carry-over per day", () => {
+    const t = findTemplate("weekly-planning");
+    expectTextsToInclude(t, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Top priority", "Notes", "Carry-over"]);
+  });
+
+  it("Goal Planning includes the main goal, why it matters, milestones, actions, metrics, risks, and a deadline", () => {
+    const t = findTemplate("goal-planning");
+    expectTextsToInclude(t, ["Grow active users", "Why it matters", "Milestones", "Actions", "Metrics", "Risks", "Deadline:"]);
+  });
+
+  it("Study Plan includes multiple subjects, revision slots, progress markers, and an exam date", () => {
+    const t = findTemplate("study-plan");
+    expectTextsToInclude(t, ["Mathematics", "Biology", "Revision", "% complete", "Exam date:"]);
+  });
+
+  it("Product Planning includes problem, audience, value proposition, metrics, Now/Next/Later, and risks", () => {
+    const t = findTemplate("product-planning");
+    expectTextsToInclude(t, ["Problem", "Audience", "Value Proposition", "Success Metrics", "Now", "Next", "Later", "Risks"]);
+  });
+
+  it("Meeting Agenda includes a real objective, numbered items, timeboxes, decisions, and action items", () => {
+    const t = findTemplate("meeting-agenda");
+    expectTextsToInclude(t, ["Objective:", "Welcome & goals", "min", "Decisions", "Action items", "Owner:", "Follow-up:"]);
+  });
+
+  it("Software Architecture includes client, API, services, database, queue, an external system, a trust boundary, and a legend", () => {
+    const t = findTemplate("software-architecture");
+    expectTextsToInclude(t, ["Client", "API Gateway", "Auth Service", "Core Service", "Database", "Message Queue", "External Payment API", "Trust boundary"]);
+  });
+
+  it("Pros and Cons includes a real decision title, weighted pros/cons, and a final-decision area", () => {
+    const t = findTemplate("pros-and-cons");
+    expectTextsToInclude(t, ["pricing model", "Pros", "Cons", "impact", "Final decision"]);
+  });
+
+  it("Eisenhower Matrix includes all four quadrants with example tasks", () => {
+    const t = findTemplate("eisenhower-matrix");
+    expectTextsToInclude(t, ["Do — Urgent", "Schedule", "Delegate", "Eliminate", "production bug"]);
+  });
+
+  it("Customer Persona includes name/role, goals, needs, frustrations, motivations, a quote, and a scenario", () => {
+    const t = findTemplate("customer-persona");
+    expectTextsToInclude(t, ["Jordan Lee", "Operations Manager", "Goals", "Needs", "Frustrations", "Motivations", "Quote", "Scenario"]);
   });
 });

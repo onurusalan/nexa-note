@@ -92,6 +92,83 @@ function applyShapePreset(
   };
 }
 
+/**
+ * A rough but deterministic single-line text width estimate (average
+ * glyph width ≈ 0.58 × font size for Excalidraw's "Normal"/Helvetica
+ * family — close enough for layout purposes, never rendered directly).
+ * **Real bug this fixes**: an unbound Excalidraw text element with no
+ * `width`/`height` set is not reliably auto-measured when a scene is
+ * loaded from raw JSON (unlike text created interactively through
+ * Excalidraw's own UI, which measures via a live canvas context at
+ * creation time) — found via a real rendered template where every
+ * free text element (card bodies, footer hints) collapsed into an
+ * unreadably tiny, wrapped sliver. Every text element this module
+ * creates now carries an explicit, correct `width`/`height` so
+ * Excalidraw never needs to guess.
+ */
+function estimateTextSize(text: string, fontSize: number): { width: number; height: number } {
+  return {
+    width: Math.max(1, Math.round(text.length * fontSize * 0.58)),
+    height: Math.round(fontSize * 1.25),
+  };
+}
+
+function wrapTextToWidth(text: string, fontSize: number, maxWidth: number): string[] {
+  const words = text.split(" ");
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (estimateTextSize(candidate, fontSize).width > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.length > 0 ? lines : [text];
+}
+
+/**
+ * A multi-line, word-wrapped text element that fits within `maxWidth`
+ * — used for any body/prompt text placed inside a card or quadrant,
+ * where the natural single-line width would otherwise overflow the
+ * container (a real bug found via a rendered SWOT template: a long
+ * prompt question visibly overflowed past its quadrant's right edge).
+ * Line breaks are inserted into `text` itself (real Excalidraw
+ * multi-line text elements store their content pre-wrapped, computed
+ * client-side when typed through the UI — a static scene loaded from
+ * JSON has no equivalent live re-wrap step to rely on) so the element
+ * renders correctly regardless of Excalidraw's own further layout.
+ */
+export function createWrappedText(
+  id: string,
+  x: number,
+  y: number,
+  text: string,
+  typographyKey: keyof typeof TYPOGRAPHY,
+  color: string,
+  maxWidth: number,
+  textAlign: "left" | "center" | "right" = "left",
+): TemplateElementInput {
+  const token = TYPOGRAPHY[typographyKey];
+  const lines = wrapTextToWidth(text, token.fontSize, maxWidth);
+  return {
+    type: "text",
+    id,
+    x,
+    y,
+    text: lines.join("\n"),
+    fontSize: token.fontSize,
+    fontFamily: token.fontFamily,
+    strokeColor: color,
+    textAlign,
+    width: maxWidth,
+    height: Math.round(lines.length * token.fontSize * 1.25),
+  };
+}
+
 /** A plain, unbound text element using a named typography token. */
 export function createText(
   id: string,
@@ -103,6 +180,7 @@ export function createText(
   textAlign: "left" | "center" | "right" = "left",
 ): TemplateElementInput {
   const token = TYPOGRAPHY[typographyKey];
+  const { width, height } = estimateTextSize(text, token.fontSize);
   return {
     type: "text",
     id,
@@ -113,6 +191,8 @@ export function createText(
     fontFamily: token.fontFamily,
     strokeColor: color,
     textAlign,
+    width,
+    height,
   };
 }
 
@@ -208,12 +288,38 @@ export function createCard(options: {
   body?: string;
   colorFamily?: ColorFamilyName;
   preset?: ShapePresetKey;
+  /** Defaults to "rectangle" — set to "ellipse" for a start/end node, or "diamond" for a decision-shaped card. */
+  shapeType?: "rectangle" | "ellipse" | "diamond";
+  /**
+   * Defaults to "center" (a real bound, vertically-centered label —
+   * right for a small card/badge-like shape) when there's no body
+   * text, or "top-left" automatically once there is one. Pass
+   * `"top-left"` explicitly for a large section/container shape whose
+   * title should read like a header pinned to the corner rather than
+   * floating in the middle of a mostly-empty box — a real bug found
+   * via a rendered Software Architecture template, where a large
+   * "trust boundary" container's centered title visually collided
+   * with the service nodes placed inside it.
+   */
+  titlePosition?: "center" | "top-left";
 }): TemplateElementInput[] {
-  const { id, x, y, width, height, title, body, colorFamily = "blue", preset = "primaryCard" } = options;
-  const shape = applyShapePreset({ type: "rectangle", id, x, y, width, height }, preset, colorFamily);
+  const {
+    id,
+    x,
+    y,
+    width,
+    height,
+    title,
+    body,
+    colorFamily = "blue",
+    preset = "primaryCard",
+    shapeType = "rectangle",
+    titlePosition = body ? "top-left" : "center",
+  } = options;
+  const shape = applyShapePreset({ type: shapeType, id, x, y, width, height }, preset, colorFamily);
   const family = COLOR_FAMILIES[colorFamily];
 
-  if (!body) {
+  if (titlePosition === "center") {
     return boundLabel(shape, `${id}-label`, title, "cardTitle", family.primaryText);
   }
 
@@ -225,13 +331,17 @@ export function createCard(options: {
     "cardTitle",
     family.primaryText,
   );
-  const bodyText: TemplateElementInput = createText(
+  if (!body) {
+    return [shape, titleText];
+  }
+  const bodyText: TemplateElementInput = createWrappedText(
     `${id}-body`,
     x + SPACING.innerPadding,
     y + SPACING.innerPadding + TYPOGRAPHY.cardTitle.fontSize + SPACING.titleSpacing / 2,
     body,
     "body",
     family.secondaryText,
+    width - 2 * SPACING.innerPadding,
   );
   return [shape, titleText, bodyText];
 }

@@ -55,6 +55,40 @@ them does not feel guided or intuitive" complaint.
 | `alignCenters` | Centers a list of bounds on the first item's horizontal center |
 | `createGridLayout` | Computes evenly-spaced grid cell positions for a caller to place content into |
 
+## Real Bugs Found and Fixed via Rendering the Templates
+
+Structural validation (`validateScene`) and unit tests caught schema
+-level problems but not rendering correctness — three real,
+user-visible bugs were only caught by actually creating a whiteboard
+from a redesigned template in a running app and looking at it
+(the same "generate it for real, then look at it" discipline this
+session already applied to PDF/DOCX export):
+
+1. **Every free (unbound) text element rendered as an unreadably tiny,
+   wrapped sliver.** `createText` didn't set `width`/`height` — an
+   Excalidraw text element created interactively is measured via a
+   live canvas context at creation time, but a static scene loaded
+   from raw JSON has no equivalent measurement step, so width/height
+   were left effectively undefined. Fixed by having every text element
+   carry an explicit, estimated `width`/`height` (`estimateTextSize`).
+2. **Long body/prompt text visibly overflowed past its card's right
+   edge** (found on the SWOT Analysis template) — the estimated width
+   was sized to fit the *text*, not the *card*, so nothing constrained
+   it to the available space. Fixed with `createWrappedText`, which
+   word-wraps the string itself (inserting real `\n` line breaks,
+   matching how a real multi-line Excalidraw text element is
+   represented) to fit a given `maxWidth`, now used for every card's
+   body text.
+3. **A large section container's title rendered vertically centered in
+   the middle of the box, colliding with content placed inside it**
+   (found on the Software Architecture template's "trust boundary"
+   container) — `createCard` with no `body` always used the bound,
+   centered-label path (correct for a small card, wrong for a large
+   container meant to read like a section header). Fixed by adding an
+   explicit `titlePosition: "top-left"` option, auto-selected whenever
+   a `body` is present and available for callers (like a large,
+   title-only boundary container) that want it without one.
+
 ## Real Bindings, Not Just Visual Proximity
 
 `bindConnector(elements, arrowId, fromId, toId)` mutates all three

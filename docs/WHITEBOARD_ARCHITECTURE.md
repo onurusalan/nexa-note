@@ -532,6 +532,18 @@ gallery above. Full details, including the privacy-scan/strip flow for
 page links and local images, in
 [USER_WHITEBOARD_TEMPLATES.md](USER_WHITEBOARD_TEMPLATES.md).
 
+## Blank-Whiteboard Onboarding
+
+A genuinely blank whiteboard shows a compact starter surface (Start
+from template, add a sticky/text/diagram node/image/page link, open
+the component library, view keyboard shortcuts) — a normal flow
+element above the canvas, not an overlay on top of it (an overlay
+version reliably intercepted clicks meant for Excalidraw's own
+toolbar — a real bug found and fixed during this phase). Every action
+reuses an existing flow; dismissal never touches `scene_json`,
+revisions, or the thumbnail. Full design in
+[WHITEBOARD_ONBOARDING.md](WHITEBOARD_ONBOARDING.md).
+
 ## Known Gaps / Deferred Scope
 
 Explicitly not implemented, and not silently stubbed — see

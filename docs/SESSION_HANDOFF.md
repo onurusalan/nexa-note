@@ -1843,13 +1843,100 @@ injecting one.
 
 Committed at `37d5bb8` ("Improve NexaNote template gallery").
 
+Also this session, as a separate small preliminary bugfix commit
+before Phase 10: a real bug where a template gallery card's thumbnail
+image sat outside the card's clickable `<button>` — clicking the most
+visually prominent part of a card (its preview image) silently did
+nothing, only the title text below it worked. Fixed by making the
+whole card one button; regression-tested in
+`e2e/whiteboardTemplateGallery.spec.ts`. Committed at `8118eac`.
+
+### Phase 10 — Blank Whiteboard Onboarding — **complete**
+
+A genuinely blank whiteboard shows a compact starter surface (Start
+from template, add sticky note/text/diagram node/image/page link,
+open the component library, view keyboard shortcuts) — every action
+invokes a real, already-shipped flow, never a placeholder. Full design
+in [WHITEBOARD_ONBOARDING.md](WHITEBOARD_ONBOARDING.md).
+
+**A real bug found and fixed while building this** (not merely tested
+around): the first implementation rendered the starter surface as an
+`absolute`, `pointer-events-auto` overlay floating over the canvas.
+Every layout variant tried (centered card, top strip, top-right
+corner) reliably intercepted clicks meant for Excalidraw's own
+always-on-top-center tool selector — a real, reproducible regression
+caught by the *existing* `e2e/whiteboardLayoutTools.spec.ts` (drawing
+two rectangles on a fresh blank whiteboard silently failed, since the
+"Rectangle" tool radio sat underneath the overlay in z-order). No
+amount of pixel-budget tuning made this reliably safe, since
+Excalidraw's own toolbar geometry isn't something this app controls.
+The fix was structural: render the starter surface as a normal,
+non-overlapping flow element (a second, shorter header row above the
+canvas) instead of an overlay, making the whole class of interception
+impossible by construction.
+
+Key implementation points:
+
+- `isMeaningfullyBlankWhiteboard(elements)` — a type-agnostic "any
+  live element" check, gated behind the same `state.status === "ready"`
+  flag that already governs when the canvas itself mounts, so there is
+  no flash on a whiteboard that turns out to have content.
+- Every insertion reuses an existing builder/flow: `createSticky`/
+  `createText`/`createProcessStep` (`templateComponents.ts`),
+  Excalidraw's own native image tool (`setActiveTool({type:"image"})`,
+  not a second file picker), the existing `PageLinkPickerDialog` +
+  `createCard` + `makePageLink`, the existing `WhiteboardComponentBrowser`,
+  and the full Phase 9 `TemplatePickerDialog` gallery (applied onto the
+  *current* blank board via `loadFromBlob`, not a second whiteboard
+  row). Viewport-aware placement and collision offset reuse
+  `viewportCoordsToSceneCoords`/`computeComponentInsertPosition`
+  exactly as `handleInsertComponent` already established; every
+  insertion is one `restoreElements()` + one `updateScene()` call — one
+  undo step.
+- `WhiteboardCanvas` gained a cheap `onElementsChange` prop (live
+  elements, no serialization) so onboarding disappears the moment the
+  canonical scene gains content through *any* path — starter buttons,
+  manual drawing, paste, drop, template application — not just a list
+  of button callbacks.
+- Dismissal (`onboardingDismissal.ts`, bounded `localStorage`, the
+  same lightweight pattern as `recentComponents.ts`/`recentTemplates.ts`)
+  calls nothing but one `setState` and one `localStorage` write —
+  verified in e2e that the exported scene JSON is byte-identical
+  before/after dismissal, and that no revision/thumbnail/autosave path
+  is touched.
+
+New files: `src/lib/whiteboard/blankWhiteboard.ts`,
+`onboardingDismissal.ts`,
+`src/components/whiteboard/WhiteboardOnboarding.tsx`,
+`WhiteboardShortcutsDialog.tsx`. 26 new Vitest tests (18 blank-predicate,
+8 dismissal); `e2e/whiteboardOnboarding.spec.ts` (14 new tests) —
+covering starter-surface visibility, all 7 insertion/open actions,
+undo, reload persistence, template gallery reuse with stacked-dialog
+Escape behavior, dismissal write-safety (scene/revision/thumbnail
+unchanged), manual-edit detection, cancellation paths, keyboard
+shortcuts, network audit, and a narrow-viewport layout check.
+
+Full validation gate passing: `tsc --noEmit`, `eslint .`, Vitest
+(1142/1142, 88 files), Playwright (290/290, full suite), `cargo
+fmt`/`clippy`/`test` all clean (184/184) though no Rust files changed,
+frontend build and `npm run tauri build -- --debug` both successful.
+
+**Known, documented limitations**: dismissal is `localStorage`-only
+(not a durable cross-device DB value, consistent with every other
+lightweight whiteboard-editor UI preference in this codebase); "Add
+text" inserts and selects starter text rather than entering live
+text-edit mode immediately (this Excalidraw version has no public,
+reliable API to trigger that programmatically); no Presentation Mode
+or export shortcut is listed since neither exists yet.
+
 ### Remaining phases — **not started**
 
-Phase 10 (blank whiteboard onboarding) through Phase 14 (final visual
-regression/usability audit), then FTS5 search, global search UI, and
-Cmd+K — see the directive's own text for full requirements. Exact next
-task: continue with Phase 10 (blank whiteboard onboarding) as a
-separate commit if capacity remains.
+Phase 11 (professional whiteboard export) through Phase 14 (final
+visual regression/usability audit), then FTS5 search, global search
+UI, and Cmd+K — see the directive's own text for full requirements.
+Exact next task: commit this Phase 10 slice, then continue with Phase
+11 (professional whiteboard export) as a separate commit if capacity
+remains.
 
 ## Safe resume command
 

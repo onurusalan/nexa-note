@@ -19,6 +19,7 @@ import { parsePageLink } from "../../lib/whiteboard/pageLink";
 export function WhiteboardCanvas({
   initialData,
   onSceneChange,
+  onElementsChange,
   onSelectionChange,
   onFilesChange,
   onApiReady,
@@ -27,6 +28,14 @@ export function WhiteboardCanvas({
 }: {
   initialData?: ExcalidrawInitialDataState | null;
   onSceneChange?: (sceneJson: string) => void;
+  /**
+   * Fired on every scene change with Excalidraw's own live element
+   * array — cheap (no serialization), unlike `onSceneChange`'s
+   * `serializeAsJSON` string. For callers that only need to inspect
+   * element shape/count (e.g. the Phase 10 blank-whiteboard onboarding
+   * visibility check) rather than the full persisted JSON.
+   */
+  onElementsChange?: (elements: readonly OrderedExcalidrawElement[]) => void;
   /**
    * Fired on every scene change with the currently selected element ids
    * — the caller should track this reactively (e.g. in a ref) rather
@@ -59,6 +68,7 @@ export function WhiteboardCanvas({
   ) {
     onSelectionChange?.(appState.selectedElementIds);
     onFilesChange?.(files);
+    onElementsChange?.(elements);
     if (!onSceneChange) return;
     onSceneChange(serializeAsJSON(elements, appState, files, "database"));
   }

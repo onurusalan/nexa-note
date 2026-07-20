@@ -224,6 +224,18 @@ and previewing.
   (and additionally asserts it is *not* in the built-in list, proving
   the tab separation is real).
 
+## Reuse from the blank-whiteboard onboarding surface (Phase 10)
+
+`TemplatePickerDialog` is also opened directly from inside the editor
+now (previously only reachable from the Whiteboards home screen) — the
+blank-whiteboard starter surface's "Start from template" action. On
+selection, the chosen template's scene is applied onto the *current*
+blank board (via Excalidraw's own `loadFromBlob`) rather than creating
+a second whiteboard row and navigating away. This is the same gallery
+component, same search/filter/preview/Recently Used — not a second,
+simplified picker. See
+[WHITEBOARD_ONBOARDING.md](WHITEBOARD_ONBOARDING.md).
+
 ## Known gaps
 
 - Built-in template thumbnails are never persisted — only cached for

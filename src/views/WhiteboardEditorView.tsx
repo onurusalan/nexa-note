@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useWhiteboardRepository } from "../app/RepositoryContext";
 import { useWhiteboardAutosave } from "../hooks/useWhiteboardAutosave";
+import { useUserTemplates } from "../hooks/useUserTemplates";
 import { useThemeStore } from "../state/themeStore";
 import { IconButton } from "../components/ui/IconButton";
 import { ErrorState } from "../components/ui/ErrorState";
@@ -35,6 +36,10 @@ import { WhiteboardCustomizationPanel } from "../components/whiteboard/Whiteboar
 import { WhiteboardLayoutPanel, type LayoutAction } from "../components/whiteboard/WhiteboardLayoutPanel";
 import { WhiteboardComponentBrowser } from "../components/whiteboard/WhiteboardComponentBrowser";
 import { WhiteboardConnectorPanel } from "../components/whiteboard/WhiteboardConnectorPanel";
+import { WhiteboardOnboarding } from "../components/whiteboard/WhiteboardOnboarding";
+import { WhiteboardShortcutsDialog } from "../components/whiteboard/WhiteboardShortcutsDialog";
+import { TemplatePickerDialog } from "../components/whiteboard/TemplatePickerDialog";
+import type { WhiteboardTemplate } from "../lib/whiteboard/templates";
 import { makePageLink } from "../lib/whiteboard/pageLink";
 import { loadWhiteboardFiles, persistWhiteboardImageFile } from "../lib/whiteboard/whiteboardImages";
 import { stripLocalImages, stripPageLinks } from "../lib/whiteboard/templatePrivacyScan";
@@ -55,7 +60,17 @@ import {
   isDecisionNode,
   type BranchKind,
 } from "../lib/whiteboard/decisionBranches";
-import type { ConnectorPresetKey } from "../lib/whiteboard/designTokens";
+import {
+  createCard,
+  createProcessStep,
+  createSticky,
+  createText,
+  estimateTextSize,
+  type TemplateElementInput,
+} from "../lib/whiteboard/templateComponents";
+import { COLOR_FAMILIES, TYPOGRAPHY, type ConnectorPresetKey } from "../lib/whiteboard/designTokens";
+import { isMeaningfullyBlankWhiteboard, type BlankCheckElement } from "../lib/whiteboard/blankWhiteboard";
+import { dismissOnboardingForWhiteboard, isOnboardingDismissed } from "../lib/whiteboard/onboardingDismissal";
 import { EMPTY_SCENE_JSON, type Whiteboard } from "../domain/whiteboard";
 import type { Page } from "../domain/page";
 import type {
@@ -135,6 +150,21 @@ export function WhiteboardEditorView() {
   const [decisionBranchPanelOpen, setDecisionBranchPanelOpen] = useState(false);
   const [selectedDecisionNodeId, setSelectedDecisionNodeId] = useState<string | null>(null);
   const branchInsertCountRef = useRef(0);
+  // Phase 10 — blank-whiteboard onboarding. `isBlank` starts `true`
+  // but is never shown until `state.status === "ready"` (below), so
+  // there is no flash on a whiteboard that turns out to have content.
+  const [isBlank, setIsBlank] = useState(true);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const [onboardingTemplatePickerOpen, setOnboardingTemplatePickerOpen] = useState(false);
+  const [onboardingLinkPickerOpen, setOnboardingLinkPickerOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // A separate, monotonic counter from `componentInsertCountRef` — the
+  // same deterministic diagonal-offset collision policy
+  // (`computeComponentInsertPosition`) as component insertion, but
+  // onboarding actions shouldn't perturb (or be perturbed by) the
+  // component browser's own insertion cadence.
+  const onboardingInsertCountRef = useRef(0);
+  const userTemplatesResult = useUserTemplates();
   // Fileids already persisted (loaded from `whiteboard_files`, or
   // persisted earlier in this session) — new ones seen in `onFilesChange`
   // are the only ones worth writing to disk again.
@@ -162,6 +192,12 @@ export function WhiteboardEditorView() {
         initialDataRef.current = parsed
           ? { ...parsed, files: { ...parsed.files, ...persistedFiles } }
           : { elements: [], appState: {}, files: persistedFiles };
+        setIsBlank(
+          isMeaningfullyBlankWhiteboard(
+            (initialDataRef.current.elements ?? []) as unknown as BlankCheckElement[],
+          ),
+        );
+        setOnboardingDismissed(isOnboardingDismissed(whiteboardId));
         setState({ status: "ready" });
       })
       .catch((error: unknown) => {
@@ -666,6 +702,152 @@ export function WhiteboardEditorView() {
     setRecentComponentIds(recordRecentComponentId(definition.id));
   }
 
+  /**
+   * Phase 10 — the shared insertion path every blank-whiteboard
+   * onboarding starter action uses: viewport-aware placement (the
+   * exact same `viewportCoordsToSceneCoords` + `computeComponentInsertPosition`
+   * pattern `handleInsertComponent` above already established, so a
+   * race where content appears between opening the whiteboard and
+   * clicking a starter action still gets a collision-safe, cycling
+   * diagonal offset rather than landing on top of existing content),
+   * `restoreElements()` normalization, and one `updateScene` commit —
+   * one undo step regardless of how many elements `build` returns.
+   * `postProcess` (used only by "Add page link", to attach a `.link`
+   * to the freshly-restored card) runs after normalization but still
+   * inside the same single commit.
+   */
+  async function insertOnboardingElements(
+    width: number,
+    height: number,
+    build: (idPrefix: string, x: number, y: number) => TemplateElementInput[],
+    postProcess?: (elements: TemplateElementInput[], idPrefix: string) => TemplateElementInput[],
+  ) {
+    const api = apiRef.current;
+    if (!api) return;
+    const { restoreElements, CaptureUpdateAction, viewportCoordsToSceneCoords } = await import("@excalidraw/excalidraw");
+    const appState = api.getAppState();
+    const center = viewportCoordsToSceneCoords(
+      { clientX: appState.offsetLeft + appState.width / 2, clientY: appState.offsetTop + appState.height / 2 },
+      appState,
+    );
+    const { x, y } = computeComponentInsertPosition(width, height, center.x, center.y, onboardingInsertCountRef.current);
+    onboardingInsertCountRef.current += 1;
+    const idPrefix = crypto.randomUUID();
+    let newElements = restoreElements(
+      build(idPrefix, x, y) as unknown as Parameters<typeof restoreElements>[0],
+      null,
+    ) as unknown as TemplateElementInput[];
+    if (postProcess) newElements = postProcess(newElements, idPrefix);
+    const primaryId = newElements[0]?.id;
+    api.updateScene({
+      elements: [...api.getSceneElements(), ...newElements] as Parameters<typeof api.updateScene>[0]["elements"],
+      appState: primaryId ? { selectedElementIds: { [primaryId]: true } } : undefined,
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }
+
+  function handleOnboardingAddSticky() {
+    void insertOnboardingElements(200, 120, (idPrefix, x, y) => createSticky(idPrefix, x, y, "Write something…"));
+  }
+
+  function handleOnboardingAddText() {
+    const { width, height } = estimateTextSize("Write something…", TYPOGRAPHY.body.fontSize);
+    void insertOnboardingElements(width, height, (idPrefix, x, y) => [
+      createText(idPrefix, x, y, "Write something…", "body", COLOR_FAMILIES.gray.primaryText),
+    ]);
+  }
+
+  function handleOnboardingAddDiagramNode() {
+    void insertOnboardingElements(200, 90, (idPrefix, x, y) =>
+      createProcessStep({ id: idPrefix, x, y, width: 200, height: 90, stepNumber: 1, title: "Process" }),
+    );
+  }
+
+  function handleOnboardingAddImage() {
+    // Reuses Excalidraw's own built-in image tool (the same one the
+    // toolbar/paste/drop flow already relies on — see
+    // docs/WHITEBOARD_ONBOARDING.md) rather than a second file picker.
+    // Selecting it triggers Excalidraw's native file dialog; a
+    // cancelled dialog adds nothing, so the scene (and this
+    // onboarding surface) stay exactly as they were.
+    apiRef.current?.setActiveTool({ type: "image" });
+  }
+
+  function handleOnboardingOpenComponentLibrary() {
+    handleOpenComponentBrowser();
+  }
+
+  function handleOnboardingViewShortcuts() {
+    setShortcutsOpen(true);
+  }
+
+  function handleOnboardingStartFromTemplate() {
+    setOnboardingTemplatePickerOpen(true);
+  }
+
+  /**
+   * Applies a chosen template's scene directly onto the current
+   * (blank) whiteboard, initializing it in place — rather than
+   * creating a second, separate whiteboard row and navigating away
+   * (which would strand this blank one). Parses via Excalidraw's own
+   * `loadFromBlob` — the same defensive, validating parse
+   * `sceneThumbnail.ts` and the `.excalidraw` import flow already use
+   * — never a hand-rolled JSON reader. `TemplatePickerDialog` itself
+   * already records Recently Used before calling this.
+   */
+  async function handleOnboardingUseTemplate(sceneJson: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    const { loadFromBlob, CaptureUpdateAction } = await import("@excalidraw/excalidraw");
+    const blob = new Blob([sceneJson], { type: "application/json" });
+    const restored = await loadFromBlob(blob, null, null);
+    if (restored.files && Object.keys(restored.files).length > 0) {
+      api.addFiles(Object.values(restored.files));
+    }
+    api.updateScene({
+      elements: restored.elements,
+      appState: restored.appState as Parameters<typeof api.updateScene>[0]["appState"],
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+    setOnboardingTemplatePickerOpen(false);
+  }
+
+  function handleOnboardingAddPageLink() {
+    setOnboardingLinkPickerOpen(true);
+  }
+
+  /**
+   * Unlike the toolbar's "Link selection to page" (which attaches a
+   * link to an already-selected element), a blank board has nothing
+   * to select yet — so this builds one small card (the same
+   * `createCard` builder every template/component uses) showing the
+   * page's real title, then sets its `.link` to the same
+   * `nexanote://page/<uuid>` URI `makePageLink` produces everywhere
+   * else, inside the same single commit `insertOnboardingElements`
+   * already makes — never a second internal-link format.
+   */
+  async function handleSelectPageForOnboardingLink(page: Page) {
+    setOnboardingLinkPickerOpen(false);
+    const { bumpVersion } = await import("@excalidraw/excalidraw");
+    const uri = makePageLink(page.id);
+    await insertOnboardingElements(
+      220,
+      80,
+      (idPrefix, x, y) =>
+        createCard({ id: idPrefix, x, y, width: 220, height: 80, title: page.title, colorFamily: "blue" }),
+      (elements, idPrefix) =>
+        elements.map((element) =>
+          element.id === idPrefix ? (bumpVersion({ ...element, link: uri } as never) as unknown as TemplateElementInput) : element,
+        ),
+    );
+  }
+
+  function handleDismissOnboarding() {
+    if (!whiteboardId) return;
+    dismissOnboardingForWhiteboard(whiteboardId);
+    setOnboardingDismissed(true);
+  }
+
   function handleOpenLinkPicker() {
     const api = apiRef.current;
     if (!api) return;
@@ -870,7 +1052,20 @@ export function WhiteboardEditorView() {
         onAddBoth={handleAddBothBranches}
         onAddCustom={handleAddCustomBranch}
       />
-      <div className="min-h-0 flex-1">
+      {state.status === "ready" && isBlank && !onboardingDismissed && (
+        <WhiteboardOnboarding
+          onStartFromTemplate={handleOnboardingStartFromTemplate}
+          onAddSticky={handleOnboardingAddSticky}
+          onAddText={handleOnboardingAddText}
+          onAddDiagramNode={handleOnboardingAddDiagramNode}
+          onAddImage={handleOnboardingAddImage}
+          onAddPageLink={handleOnboardingAddPageLink}
+          onOpenComponentLibrary={handleOnboardingOpenComponentLibrary}
+          onViewShortcuts={handleOnboardingViewShortcuts}
+          onDismiss={handleDismissOnboarding}
+        />
+      )}
+      <div className="relative min-h-0 flex-1">
         {state.status === "ready" && (
           <Suspense
             fallback={
@@ -882,6 +1077,7 @@ export function WhiteboardEditorView() {
             <WhiteboardCanvas
               initialData={initialDataRef.current}
               onSceneChange={notifyChange}
+              onElementsChange={(elements) => setIsBlank(isMeaningfullyBlankWhiteboard(elements))}
               onSelectionChange={(selectedElementIds) => {
                 selectedElementIdsRef.current = selectedElementIds;
               }}
@@ -900,6 +1096,19 @@ export function WhiteboardEditorView() {
         onClose={() => setLinkPickerOpen(false)}
         onSelect={(page) => void handleSelectPageForLink(page)}
       />
+      <PageLinkPickerDialog
+        open={onboardingLinkPickerOpen}
+        onClose={() => setOnboardingLinkPickerOpen(false)}
+        onSelect={(page) => void handleSelectPageForOnboardingLink(page)}
+      />
+      <TemplatePickerDialog
+        open={onboardingTemplatePickerOpen}
+        onClose={() => setOnboardingTemplatePickerOpen(false)}
+        onSelect={(template: WhiteboardTemplate) => void handleOnboardingUseTemplate(template.sceneJson)}
+        userTemplates={userTemplatesResult.listState.status === "success" ? userTemplatesResult.listState.data : []}
+        onSelectUserTemplate={(template) => void handleOnboardingUseTemplate(template.sceneJson)}
+      />
+      <WhiteboardShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

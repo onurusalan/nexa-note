@@ -120,6 +120,16 @@ works on it exactly like a template's decision node, with no special
 casing. See [WHITEBOARD_CONNECTORS.md](WHITEBOARD_CONNECTORS.md)
 "Phase 8.3".
 
+## Blank-whiteboard onboarding (Phase 10)
+
+The blank-whiteboard starter surface's "Open component library"
+action opens this exact same browser (`handleOpenComponentBrowser`) —
+there is no second, simplified component list inside onboarding. See
+[WHITEBOARD_ONBOARDING.md](WHITEBOARD_ONBOARDING.md). The same
+viewport-aware `computeComponentInsertPosition()` insertion math this
+module defines is also reused directly by onboarding's own sticky/
+text/diagram-node/page-link-card starter actions.
+
 ## Known limitations
 
 - 18 components, not the full wishlist — see "Scope" above.

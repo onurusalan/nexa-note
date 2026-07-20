@@ -1841,13 +1841,15 @@ through the real UI (an empty scene) rather than a literally corrupt
 `scene_json` row — this test harness has no seeding hook for directly
 injecting one.
 
+Committed at `37d5bb8` ("Improve NexaNote template gallery").
+
 ### Remaining phases — **not started**
 
 Phase 10 (blank whiteboard onboarding) through Phase 14 (final visual
 regression/usability audit), then FTS5 search, global search UI, and
 Cmd+K — see the directive's own text for full requirements. Exact next
-task: commit this Phase 9 slice, then continue with Phase 10 (blank
-whiteboard onboarding) as a separate commit if capacity remains.
+task: continue with Phase 10 (blank whiteboard onboarding) as a
+separate commit if capacity remains.
 
 ## Safe resume command
 

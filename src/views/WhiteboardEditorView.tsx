@@ -13,6 +13,7 @@ import {
   Upload,
   LayoutGrid,
   Shapes,
+  Spline,
 } from "lucide-react";
 import { useWhiteboardRepository } from "../app/RepositoryContext";
 import { useWhiteboardAutosave } from "../hooks/useWhiteboardAutosave";
@@ -32,6 +33,7 @@ import {
 import { WhiteboardCustomizationPanel } from "../components/whiteboard/WhiteboardCustomizationPanel";
 import { WhiteboardLayoutPanel, type LayoutAction } from "../components/whiteboard/WhiteboardLayoutPanel";
 import { WhiteboardComponentBrowser } from "../components/whiteboard/WhiteboardComponentBrowser";
+import { WhiteboardConnectorPanel } from "../components/whiteboard/WhiteboardConnectorPanel";
 import { makePageLink } from "../lib/whiteboard/pageLink";
 import { loadWhiteboardFiles, persistWhiteboardImageFile } from "../lib/whiteboard/whiteboardImages";
 import { stripLocalImages, stripPageLinks } from "../lib/whiteboard/templatePrivacyScan";
@@ -41,6 +43,8 @@ import { getStylePreset, type StylePresetId } from "../lib/whiteboard/customizat
 import * as layoutTools from "../lib/whiteboard/layoutTools";
 import { computeComponentInsertPosition, type WhiteboardComponentDefinition } from "../lib/whiteboard/whiteboardComponents";
 import { getRecentComponentIds, recordRecentComponentId } from "../lib/whiteboard/recentComponents";
+import { applyConnectorPreset, reverseConnectorDirection } from "../lib/whiteboard/connectorEditing";
+import type { ConnectorPresetKey } from "../lib/whiteboard/designTokens";
 import { EMPTY_SCENE_JSON, type Whiteboard } from "../domain/whiteboard";
 import type { Page } from "../domain/page";
 import type {
@@ -113,6 +117,9 @@ export function WhiteboardEditorView() {
   const [componentBrowserOpen, setComponentBrowserOpen] = useState(false);
   const [recentComponentIds, setRecentComponentIds] = useState<string[]>([]);
   const componentInsertCountRef = useRef(0);
+  const [connectorPanelOpen, setConnectorPanelOpen] = useState(false);
+  const [selectedArrowCount, setSelectedArrowCount] = useState(0);
+  const [reversibleArrowId, setReversibleArrowId] = useState<string | null>(null);
   // Fileids already persisted (loaded from `whiteboard_files`, or
   // persisted earlier in this session) — new ones seen in `onFilesChange`
   // are the only ones worth writing to disk again.
@@ -437,6 +444,34 @@ export function WhiteboardEditorView() {
     void commitSceneTransform(() => ({ elements: result.elements, viewBackgroundColor: null }));
   }
 
+  function handleOpenConnectorPanel() {
+    const api = apiRef.current;
+    if (!api) return;
+    const elements = api.getSceneElements();
+    const selectedIds = selectedElementIdsRef.current;
+    const selectedArrows = elements.filter((el) => selectedIds[el.id] && el.type === "arrow");
+    setSelectedArrowCount(selectedArrows.length);
+    setReversibleArrowId(selectedArrows.length === 1 ? selectedArrows[0].id : null);
+    setConnectorPanelOpen(true);
+  }
+
+  function handleApplyConnectorPreset(presetId: ConnectorPresetKey) {
+    void commitSceneTransform((elements, selectedIds) => {
+      const ids = new Set(Object.keys(selectedIds).filter((id) => selectedIds[id]));
+      const result = applyConnectorPreset(elements as never, presetId, ids);
+      return { elements: result.elements, viewBackgroundColor: null };
+    });
+  }
+
+  function handleReverseConnector() {
+    if (!reversibleArrowId) return;
+    const arrowId = reversibleArrowId;
+    void commitSceneTransform((elements) => {
+      const result = reverseConnectorDirection(elements as never, arrowId);
+      return { elements: result.elements, viewBackgroundColor: null };
+    });
+  }
+
   function handleOpenComponentBrowser() {
     setRecentComponentIds(getRecentComponentIds());
     setComponentBrowserOpen(true);
@@ -611,6 +646,9 @@ export function WhiteboardEditorView() {
           <IconButton label="Components" onClick={handleOpenComponentBrowser}>
             <Shapes aria-hidden="true" size={16} />
           </IconButton>
+          <IconButton label="Connector style" onClick={handleOpenConnectorPanel}>
+            <Spline aria-hidden="true" size={16} />
+          </IconButton>
           {whiteboard && (
             <IconButton
               label={whiteboard.isFavorite ? "Remove from favorites" : "Add to favorites"}
@@ -660,6 +698,14 @@ export function WhiteboardEditorView() {
         recentlyUsedIds={recentComponentIds}
         onClose={() => setComponentBrowserOpen(false)}
         onInsert={(definition) => void handleInsertComponent(definition)}
+      />
+      <WhiteboardConnectorPanel
+        open={connectorPanelOpen}
+        selectedArrowCount={selectedArrowCount}
+        canReverse={reversibleArrowId !== null}
+        onClose={() => setConnectorPanelOpen(false)}
+        onApplyPreset={handleApplyConnectorPreset}
+        onReverse={handleReverseConnector}
       />
       <div className="min-h-0 flex-1">
         {state.status === "ready" && (

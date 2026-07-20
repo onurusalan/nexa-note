@@ -240,6 +240,10 @@ export interface ConnectorPreset {
   strokeStyle: "solid" | "dashed" | "dotted";
   strokeWidth: number;
   endArrowhead: "arrow" | "triangle" | "dot" | null;
+  /** Excalidraw's own `roundness` field, reused as-is (not a NexaNote invention) — `2` is `ROUNDNESS.PROPORTIONAL_RADIUS`, the same value Excalidraw's own "curved" line/arrow edge style uses. `undefined`/omitted means a straight connector. */
+  roundness?: 2;
+  /** Excalidraw's own `ExcalidrawArrowElement.elbowed` field — a right-angled, orthogonally-routed arrow. Omitted/false for every non-orthogonal preset. */
+  elbowed?: boolean;
 }
 
 export const CONNECTOR_PRESETS = {
@@ -249,5 +253,26 @@ export const CONNECTOR_PRESETS = {
   decisionBranch: { colorFamily: "indigo", strokeStyle: "solid", strokeWidth: 2, endArrowhead: "triangle" },
   timelineConnector: { colorFamily: "gray", strokeStyle: "solid", strokeWidth: 2, endArrowhead: null },
   associationLine: { colorFamily: "gray", strokeStyle: "dotted", strokeWidth: 1, endArrowhead: null },
+  softCurved: { colorFamily: "blue", strokeStyle: "solid", strokeWidth: 2, endArrowhead: "arrow", roundness: 2 },
+  orthogonal: { colorFamily: "gray", strokeStyle: "solid", strokeWidth: 2, endArrowhead: "arrow", elbowed: true },
+  emphasis: { colorFamily: "red", strokeStyle: "solid", strokeWidth: 4, endArrowhead: "triangle" },
 } as const satisfies Record<string, ConnectorPreset>;
 export type ConnectorPresetKey = keyof typeof CONNECTOR_PRESETS;
+
+/**
+ * The 7 named presets the live connector-editing panel offers
+ * (`WhiteboardConnectorPanel.tsx`), mapped to real `CONNECTOR_PRESETS`
+ * keys — a display-name layer, not a second preset system. "Standard"
+ * and "Association" reuse the same presets template authoring already
+ * uses (`primaryArrow`/`associationLine`) under the user-facing names
+ * the directive asks for.
+ */
+export const CONNECTOR_UI_PRESETS: readonly { id: ConnectorPresetKey; label: string; description: string }[] = [
+  { id: "primaryArrow", label: "Standard", description: "A solid arrow — the default connector." },
+  { id: "softCurved", label: "Soft Curved", description: "A gently curved arrow." },
+  { id: "orthogonal", label: "Orthogonal", description: "A right-angled, elbow-routed arrow." },
+  { id: "dashedDependency", label: "Dashed Dependency", description: "A dashed line for a loose dependency." },
+  { id: "emphasis", label: "Emphasis", description: "A bold, thick arrow to highlight a key relationship." },
+  { id: "decisionBranch", label: "Decision Branch", description: "A solid arrow with a triangle head, for Yes/No branches." },
+  { id: "associationLine", label: "Association", description: "A dotted line with no arrowhead, for a loose association." },
+];

@@ -1,11 +1,10 @@
 # NexaNote Whiteboard Connectors
 
-Phase 8 (structural connector bindings) of the whiteboard interaction
-directive. This document covers the binding migration and the
-validator that proves it — **not** connector presets, connector
-labels, or decision-branch creation UI, which remain not started (see
-"Known limitations / not yet started" below, and
-`docs/SESSION_HANDOFF.md`).
+Phase 8 (structural connector bindings) and Phase 8.1 (connector
+presets and editing UI) of the whiteboard interaction directive.
+Connector labels and decision-branch creation UI (Phase 8.2/8.3)
+remain not started (see "Known limitations / not yet started" below,
+and `docs/SESSION_HANDOFF.md`).
 
 ## The problem this fixes
 
@@ -151,27 +150,116 @@ connector reattaches correctly. Not every component needs to be
 connector-compatible (a persona card or priority badge isn't a graph
 node), and none were forced to be.
 
+## Phase 8.1 — Connector presets and editing UI
+
+The "Connector style" toolbar button opens a panel
+(`WhiteboardConnectorPanel.tsx`) that applies one of 7 named presets
+to the currently-selected arrow(s), or reverses a single arrow's
+direction.
+
+### The 7 presets, and what they map onto
+
+`CONNECTOR_UI_PRESETS` (`designTokens.ts`) is a display-name layer
+over the *same* `CONNECTOR_PRESETS` template authoring already uses —
+not a second preset system. Two presets needed new, real Excalidraw
+properties added to `ConnectorPreset` (both optional, so every
+existing template-authoring preset is unaffected):
+
+| UI label | `CONNECTOR_PRESETS` key | New Excalidraw property used |
+|---|---|---|
+| Standard | `primaryArrow` (reused as-is) | — |
+| Soft Curved | `softCurved` (new) | `roundness: { type: 2 }` — Excalidraw's own `ROUNDNESS.PROPORTIONAL_RADIUS`, the same value its own "curved" line/arrow edge style uses |
+| Orthogonal | `orthogonal` (new) | `elbowed: true` — a real field on `ExcalidrawArrowElement`, verified by reading the installed package's own type declarations before use |
+| Dashed Dependency | `dashedDependency` (reused as-is) | — |
+| Emphasis | `emphasis` (new) | thicker stroke (4) + `red` accent + triangle head — no new property, just a bolder combination of existing ones |
+| Decision Branch | `decisionBranch` (reused as-is) | — |
+| Association | `associationLine` (reused as-is) | — |
+
+Every mapped property is a real, already-supported Excalidraw element
+field — nothing is simulated with an unrelated decorative element.
+
+### `applyConnectorPreset()` — pure, scoped, and safe
+
+`src/lib/whiteboard/connectorEditing.ts`, the same pure-transform
+shape as `applyCustomization.ts`/`layoutTools.ts`: only ever touches
+elements that are both `type === "arrow"` and in the given selection
+— a non-arrow in the same selection (e.g. a shape selected alongside
+an arrow) is safely skipped, not an error. Only ever assigns
+`strokeColor`/`strokeStyle`/`strokeWidth`/`endArrowhead`/`roundness`/
+`elbowed` — never touches `points`/bindings/`id`/`customData`, so a
+template-tagged connector keeps its customization-panel metadata
+after a preset is applied. Multi-arrow selections apply the same
+preset to every selected arrow in one call.
+
+### `reverseConnectorDirection()`
+
+Swaps `startBinding`/`endBinding` (the real source/target
+relationship, not just the arrowhead) and `startArrowhead`/
+`endArrowhead`, and re-anchors `points` so the connector's visual
+start/end scene positions swap without the line jumping elsewhere.
+Reversing a multi-arrow selection at once has no single sensible
+meaning, so the panel only enables "Reverse direction" when exactly
+one arrow is selected — this is a real UI constraint
+(`WhiteboardEditorView.tsx`'s `reversibleArrowId`), not an
+unimplemented corner.
+
+### Commit integration
+
+Both operations go through the same `commitSceneTransform()` +
+`bumpVersion()` path Phase 5/6/7 already established — one
+`updateScene()` call, one real undo step, regardless of how many
+arrows changed.
+
+### Customization-system interaction (documented, not newly solved)
+
+Applying a broad "Customize template" preset (whole-scene/template
+scope) already overwrites every tagged shape/connector's style — that
+behavior predates this phase and is unchanged by it. A connector
+individually restyled via this panel will be overwritten the same way
+any individually-restyled shape already was if the user later runs a
+broad template customization — this is existing, consistent behavior,
+not a new gap this phase introduces or needs to solve.
+
+### Testing
+
+- `src/lib/whiteboard/__tests__/connectorEditing.test.ts` (13 tests) —
+  every preset's property mapping, selection scoping (arrow-only,
+  selected-only), immutability, and `reverseConnectorDirection`'s
+  binding/arrowhead swap and geometry correctness.
+- `e2e/whiteboardConnectorPanel.spec.ts` (4 tests, real WebKit
+  browser) — panel states, a real preset application verified via
+  `.excalidraw` export (including that the binding survives a pure
+  restyle) as one undo step, a real binding-swap verified via export,
+  and a no-external-network-request check. Built on the Flowchart
+  Starter template's already-real `flow-arrow-1` binding rather than
+  hand-drawing a fresh arrow in the test — see the next section.
+
+**A real, unrelated e2e-harness finding**: a freshly hand-drawn arrow
+between two rectangles only gets a real Excalidraw auto-binding if the
+drag includes an intermediate `mouse.move` before the final
+mouse-up — a single start-to-end drag (even with Playwright's `steps`
+option) reaches the target shape's edge without ever triggering
+Excalidraw's hover-based bind-highlight detection, producing a
+visually-touching but structurally *unbound* arrow. This reproduced
+inconsistently across runs even after adding the intermediate move,
+so the connector-panel e2e spec instead selects the Flowchart
+template's already-verified-real `flow-arrow-1` (via a precise click
+at its known scene coordinates) rather than depending on hand-drawn
+binding reliability for an unrelated feature's tests.
+
 ## Known limitations / not yet started
 
-This phase covers real structural bindings and their proof only.
-**Not implemented in this phase** (left for a dedicated follow-up,
-rather than rushed and under-tested here):
+**Not implemented yet** (left for a dedicated follow-up, rather than
+rushed and under-tested here):
 
-- **Connector presets** (Standard/Soft Curved/Orthogonal/Dashed
-  Dependency/Emphasis/Decision Branch/Association) as a user-facing
-  menu — the template framework's existing `CONNECTOR_PRESETS`
-  (`designTokens.ts`) already covers `primaryArrow`/`secondaryArrow`/
-  `dashedDependency`/`decisionBranch`/etc. for template *authoring*,
-  but there's no live editor UI to apply/change a preset on a selected
-  arrow yet.
 - **Connector labels** beyond the existing unbound-caption midpoint
   label `createConnector()` already supports for template authoring
   (used for "Yes"/"No" in Flowchart and Decision Tree) — no live
-  editor UI to add/edit one on an arbitrary arrow yet.
+  editor UI to add/edit one on an arbitrary arrow yet (Phase 8.2).
 - **Decision-branch actions** ("Add Yes branch" / "Add No branch" /
   "Add Yes and No branches" from a selected decision node) — not
-  implemented.
-- **Undo/redo for user-facing connector operations** — moot until the
-  above exist; template-generation code itself has no runtime undo
-  concern (matches the directive's own note that template generation
-  doesn't need it).
+  implemented (Phase 8.3).
+- The connector panel does not expose raw stroke-thickness/arrowhead
+  pickers beyond what the 7 presets set — a deliberate scope choice
+  ("provide NexaNote's meaningful high-level choices,” not a rebuild
+  of Excalidraw's own property panel), not an oversight.

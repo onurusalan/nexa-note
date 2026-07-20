@@ -1608,15 +1608,58 @@ test`/`npm run tauri build` were not re-run a second time at the same
 unchanged HEAD within this same phase (already fresh from Phase 0.1
 moments earlier).
 
+### Phase 8.1 — Connector Presets and Editing UI — **complete**
+
+About to commit as "Add NexaNote connector presets." Full account in
+[WHITEBOARD_CONNECTORS.md](WHITEBOARD_CONNECTORS.md)'s "Phase 8.1"
+section. Summary: a "Connector style" toolbar panel offering 7 named
+presets (Standard/Soft Curved/Orthogonal/Dashed Dependency/Emphasis/
+Decision Branch/Association) applied to the selected arrow(s), plus
+single-arrow direction reversal — both as one real undo step via the
+same `commitSceneTransform()`/`bumpVersion()` path Phases 5–7 already
+established. Two presets needed genuinely new (but real,
+type-verified) Excalidraw arrow properties — `roundness: {type: 2}`
+for Soft Curved, `elbowed: true` for Orthogonal — added as optional
+fields to the existing `ConnectorPreset` interface rather than a
+second preset system.
+
+**A real, unrelated e2e-harness finding**: hand-drawing a fresh arrow
+between two shapes in Playwright doesn't reliably produce a real
+Excalidraw auto-binding — a single start-to-end drag never triggers
+Excalidraw's hover-based bind-highlight detection, and even an
+intermediate `mouse.move` didn't make it reliable across runs. Rather
+than chase that unrelated flakiness, the new e2e spec selects the
+Flowchart template's already-real `flow-arrow-1` binding (proven real
+in Phase 8's own e2e spec) to test connector *editing* specifically.
+Documented in WHITEBOARD_CONNECTORS.md for whoever eventually tackles
+reliable hand-drawn-arrow e2e coverage.
+
+New files: `src/lib/whiteboard/connectorEditing.ts` (13 new Vitest
+tests), `src/components/whiteboard/WhiteboardConnectorPanel.tsx`,
+`e2e/whiteboardConnectorPanel.spec.ts` (4 tests). `designTokens.ts`
+extended (not replaced) with `CONNECTOR_UI_PRESETS` and 3 new
+`CONNECTOR_PRESETS` entries. Full validation gate passing: `tsc
+--noEmit`, `eslint .`, Vitest (1021/1021), Playwright (258/258). No
+Rust changes this phase.
+
+**Phase 0/0.1 fresh baseline** (re-verified at HEAD `d79bc4b`):
+`tsc --noEmit` clean, `eslint .` clean, Vitest 1008/1008 (79 files),
+Playwright 254/254 at normal worker concurrency, `cargo fmt --check`
+clean, `cargo clippy --all-targets --all-features -- -D warnings`
+clean, `cargo test` 184/184, `npm run build` succeeds, `npm run tauri
+build -- --debug` succeeds (app + dmg bundled). Current migration:
+`0010_whiteboard_template_description` (no migration work this
+phase).
+
 ### Remaining phases — **not started**
 
-Phase 8.1–8.3 (connector presets/labels/decision-branch UI), Phase 9
+Phase 8.2–8.3 (connector labels/decision-branch UI), Phase 9
 (template gallery and real visual previews) through Phase 14 (final
 visual regression/usability audit), then FTS5 search, global search
 UI, and Cmd+K — see the directive's own text for full requirements.
-Exact next task: commit this Phase 8 slice, then continue with either
-the remaining Phase 8.1–8.3 UI work or Phase 9 (template gallery),
-whichever the next session prioritizes.
+Exact next task: commit this Phase 8.1 slice, then continue with
+either Phase 8.2/8.3 (connector labels/decision branches) or Phase 9
+(template gallery), whichever the next session prioritizes.
 
 ## Safe resume command
 

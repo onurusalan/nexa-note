@@ -1929,14 +1929,15 @@ text-edit mode immediately (this Excalidraw version has no public,
 reliable API to trigger that programmatically); no Presentation Mode
 or export shortcut is listed since neither exists yet.
 
+Committed at `3b7c82d` ("Improve NexaNote whiteboard onboarding").
+
 ### Remaining phases — **not started**
 
 Phase 11 (professional whiteboard export) through Phase 14 (final
 visual regression/usability audit), then FTS5 search, global search
 UI, and Cmd+K — see the directive's own text for full requirements.
-Exact next task: commit this Phase 10 slice, then continue with Phase
-11 (professional whiteboard export) as a separate commit if capacity
-remains.
+Exact next task: continue with Phase 11 (professional whiteboard
+export) as a separate commit if capacity remains.
 
 ## Safe resume command
 

@@ -1190,9 +1190,9 @@ future "save my own board as a template" feature.
   prior + 15 new `pdfDrawPlan.test.ts` tests). One existing test
   (`PageExportMenu.test.tsx`'s format-list assertion) updated to
   expect PDF now being offered.
-- `npx playwright test`: **241 tests, all passing** (233 prior [after
-  the format-count test in `pageExport.spec.ts` was updated] + 2 new
-  PDF-specific tests, plus a fix for a pre-existing
+- `npx playwright test`: **[corrected — see the audit note below;
+  the real count at this commit was 233, not 241]** all passing (231
+  prior + 2 new PDF-specific tests, plus a fix for a pre-existing
   `getByLabel("Export page")` substring ambiguity against the menu's
   own `aria-label="Export page as"`).
 - `cargo test`: **172 passing** (157 prior + 16 new
@@ -1227,9 +1227,10 @@ future "save my own board as a template" feature.
   — the draw plan was reused as-is; one existing test,
   `PageExportMenu.test.tsx`'s format-list assertion, updated to expect
   a sixth format).
-- `npx playwright test`: **241 tests, all passing** (233 prior [after
-  the format-count test in `pageExport.spec.ts` was updated for six
-  formats] + 1 new DOCX-specific test).
+- `npx playwright test`: **[corrected — see the audit note below; the
+  real count at this commit was 234, not 241]** all passing (233
+  prior [after the format-count test in `pageExport.spec.ts` was
+  updated for six formats] + 1 new DOCX-specific test).
 - `cargo test`: **184 passing** (172 prior + 12 new `page_to_docx.rs`
   tests).
 - `cargo fmt --check` / `cargo clippy --all-targets --all-features -- -D
@@ -1288,6 +1289,52 @@ Do not re-attempt the custom callout block — see
 `docs/EDITOR_ARCHITECTURE.md`/`docs/EDITOR_FEATURE_AUDIT.md` for the
 documented, reproducible cursor-position regression that caused two
 prior reverts.
+
+## Playwright count audit (2026-07-20): "241" was a documentation error, not a real regression
+
+A follow-up directive flagged that this file claimed **241** Playwright
+tests after Slices 20-21 (Page-to-PDF/DOCX export), while the real,
+freshly-run count at the start of the whiteboard-overhaul directive
+was **234** — a discrepancy of 7. Investigated rather than assumed
+harmless, per that directive's own instructions:
+
+- `git diff --name-status 424fa66..HEAD -- 'e2e/*.spec.ts'
+  'playwright.config.*'` — **zero changes** to any Playwright spec file
+  or the Playwright config between the DOCX-export commit (where "241"
+  was written) and the current HEAD (three whiteboard-framework
+  commits later, which only touched Vitest `.test.ts` files). Since
+  the e2e file set is byte-for-byte identical across that entire
+  range, the real count at `424fa66` was necessarily *also* 234 — it
+  cannot have been 241 and silently dropped to 234 with no e2e file
+  ever changing.
+- Reconstructed the real historical counts from real, verified `git
+  show <rev>:<path> | grep -c` test counts (read-only — no working-tree
+  checkout of a historical commit was used) rather than trusting the
+  prose arithmetic previously written into this file: `pageExport.spec.ts`
+  genuinely grew 7 → 9 tests across the Page Metrics → Page-to-PDF
+  commits (+2, matching the "2 new PDF-specific tests" claim) and 9 → 10
+  tests across Page-to-PDF → Page-to-DOCX (+1, matching the "1 new
+  DOCX-specific test" claim) — both real, correct, and already
+  accounted for. The actual running total at `a76741c` (PDF export)
+  was **233**, and at `424fa66` (DOCX export) was **234** — the "241"
+  figure written into both of those slices' validation-gate entries was
+  a copy-paste/arithmetic transcription error made while writing this
+  file, not a number ever actually printed by a real `npx playwright
+  test` run, and not a count that later regressed.
+- **Conclusion: "the earlier count was inaccurate."** No test file was
+  deleted, renamed, consolidated, or skipped; no assertion was removed;
+  no conditional test registration or Playwright config change
+  affected discovery. The real, currently-passing count is **234**,
+  confirmed via `npx playwright test --list` (`Total: 234 tests in 31
+  files`) and a full `npx playwright test` run (`234 passed`) at the
+  start of this directive. No restoration action is needed — there is
+  no lost coverage to restore. The two affected validation-gate entries
+  above (Slices 20 and 21) have been corrected in place rather than
+  left misleading for a future session.
+- **Process takeaway**: going forward, validation-gate entries in this
+  file should quote the exact number a real command printed, not a
+  hand-computed "prior + new" sum — the sum is useful context but must
+  never replace copying the real observed total.
 
 ## New directive: "NEXANOTE WHITEBOARD QUALITY OVERHAUL" (2026-07-20)
 

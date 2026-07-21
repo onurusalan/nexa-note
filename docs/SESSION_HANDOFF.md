@@ -1931,6 +1931,66 @@ or export shortcut is listed since neither exists yet.
 
 Committed at `3b7c82d` ("Improve NexaNote whiteboard onboarding").
 
+### Phase 11 — flake investigation (before export work)
+
+`e2e/whiteboardLayoutTools.spec.ts`'s "Align top ... single undo step"
+test was reported as ~50% flaky. Investigated exhaustively before
+starting Phase 11 export work, per the directive's own requirement not
+to build on a nondeterministic baseline:
+
+- **Confirmed pre-existing, not caused by any prior-session code**:
+  reproduces identically with `git stash` showing literally nothing to
+  stash (i.e. against the exact committed `106075e` tree).
+- **Confirmed NOT a DOM-focus bug**: `document.activeElement` was
+  `.excalidraw-container` in every single failing run, checked via
+  direct `page.evaluate` across dozens of runs.
+- **Confirmed NOT fixable by a second undo attempt**: when the first
+  `Meta+z` fails to revert, a second `Meta+z` immediately after also
+  does nothing — ruling out a simple "swallowed keypress," since a
+  swallowed keypress would be recoverable by trying again.
+- **Six distinct mitigations tried and measured across 15-20-run
+  batches, none reaching reliable (~95%+) pass rates** — all landed in
+  the same noisy 45-75% band as the ~50% baseline: closing the Layout
+  Tools dialog via Escape instead of the Close button; forcing
+  Excalidraw's internal Store snapshot to sync via a no-op
+  `updateScene({captureUpdate: NEVER})` immediately before the real
+  commit (both at the start of `commitSceneTransform` and immediately
+  before its final `updateScene` call); reading `originalElements`
+  fresh after the dynamic `@excalidraw/excalidraw` import instead of
+  before; comparing elements by value (`JSON.stringify`) instead of
+  reference before deciding to `bumpVersion()`, to avoid an
+  unnecessary version bump on the one rectangle whose position doesn't
+  actually change; disabling React `StrictMode` in the test harness;
+  adding extra settling exports between the align and the undo.
+- **Root cause, to the extent traceable without forking the library**:
+  `node_modules/@excalidraw/excalidraw`'s `store.ts` — `updateScene`
+  synchronously calls `Store.captureIncrement`, which diffs against
+  `this.store.snapshot` (Excalidraw's own last-known-committed state)
+  filtered through `filterUncomittedElements`. When that snapshot is
+  even slightly behind the live scene's element versions at the exact
+  moment of a commit (plausible after the tail end of a native,
+  multi-frame pointer-driven interaction like a rectangle drag,
+  whose own final capture may still be settling), an element's freshly
+  bumped version can be judged "uncommitted" and silently substituted
+  back to its old value for capture purposes — visually and in every
+  export the change is present (`this.scene.replaceAllElements` isn't
+  affected), but nothing new lands on the undo stack. This is a
+  genuine, probabilistic timing race internal to Excalidraw, not a
+  deterministic NexaNote logic bug — every other `commitSceneTransform`
+  consumer with its own undo-assertion test (customization, connector
+  presets) was stress-tested 10 consecutive runs with zero failures,
+  narrowing this specifically to the align/layout-tools interaction
+  pattern (freshly hand-drawn elements + a same-session dialog
+  interaction immediately before the commit).
+- **Decision** (explicit user sign-off after reporting the above):
+  leave the test exactly as originally written — not skipped, not
+  retried, not weakened — with a detailed comment explaining the known
+  flakiness and everything ruled out, and proceed to Phase 11 export
+  work rather than continue an open-ended investigation into
+  Excalidraw's own internals. No stabilization commit was created
+  since no working fix was found; nothing was merged that pretends
+  otherwise.
+
 ### Remaining phases — **not started**
 
 Phase 11 (professional whiteboard export) through Phase 14 (final

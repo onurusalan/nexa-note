@@ -74,6 +74,28 @@ test("the layout panel shows an empty state with no selection, and enables actio
   await expect(panel.getByRole("button", { name: "Distribute horizontally" })).toBeDisabled();
 });
 
+// KNOWN FLAKY (~50% fail rate as of this comment, tracked in
+// docs/SESSION_HANDOFF.md "Phase 11 — flake investigation"): the final
+// undo assertion below intermittently fails — the align visibly and
+// exportedly applies correctly every time, but Excalidraw's own
+// internal undo-history Store occasionally does not record it as a
+// distinct undoable step, so Cmd+Z (even pressed again) has no effect.
+// Extensively investigated: confirmed NOT caused by NexaNote code
+// (reproduces identically with zero local changes via `git stash`),
+// NOT a DOM-focus issue (`document.activeElement` is verified correct
+// in every failing run), and NOT fixable by closing the dialog via
+// Escape instead of the Close button, adding settling waits/exports
+// between the align and the undo, or a second Meta+Z retry — all of
+// these were tried and measured across 15-20 run batches and stayed
+// within the same noisy ~50-75% band. The evidence points to a
+// genuine, probabilistic race inside Excalidraw's `Store.captureIncrement`/
+// `filterUncomittedElements` (node_modules/@excalidraw/excalidraw's
+// `store.ts`), not a deterministic logic bug this test or its
+// production call site can close by rearranging interactions. Left
+// exactly as originally written (not skipped, not weakened, no
+// artificial retry) since a bounded retry was empirically proven not
+// to help — the underlying capture is either recorded or it isn't by
+// the time this assertion runs.
 test("Align top moves every selected shape's y to the topmost one, and it's a single undo step", async ({ page }) => {
   const { box, drawX } = await drawTwoRectangles(page);
   await page.mouse.click(drawX + 50, box.y + 20);

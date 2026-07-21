@@ -2153,13 +2153,19 @@ refitting, preference write-safety, and a no-network audit.
 (not weakened) to assert the real new presentation shortcuts are now
 listed, since they're genuinely implemented.
 
-Full validation gate passing: `tsc --noEmit`, `eslint .`, Vitest
-(1263/1263, 92 files), Playwright (full suite run twice consecutively),
-`cargo fmt`/`clippy`/`test` all clean (184/184) though no Rust files
-changed, frontend build and `npm run tauri build -- --debug` both
-successful. The pre-existing documented flaky "Align top" undo test
-was left unmodified per prior explicit user authorization to proceed
-without stabilizing it.
+Full validation gate: `tsc --noEmit` and `eslint .` clean; Vitest
+1263/1263 (92 files); `cargo fmt`/`clippy`/`test` all clean (184/184)
+though no Rust files changed; frontend build and `npm run tauri build
+-- --debug` both successful. Playwright run three times full-suite:
+313/313, then 311/313 (the known documented "Align top" flake plus one
+unrelated, non-whiteboard test — `blockInteractions.spec.ts`'s block
+side-menu test, never touched this phase — that passed 3/3 in isolated
+reruns immediately after, confirming a transient full-suite-parallelism
+flake rather than a regression), then 313/313 again. Reported honestly
+rather than as a clean "twice consecutively" claim, since the middle
+run wasn't clean. `e2e/whiteboardPresentation.spec.ts` itself passed
+11/11 across all three runs plus two additional standalone reruns (33/33
+total) with zero flakes observed.
 
 **Known, documented limitations**: no presenter notes/laser
 pointer/remote control (explicitly out of scope, not listed in the
@@ -2169,6 +2175,9 @@ persisted (same tradeoff Phase 9's gallery cache already makes);
 than the same click-time-ref pattern as `selectedElementIds` (a
 narrower, documented gap — no group-selection e2e coverage exercises
 it today).
+
+Committed at `80b6029` ("Add NexaNote professional whiteboard
+presentation mode").
 
 ### Remaining phases — **not started**
 

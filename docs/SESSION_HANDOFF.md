@@ -2269,8 +2269,8 @@ eager `dist/assets/index-*.js` bundles); `npm run tauri build --
 LIMITATIONS.** See WHITEBOARD_RELEASE_READINESS.md for the full
 consolidated limitations table and reasoning.
 
-Committed at `<pending — see git log>` ("Complete NexaNote whiteboard
-release-readiness audit").
+Committed at `9bc5525` ("Complete NexaNote whiteboard release-readiness
+audit").
 
 ### Remaining phases — **not started**
 

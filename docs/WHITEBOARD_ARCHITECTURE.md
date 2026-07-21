@@ -133,6 +133,18 @@ hand-written `.excalidraw` file is imported without error, and a
 deliberately corrupt file produces the typed "isn't a valid whiteboard
 export" message instead of a crash.
 
+### Professional Export (Phase 11)
+
+A fifth toolbar entry, "Export options," opens a real NexaNote dialog
+(entire board or current selection, PNG/SVG, background/scale/padding,
+a live dimension estimate with safety warnings) built on the same
+`exportToBlob`/`exportToSvg` primitives above — never a second export
+engine. See [WHITEBOARD_EXPORT.md](WHITEBOARD_EXPORT.md) for the full
+design, including the structural selection-resolution policy, the
+local-image/page-link privacy handling specific to this richer export
+path, and the dimension safeguards that block an unsafely large
+render before the WebView is ever asked to allocate it.
+
 ## Database Schema (migration `0007_whiteboards`)
 
 Three additive tables — no existing table touched:

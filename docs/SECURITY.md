@@ -319,6 +319,42 @@ code, matching the existing convention for every other domain error.
   before implementation. This is explicitly deferred, not promised as a
   specific technique yet.
 
+## Whiteboard Export Privacy (Phase 11)
+
+The professional whiteboard export dialog (`whiteboardExport.ts`,
+`WhiteboardExportDialog.tsx` — see
+[WHITEBOARD_EXPORT.md](WHITEBOARD_EXPORT.md)) can produce a file the
+user shares outside the app, so it is held to a stricter
+no-internal-leakage bar than in-app rendering:
+
+- **No raw internal page URIs**: a page-link card's `nexanote://page/<uuid>`
+  link is stripped before export (`stripInternalLinksForExport`) —
+  Excalidraw's SVG exporter would otherwise wrap the element in a real
+  `<a href="nexanote://page/...">`.
+- **No internal asset URLs**: local whiteboard images are referenced
+  in the live scene via a Tauri `asset:`/`asset.localhost` URL (see
+  "File-System Restrictions" above); SVG export re-resolves each into
+  a real, self-contained `data:` URI (`resolveFilesForSafeSvgExport`)
+  before the exporter ever runs, so the internal URL never reaches the
+  output file. PNG export has no equivalent risk — it rasterizes to
+  pixels, so no URL text ever reaches the file.
+- **SVG content sanitization**: `sanitizeSvgString` strips any
+  `<script>`, `on*=` event-handler attribute, or `<foreignObject>`
+  from the serialized SVG before it's written, defense-in-depth on top
+  of the upstream prevention above. `auditSvgSecurity` (used in tests)
+  additionally flags external `http(s)` references.
+- **No network requests**: export renders entirely from the
+  already-loaded scene/files snapshot; the only `fetch()` calls
+  (inside `resolveFilesForSafeSvgExport`) target same-origin
+  `asset:`/`data:` URIs already covered by the existing attachment CSP
+  scope, never a remote host — verified in
+  `e2e/whiteboardExport.spec.ts`.
+- **No new Tauri capability**: downloads use the same `<a download>` +
+  `Blob` mechanism every other export in this app already uses (see
+  "Export/Import" in
+  [WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md)) — no
+  `dialog`/`fs` capability was added.
+
 ## Risks That Remain Even When Offline
 
 - **Physical/local access**: anyone with access to the logged-in macOS user

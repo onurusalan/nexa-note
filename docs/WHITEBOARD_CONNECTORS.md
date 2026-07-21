@@ -516,6 +516,17 @@ shape; this phase did not duplicate those tests specifically for
 decision-branch output, on the basis that doing so would test the
 same shared code path a second time rather than cover new ground.
 
+## Export (Phase 11)
+
+Connector labels and decision-branch structures are ordinary bound
+text/elements, so they export exactly like any other bound content —
+no special-casing needed in `whiteboardExport.ts`. Verified explicitly
+in `e2e/whiteboardExport.spec.ts`: a full-board export contains both a
+decision branch's "Yes" and "No" labels, and exporting just the
+selected decision node (not the whole board) still includes its own
+label while excluding distant, unrelated nodes. See
+[WHITEBOARD_EXPORT.md](WHITEBOARD_EXPORT.md).
+
 ## Known limitations / not yet started
 
 - Branch targets don't inherit the decision node's frame/group

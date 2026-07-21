@@ -15,6 +15,7 @@ import {
   LayoutGrid,
   Shapes,
   Spline,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useWhiteboardRepository } from "../app/RepositoryContext";
 import { useWhiteboardAutosave } from "../hooks/useWhiteboardAutosave";
@@ -38,6 +39,8 @@ import { WhiteboardComponentBrowser } from "../components/whiteboard/WhiteboardC
 import { WhiteboardConnectorPanel } from "../components/whiteboard/WhiteboardConnectorPanel";
 import { WhiteboardOnboarding } from "../components/whiteboard/WhiteboardOnboarding";
 import { WhiteboardShortcutsDialog } from "../components/whiteboard/WhiteboardShortcutsDialog";
+import { WhiteboardExportDialog } from "../components/whiteboard/WhiteboardExportDialog";
+import type { ExportOptions, ExportResult } from "../lib/whiteboard/whiteboardExport";
 import { TemplatePickerDialog } from "../components/whiteboard/TemplatePickerDialog";
 import type { WhiteboardTemplate } from "../lib/whiteboard/templates";
 import { makePageLink } from "../lib/whiteboard/pageLink";
@@ -127,6 +130,19 @@ export function WhiteboardEditorView() {
   // timing issue this avoids.
   const selectedElementIdsRef = useRef<Readonly<Record<string, boolean>>>({});
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  // A single stable snapshot taken the moment the export dialog opens
+  // — the dialog computes its live dimension estimate and performs the
+  // real export from this, never by re-reading the live Excalidraw API
+  // again mid-session, so a concurrent edit can't produce an
+  // inconsistent result and changing an option never re-serializes the
+  // scene. See docs/WHITEBOARD_EXPORT.md "Performance".
+  const exportSnapshotRef = useRef<{
+    elements: ReturnType<ExcalidrawImperativeAPI["getSceneElements"]>;
+    appState: ReturnType<ExcalidrawImperativeAPI["getAppState"]>;
+    files: ReturnType<ExcalidrawImperativeAPI["getFiles"]>;
+    selectedElementIds: Readonly<Record<string, boolean>>;
+  } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkPickerOpen, setLinkPickerOpen] = useState(false);
@@ -286,6 +302,45 @@ export function WhiteboardEditorView() {
     } catch (error) {
       logDevError("WhiteboardEditorView.export", error);
       setExportError(toUserMessage(error));
+    }
+  }
+
+  /**
+   * Opens the Phase 11 professional export dialog against a single,
+   * frozen snapshot of the live scene — the dialog itself never
+   * touches `apiRef` again, so browsing options can't drift from what
+   * the dimension estimate shows, and export always renders exactly
+   * what was live at the moment the dialog opened.
+   */
+  function handleOpenExportDialog() {
+    const api = apiRef.current;
+    if (!api) return;
+    exportSnapshotRef.current = {
+      elements: api.getSceneElements(),
+      appState: api.getAppState(),
+      files: api.getFiles(),
+      selectedElementIds: selectedElementIdsRef.current,
+    };
+    setExportError(null);
+    setExportDialogOpen(true);
+  }
+
+  async function handleAdvancedExport(options: ExportOptions): Promise<ExportResult> {
+    const snapshot = exportSnapshotRef.current;
+    if (!snapshot) return { status: "error", message: "Nothing to export." };
+    try {
+      const { performWhiteboardExport } = await import("../lib/whiteboard/whiteboardExport");
+      return await performWhiteboardExport(
+        snapshot.elements,
+        snapshot.appState,
+        snapshot.files,
+        whiteboard?.title ?? "whiteboard",
+        options,
+        snapshot.selectedElementIds,
+      );
+    } catch (error) {
+      logDevError("WhiteboardEditorView.advancedExport", error);
+      return { status: "error", message: toUserMessage(error) };
     }
   }
 
@@ -961,6 +1016,9 @@ export function WhiteboardEditorView() {
           <IconButton label="Export as SVG" onClick={() => void handleExport("svg")}>
             <Download aria-hidden="true" size={16} />
           </IconButton>
+          <IconButton label="Export options" onClick={handleOpenExportDialog}>
+            <SlidersHorizontal aria-hidden="true" size={16} />
+          </IconButton>
           <IconButton label="Link selection to page" onClick={handleOpenLinkPicker}>
             <Link2 aria-hidden="true" size={16} />
           </IconButton>
@@ -1109,6 +1167,13 @@ export function WhiteboardEditorView() {
         onSelectUserTemplate={(template) => void handleOnboardingUseTemplate(template.sceneJson)}
       />
       <WhiteboardShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <WhiteboardExportDialog
+        open={exportDialogOpen}
+        elements={exportSnapshotRef.current?.elements ?? []}
+        selectedElementIds={exportSnapshotRef.current?.selectedElementIds ?? {}}
+        onClose={() => setExportDialogOpen(false)}
+        onExport={(options) => handleAdvancedExport(options)}
+      />
     </div>
   );
 }

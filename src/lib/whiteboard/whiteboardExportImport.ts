@@ -18,7 +18,8 @@ import type { NonDeletedExcalidrawElement } from "@excalidraw/excalidraw/element
 /** A generous but real bound — rejects a clearly-corrupt-or-hostile file before ever handing it to the JSON parser. */
 const MAX_IMPORT_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
 
-function triggerDownload(blob: Blob, filename: string): void {
+/** Exported for reuse by `whiteboardExport.ts` (Phase 11's richer export dialog) — the same download mechanism, not a second one. */
+export function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -79,7 +80,8 @@ export function exportSceneJsonAsExcalidrawFile(sceneJson: string, title: string
   triggerDownload(blob, `${sanitizeFilename(title)}.excalidraw`);
 }
 
-function sanitizeFilename(title: string): string {
+/** Exported for reuse by `whiteboardExport.ts` — the same filename-safety rules, not a second implementation. */
+export function sanitizeFilename(title: string): string {
   const trimmed = title.trim() || "whiteboard";
   return trimmed.replace(/[/\\?%*:|"<>]/g, "-").slice(0, 120);
 }

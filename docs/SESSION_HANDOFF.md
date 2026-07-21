@@ -1991,13 +1991,106 @@ to build on a nondeterministic baseline:
   since no working fix was found; nothing was merged that pretends
   otherwise.
 
+### Phase 11 — Professional Whiteboard Export — **complete**
+
+A dedicated export dialog ("Export options" in the toolbar) — entire
+board or current selection, PNG or SVG, White/Current/Transparent
+background, 1×/2×/3×/4× scale, None/Small/Medium/Large padding, a live
+dimension estimate with warn/block safety thresholds — extending
+(never replacing) the existing one-click quick-export toolbar buttons.
+Full design in [WHITEBOARD_EXPORT.md](WHITEBOARD_EXPORT.md).
+
+**A real bug found and fixed while building this** (not merely tested
+around): the first working version computed the structural "export
+selection" set (`resolveExportSelection`) correctly for the dialog's
+own live dimension estimate, but never actually applied it in the real
+render path — `performWhiteboardExport` exported the *entire* scene
+regardless of the chosen scope, because the scope-resolved element
+list was computed only for display and never threaded through to the
+function that does the real work. Caught by
+`e2e/whiteboardExport.spec.ts`'s selection-export test (the "distant
+unrelated structure" assertion failed with the full board present) —
+fixed by having `performWhiteboardExport` accept `selectedElementIds`
+and apply `resolveExportSelection` itself when `scope === "selection"`,
+and by making the dialog's `selectedElementIds` prop come from the
+same frozen open-time snapshot as its `elements` (it was reading a
+live ref before, a second real inconsistency the fix also closed).
+
+Key implementation points:
+
+- Split into two modules specifically for the lazy-loading guarantee:
+  `whiteboardExportGeometry.ts` (pure, Excalidraw-free — types,
+  `resolveExportSelection`, dimension estimation, background/filename/
+  privacy helpers, SVG security audit/sanitize) is statically
+  importable by the dialog component; `whiteboardExport.ts` (the real
+  `exportToBlob`/`exportToSvg`-based renderer) is only ever reached via
+  dynamic `import()` from `WhiteboardEditorView.tsx`. Confirmed via a
+  production build grep: zero occurrences of `exportToBlob`/
+  `exportToSvg` in the eager `index-*.js` bundle.
+- `resolveExportSelection` policy (bound text/labels always follow;
+  groups and frame contents join; a selected connector never pulls in
+  its distant endpoint nodes and vice versa) — documented in the
+  module's own doc comment and covered by 11 dedicated unit tests.
+- PNG background (white/current/transparent) verified with a *real
+  pixel decode* in e2e (drawing the exported PNG onto an in-page
+  `<canvas>` and reading `getImageData`'s alpha channel), not just a
+  byte-count proxy.
+- SVG privacy: `stripInternalLinksForExport` clears any
+  `nexanote://page/` link before export (Excalidraw's SVG exporter
+  otherwise wraps a linked element in a real `<a href>`);
+  `resolveFilesForSafeSvgExport` re-fetches each local image's
+  internal `asset:`/`asset.localhost` URL and re-embeds it as a real
+  `data:` URI, since the exporter would otherwise write that internal
+  URL straight into the output file's `<image href>`.
+- Dimension safeguards (own lightweight rotated-bounds estimate, no
+  Excalidraw needed) block an unsafe render (≥120MP or either side
+  >16,000px) before the WebView is ever asked to allocate a canvas,
+  and warn (≥40MP) without blocking otherwise — checked both in the
+  dialog's UI and again inside `performWhiteboardExport` itself.
+- Write-safety: one frozen snapshot per dialog session, read-only
+  Excalidraw export calls only — verified end-to-end that the exported
+  scene JSON is byte-identical before/after both a cancelled and a
+  completed export.
+- PDF: explicitly **not implemented** — no existing trusted local PDF
+  infrastructure in this codebase is suited to rendering an arbitrary
+  canvas scene (the existing PDF tooling is built around page *text*
+  content), so no PDF option is exposed, per the directive's own
+  guidance not to add it merely to satisfy a checklist.
+
+New files: `src/lib/whiteboard/whiteboardExportGeometry.ts`,
+`whiteboardExport.ts`,
+`src/components/whiteboard/WhiteboardExportDialog.tsx`. 51 new Vitest
+tests; `e2e/whiteboardExport.spec.ts` (12 new tests) covering
+full-board PNG (signature/dimensions/scale), real pixel-level
+transparent-vs-white alpha, SVG document safety + Turkish text
+preservation, page-link privacy, structural selection resolution,
+decision-branch label export, write-safety, empty-board/empty-selection
+disabled states, a large-scene dimension warning, narrow-viewport
+layout, and a no-network audit.
+
+Full validation gate passing: `tsc --noEmit`, `eslint .`, Vitest
+(1193/1193, 89 files), Playwright (302/302, full suite, run **twice
+consecutively** per the directive's explicit requirement), `cargo
+fmt`/`clippy`/`test` all clean (184/184) though no Rust files changed,
+frontend build and `npm run tauri build -- --debug` both successful.
+
+**Known, documented limitations**: the dialog's live dimension
+estimate uses its own lightweight approximation (not Excalidraw's
+exact internal geometry) — by design, to stay Excalidraw-free and
+synchronous; the real export always uses Excalidraw's own
+authoritative bounds. No mid-render cancellation (Excalidraw's
+exporter isn't natively interruptible) — the dimension-safeguard block
+threshold is the actual prevention mechanism for unsafe exports, not a
+cancel button. No remembered export-option preferences yet.
+
 ### Remaining phases — **not started**
 
-Phase 11 (professional whiteboard export) through Phase 14 (final
-visual regression/usability audit), then FTS5 search, global search
-UI, and Cmd+K — see the directive's own text for full requirements.
-Exact next task: continue with Phase 11 (professional whiteboard
-export) as a separate commit if capacity remains.
+Phase 12 (professional whiteboard presentation mode) through Phase 14
+(final visual regression/usability audit), then FTS5 search, global
+search UI, and Cmd+K — see the directive's own text for full
+requirements. Exact next task: continue with Phase 12 (professional
+whiteboard presentation mode) as a separate commit if capacity
+remains.
 
 ## Safe resume command
 

@@ -2083,6 +2083,8 @@ exporter isn't natively interruptible) — the dimension-safeguard block
 threshold is the actual prevention mechanism for unsafe exports, not a
 cancel button. No remembered export-option preferences yet.
 
+Committed at `ddfdef7` ("Add NexaNote professional whiteboard export").
+
 ### Remaining phases — **not started**
 
 Phase 12 (professional whiteboard presentation mode) through Phase 14

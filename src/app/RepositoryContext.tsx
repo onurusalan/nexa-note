@@ -18,12 +18,15 @@ import {
   createWhiteboardRepository,
   type WhiteboardRepository,
 } from "../repositories/whiteboardRepository";
+import { createSearchRepository, type SearchRepository } from "../repositories/searchRepository";
+import { withPageSearchIndexing, withWhiteboardSearchIndexing } from "../repositories/searchIndexing";
 import { createStubAttachmentRepository } from "../testing/stubAttachmentRepository";
 import { createStubVersionRepository } from "../testing/stubVersionRepository";
 import { createStubRecoveryRepository } from "../testing/stubRecoveryRepository";
 import { createStubBackupRepository } from "../testing/stubBackupRepository";
 import { createStubTranscriptRepository } from "../testing/stubTranscriptRepository";
 import { createStubWhiteboardRepository } from "../testing/stubWhiteboardRepository";
+import { createStubSearchRepository } from "../testing/stubSearchRepository";
 import { logDevError, toUserMessage } from "../lib/errorMessages";
 
 export type BootstrapState =
@@ -37,6 +40,7 @@ export type BootstrapState =
       backupRepository: BackupRepository;
       transcriptRepository: TranscriptRepository;
       whiteboardRepository: WhiteboardRepository;
+      searchRepository: SearchRepository;
     }
   | { status: "failed"; message: string };
 
@@ -71,6 +75,8 @@ export interface RepositoryProviderProps {
   transcriptRepository?: TranscriptRepository;
   /** Test-only escape hatch mirroring `attachmentRepository`, added for offline whiteboards. */
   whiteboardRepository?: WhiteboardRepository;
+  /** Test-only escape hatch mirroring `attachmentRepository`, added Phase 14 (search foundation). */
+  searchRepository?: SearchRepository;
 }
 
 /**
@@ -90,6 +96,7 @@ export function RepositoryProvider({
   backupRepository,
   transcriptRepository,
   whiteboardRepository,
+  searchRepository,
 }: RepositoryProviderProps) {
   const [state, setState] = useState<BootstrapState>(
     repository
@@ -102,6 +109,7 @@ export function RepositoryProvider({
           backupRepository: backupRepository ?? createStubBackupRepository(),
           transcriptRepository: transcriptRepository ?? createStubTranscriptRepository(),
           whiteboardRepository: whiteboardRepository ?? createStubWhiteboardRepository(),
+          searchRepository: searchRepository ?? createStubSearchRepository(),
         }
       : { status: "initializing" },
   );
@@ -115,9 +123,15 @@ export function RepositoryProvider({
     getDb()
       .then((driver) => {
         if (cancelled) return;
+        const resolvedSearchRepository = searchRepository ?? createSearchRepository(driver);
         setState({
           status: "ready",
-          repository: repository ?? createPageRepository(driver, createTauriAtomicPageOperations()),
+          repository:
+            repository ??
+            withPageSearchIndexing(
+              createPageRepository(driver, createTauriAtomicPageOperations()),
+              resolvedSearchRepository,
+            ),
           attachmentRepository: attachmentRepository ?? createAttachmentRepository(driver),
           versionRepository:
             versionRepository ?? createVersionRepository(driver, createTauriVersionRecoveryOperations()),
@@ -125,7 +139,10 @@ export function RepositoryProvider({
             recoveryRepository ?? createRecoveryRepository(driver, createTauriVersionRecoveryOperations()),
           backupRepository: backupRepository ?? createBackupRepository(),
           transcriptRepository: transcriptRepository ?? createTranscriptRepository(),
-          whiteboardRepository: whiteboardRepository ?? createWhiteboardRepository(driver),
+          whiteboardRepository:
+            whiteboardRepository ??
+            withWhiteboardSearchIndexing(createWhiteboardRepository(driver), resolvedSearchRepository),
+          searchRepository: resolvedSearchRepository,
         });
       })
       .catch((error: unknown) => {
@@ -145,6 +162,7 @@ export function RepositoryProvider({
     backupRepository,
     transcriptRepository,
     whiteboardRepository,
+    searchRepository,
   ]);
 
   return <RepositoryContext.Provider value={state}>{children}</RepositoryContext.Provider>;
@@ -225,4 +243,13 @@ export function useWhiteboardRepository(): WhiteboardRepository {
     throw new Error("useWhiteboardRepository called before the repository was ready");
   }
   return state.whiteboardRepository;
+}
+
+/** The ready {@link SearchRepository} (Phase 14 — SQLite FTS5 search foundation). Same readiness contract as {@link usePageRepository}. */
+export function useSearchRepository(): SearchRepository {
+  const state = useBootstrapState();
+  if (state.status !== "ready") {
+    throw new Error("useSearchRepository called before the repository was ready");
+  }
+  return state.searchRepository;
 }

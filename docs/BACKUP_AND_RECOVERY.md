@@ -556,6 +556,18 @@ requests.
 - A missing attachment file is silently excluded from a backup rather than
   failing the whole backup — recorded in the manifest's count mismatch, not
   surfaced as a distinct UI warning in this phase.
+- **Phase 14's search tables need no special backup treatment.** `database/
+  nexanote.db` is the entire SQLite file (via the consistent online-backup
+  API above), so `search_documents`/`search_documents_fts`/
+  `search_index_meta` are captured automatically as part of the same
+  snapshot — no separate export step, no risk of the search index and the
+  rest of the database diverging within one backup. They are, however,
+  fully derived/rebuildable data (see
+  [SEARCH_FTS5_FOUNDATION.md](SEARCH_FTS5_FOUNDATION.md)) — a restore path,
+  when eventually built, could just as validly ship a backup with the
+  search tables stripped and rely on `SearchRepository.rebuildIndex` to
+  repopulate them from the restored pages/whiteboards, rather than treating
+  them as data that must itself survive a restore intact.
 
 ## Explicit Phase D+ Deferral
 

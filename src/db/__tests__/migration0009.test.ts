@@ -49,7 +49,7 @@ describe("migration 0009: whiteboard_thumbnails", () => {
     const applied = await driver.select<{ version: number }>(
       "SELECT version FROM schema_migrations ORDER BY version",
     );
-    expect(applied.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(applied.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it("accepts and returns a stored thumbnail data URL", async () => {

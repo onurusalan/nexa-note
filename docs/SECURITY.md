@@ -388,6 +388,59 @@ no-internal-leakage bar in what it renders and stores:
   would still leave the underlying canvas editable to anything that
   could dispatch events past it.
 
+## SQLite FTS5 Search Query Safety (Phase 14)
+
+Local search (`src/repositories/searchRepository.ts`,
+`src/lib/search/` — see
+[SEARCH_FTS5_FOUNDATION.md](SEARCH_FTS5_FOUNDATION.md)) accepts free-text
+user queries and feeds them into an FTS5 `MATCH` expression, the one
+place in this codebase where user-typed text influences SQL-adjacent
+query syntax rather than a plain parameterized value:
+
+- **No raw FTS5 syntax ever reaches `MATCH`**: every normalized query
+  token is individually double-quoted (with embedded quotes escaped)
+  by `buildFts5MatchExpression`
+  (`src/lib/search/searchQueryNormalization.ts`) before being joined
+  into the match expression, and the resulting *string* is still passed
+  as a bound parameter (`?`), never string-concatenated into the SQL
+  text itself. This neutralizes every FTS5 special operator (`*`, `OR`,
+  `AND`, `NOT`/`-`, `NEAR`, parentheses, `column:term` filters) as
+  literal search text — a user typing `OR` or `NEAR` searches for that
+  literal word, never triggers an operator. Verified with real
+  SQL-injection-shaped and FTS5-operator-shaped strings against a real
+  FTS5 database in `searchQueryNormalization.test.ts` and
+  `searchRepository.test.ts`.
+- **No FTS5 query operators are exposed to users in this phase** —
+  deliberately plain-text-only semantics; prefix/wildcard search and
+  column filters may be considered for a future phase, but only via the
+  same quoting discipline, never raw passthrough.
+- **Query length is bounded** (`MAX_SEARCH_QUERY_LENGTH`, 200 characters)
+  before normalization, and control characters (including newlines/tabs)
+  are stripped — an oversized or control-character-laden query can never
+  reach FTS5 at all.
+- **Snippet rendering never uses HTML**: `snippet()` match markers are
+  non-printable ASCII control-character sentinels
+  (`SNIPPET_MATCH_START`/`END` in `src/lib/search/searchSnippet.ts`),
+  parsed into plain-text ranges — a future results UI highlights matches
+  with ordinary React text nodes, never `dangerouslySetInnerHTML`, so
+  indexed content containing HTML/script-like text (e.g. a page that
+  literally contains `<script>` as prose) can never be interpreted as
+  markup.
+- **No path/UUID/internal-URI leakage into indexed content**: page
+  search text is the same `page_contents.plain_text` already used
+  elsewhere (produced by `extractPlainText`, which reads visible
+  text/captions only); whiteboard search text
+  (`extractWhiteboardSearchText`) reads only `.type`/`.text`/`.name`/
+  `.containerId`/`.isDeleted` from scene elements — never `.link` (where
+  a page-link card's raw `nexanote://page/<uuid>` URI lives), `.id`,
+  `.frameId`, `.customData`, or any coordinate/binary field. Search
+  identity itself (`document_key`) is namespaced as
+  `"<entityType>:<entityId>"` using the entity's own database row id —
+  never an Excalidraw element id, which can legitimately repeat across
+  template-cloned whiteboards (see
+  [WHITEBOARD_RELEASE_READINESS.md](WHITEBOARD_RELEASE_READINESS.md)
+  "Template instantiation and shared element ids").
+
 ## Risks That Remain Even When Offline
 
 - **Physical/local access**: anyone with access to the logged-in macOS user

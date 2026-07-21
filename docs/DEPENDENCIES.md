@@ -151,6 +151,28 @@ SDK (OpenAI/Whisper API, Google Speech-to-Text, Azure Speech, AWS
 Transcribe) was installed or considered — all explicitly forbidden per
 this project's offline-only requirement.
 
+## `better-sqlite3` (Test-Only — SQLite FTS5 Search Foundation)
+
+Added Phase 14 as a **devDependency only** (`better-sqlite3@^13.0.1` +
+`@types/better-sqlite3@^7.6.13`, both MIT). Never imported from
+production code — `npm run build`/`npm run tauri build` never reach
+`src/db/testing/betterSqliteDriver.ts`, since nothing outside
+`src/**/__tests__/` or `src/db/testing/` imports it. Exists solely
+because this project's other test-only SQLite driver
+(`src/db/testing/nodeSqliteDriver.ts`, wrapping Node's built-in
+`node:sqlite`) is compiled **without** FTS5 support at this project's
+Node version — verified empirically (`CREATE VIRTUAL TABLE ... USING
+fts5(...)` fails with `"no such module: fts5"`). `better-sqlite3` is a
+synchronous, actively-maintained native SQLite binding confirmed (via a
+direct test) to have real FTS5 support, including correct Turkish/
+Unicode `unicode61` tokenization. See
+[SEARCH_FTS5_FOUNDATION.md](SEARCH_FTS5_FOUNDATION.md) "FTS5 capability
+verification" for the full investigation, including why this app's
+actual *production* database (via `sqlx-sqlite`/`tauri-plugin-sql`) was
+independently confirmed to have FTS5 compiled in regardless of this
+gap in `node:sqlite` — production never depends on `better-sqlite3` at
+all.
+
 ## `lopdf` (Document Tools — PDF Merge)
 
 Added this session for local PDF manipulation (see

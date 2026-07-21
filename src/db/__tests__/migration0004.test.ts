@@ -273,7 +273,7 @@ describe("migration 0004: generalize attachments", () => {
     await runMigrations(driver, migrations);
     await expect(runMigrations(driver, migrations)).resolves.toBeUndefined();
     const applied = await driver.select<{ version: number }>("SELECT version FROM schema_migrations");
-    expect(applied.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(applied.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it("a forced failure inside migration 0004 rolls back and leaves the old attachments table intact", async () => {
@@ -286,7 +286,7 @@ describe("migration 0004: generalize attachments", () => {
     const brokenMigration0004 = {
       version: 4,
       name: "generalize_attachments",
-      up: [...migration0004GeneralizeAttachments.up, "THIS IS NOT VALID SQL"],
+      up: [...(migration0004GeneralizeAttachments.up as readonly string[]), "THIS IS NOT VALID SQL"],
     };
 
     await expect(

@@ -40,9 +40,14 @@ later session added a nullable `template_description` column to
 plain `ADD COLUMN`) to support user-saved templates — see
 [USER_WHITEBOARD_TEMPLATES.md](USER_WHITEBOARD_TEMPLATES.md). This put
 the previously-reserved `is_template`/`template_category` columns
-(from migration `0007`) to use for the first time.
-`application_settings` and `search_index` remain design-only, not yet
-created by any migration.
+(from migration `0007`) to use for the first time. **A later session
+added `search_documents`, `search_documents_fts`, and
+`search_index_meta`** (migration `0011_search_fts5`, fully additive)
+implementing the local SQLite FTS5 search foundation — see
+"`search_documents` / `search_documents_fts` / `search_index_meta`"
+below and [SEARCH_FTS5_FOUNDATION.md](SEARCH_FTS5_FOUNDATION.md).
+`application_settings` remains design-only, not yet created by any
+migration.
 
 All tables use `TEXT` UUID primary keys (see [ARCHITECTURE.md](ARCHITECTURE.md)
 rule: application entities use UUIDs), `TEXT` ISO-8601 timestamps
@@ -180,8 +185,9 @@ must also be an editable page."
   the Trash policy in docs/PHASE_1_PLAN.md). Permanent purge (from Trash,
   not yet implemented) would issue a real `DELETE`, cascading to children,
   `page_contents`, `page_versions`, `attachments`, `favorites`,
-  `recent_pages`, and `search_index` rows via FK cascade / repository-managed
-  cleanup.
+  `recent_pages`, and `search_documents`/`search_documents_fts` rows via FK
+  cascade / repository-managed cleanup (pages still have no permanent-purge
+  path as of Phase 14 — see "Delete behavior" above).
 - **Migration considerations**: `parent_id` self-FK requires
   `PRAGMA foreign_keys = ON` (enabled by `src/db/pragmas.ts` on every
   connection) and care with cascade semantics during bulk moves; nesting
@@ -488,28 +494,56 @@ runner is idempotent and safe to run on every app start.
   verified to preserve the real existing image attachment row's every
   column exactly, including its foreign key to its page.
 
-### `search_index` (SQLite FTS5)
+### `search_documents` / `search_documents_fts` / `search_index_meta` — **implemented Phase 14**
 
 **Purpose**: Global full-text search source of truth, per requirement
 "SQLite FTS5 must be used for global full-text search" and "searchable
-plain text stored separately" from rich JSON content.
+plain text stored separately" from rich JSON content. Implemented as
+described here — **not** the single `search_index` FTS5-only table
+originally sketched above (kept for history; superseded by this
+section) — via migration `0011_search_fts5`. Full design rationale,
+capability-verification methodology, and the typed
+`SearchRepository` API live in
+[SEARCH_FTS5_FOUNDATION.md](SEARCH_FTS5_FOUNDATION.md); this section
+covers only the schema shape.
 
-- Declared as `CREATE VIRTUAL TABLE search_index USING fts5(page_id UNINDEXED, title, body_text);`
-  (or `content=` external-content mode as a later optimization — undecided,
-  candidate ADR).
-- **Primary key**: FTS5 has no traditional PK; `page_id` is the join key back to `pages`.
-- **Foreign keys**: none (FTS5 virtual tables don't support real FKs); the
-  repository layer is responsible for keeping rows in sync with `pages`
-  deletes (delete the FTS row when a page is purged).
-- **Indexes**: FTS5 manages its own internal index structures.
-- **Delete behavior**: repository deletes the matching `search_index` row
-  on page purge; on soft-delete (Trash), the row is typically left
-  searchable-or-not per product decision (recommendation: exclude trashed
-  pages from search by filtering `is_trashed` via a join in the query, not
-  by deleting the FTS row, so restore doesn't require reindexing).
-- **Migration considerations**: FTS5 virtual table schema changes usually
-  require drop + recreate + repopulate, which the migration runner must
-  handle explicitly (not a simple `ALTER TABLE`).
+- **`search_documents`** (plain table) — one row per indexed page or
+  whiteboard: `id INTEGER PRIMARY KEY` (SQLite's own rowid, deliberately
+  reused as the paired FTS5 row's rowid), `document_key TEXT UNIQUE`
+  (`"<entityType>:<entityId>"`, never an Excalidraw element id — see
+  "Template instantiation and shared element ids" in
+  [WHITEBOARD_RELEASE_READINESS.md](WHITEBOARD_RELEASE_READINESS.md)),
+  `entity_type`, `entity_id`, `parent_entity_id` (nullable), `title`,
+  `content_hash`, `source_updated_at`, `indexed_at`, `is_deleted`.
+  Indexed on `(entity_type, entity_id)` (unique), `is_deleted`, and
+  `parent_entity_id`.
+- **`search_documents_fts`** — the actual `fts5` virtual table
+  (`title`, `body`, `metadata_text`, `tokenize = 'unicode61
+  remove_diacritics 2'`). A **repository-managed**, non-external-content
+  design (`searchRepository.ts` keeps it in sync explicitly on every
+  write) — deliberately not FTS5's own trigger-based external-content
+  sync feature, for simpler crash consistency and no trigger-drift risk.
+- **`search_index_meta`** — a single seeded row (`id = 1`) tracking
+  `last_rebuild_at`.
+- **Primary key / foreign keys**: as above; FTS5 virtual tables support
+  no real FKs, so the repository (not the schema) is responsible for
+  keeping `search_documents_fts` rows in sync with `search_documents`.
+- **Delete behavior**: trashing an entity deletes its FTS row entirely
+  (removed from active search) while keeping the `search_documents`
+  metadata row (`is_deleted = 1`) for restore; restoring re-inserts
+  fresh FTS content, never resurrecting stale text; permanent deletion
+  removes both rows.
+- **Migration considerations, resolved**: migration `0011`'s `up` is a
+  capability-checking function (not a fixed SQL list) — it always
+  creates the two plain tables, and only skips
+  `CREATE VIRTUAL TABLE ... USING fts5(...)` if that specific statement
+  reports the module unavailable (re-throwing any other error), so a
+  hypothetical FTS5-less environment still gets a successful migration
+  rather than blocking the whole app on startup. See
+  `src/db/migrations/0011_search_fts5.ts`'s doc comment and
+  [SEARCH_FTS5_FOUNDATION.md](SEARCH_FTS5_FOUNDATION.md) for why this
+  matters in practice today (this project's test-only `node:sqlite`
+  driver lacks FTS5; the real production driver does not).
 
 ## Future Schema Areas (Not Implemented Yet)
 

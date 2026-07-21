@@ -2272,10 +2272,91 @@ consolidated limitations table and reasoning.
 Committed at `9bc5525` ("Complete NexaNote whiteboard release-readiness
 audit").
 
+### Phase 14 — SQLite FTS5 Search Foundation — **complete**
+
+Full write-up in
+[SEARCH_FTS5_FOUNDATION.md](SEARCH_FTS5_FOUNDATION.md) — this section
+is a pointer/summary, not a duplicate. Built the complete local search
+**foundation** (schema/migration, page/whiteboard text extraction,
+incremental indexing, trash/restore/permanent-delete handling, rebuild/
+reconciliation, Turkish/Unicode tokenization, injection-safe query
+normalization, BM25 ranking, safe snippets, a typed `SearchRepository`
+API) behind `useSearchRepository()`. Deliberately did **not** build any
+Phase 15 UI (no global search screen, no Cmd+K, no results list) — out
+of scope per the directive.
+
+Key findings and fixes this phase, all genuinely empirical (not
+assumed):
+
+1. Verified FTS5 is compiled into this app's actual **production**
+   SQLite engine (a temporary Rust probe against `rusqlite`, cross-
+   checked via `Cargo.lock` that `sqlx-sqlite`/`tauri-plugin-sql`
+   resolves the identical `libsqlite3-sys` version) — then removed the
+   temporary probe file entirely.
+2. Verified `node:sqlite` (this project's existing test-only driver)
+   genuinely lacks FTS5 at this Node version — added a new, narrowly-
+   scoped, test-only third `SqlDriver` (`BetterSqliteDriver`, backed by
+   the new `better-sqlite3` **devDependency**, never reachable from
+   production code — reconfirmed absent from `npm run build`'s output
+   bundle by grep) for search tests specifically.
+3. Registering the new migration in the shared migrations list at
+   first broke **310 unrelated tests** across the whole suite — every
+   test booting a database through `NodeSqliteDriver` (which lacks
+   FTS5) failed migration `0011` outright, even tests that never touch
+   search. Root-caused and fixed by making `Migration.up` optionally a
+   capability-checking function (backward compatible; migrations 1–10
+   are untouched plain string arrays) — migration `0011` now always
+   creates its plain tables and only skips the FTS5 virtual table if
+   that specific statement reports the module unavailable, succeeding
+   everywhere instead of failing the whole app's bootstrap. Production
+   behavior is unchanged (FTS5 is always present there, so this catch
+   branch is never taken in a real build).
+4. Found and fixed a real nested-transaction bug in
+   `searchRepository.ts`'s `rebuildIndex`/`reconcileIndex` path (plain
+   `BEGIN`/`COMMIT` doesn't support nesting — a real defect in this
+   phase's own new code, not a driver quirk) by splitting each write
+   path into a non-transactional `*Core` function plus a thin
+   transaction-wrapping public entry point.
+5. Found and fixed a related bug where restoring a previously-trashed
+   document silently failed to become searchable again (an `UPDATE`
+   against an FTS rowid that trashing had already deleted is a silent
+   no-op, not an insert) — fixed by branching on whether the row was
+   previously trashed and `INSERT`-ing a fresh FTS row in that case.
+
+See [SEARCH_FTS5_FOUNDATION.md](SEARCH_FTS5_FOUNDATION.md) "The
+Nested-Transaction Bug" and "Migration Design" for the full technical
+detail on findings 3–5.
+
+Full validation gate: `tsc --noEmit` and `eslint .` clean (one
+intentional, annotated `no-control-regex` suppression for the
+control-character-stripping regex in `searchQueryNormalization.ts`);
+Vitest **1410/1410** (100 files, +122 from Phase 13's 1288/93 — 45
+`searchRepository.test.ts` + 14 `searchIndexing.test.ts` + 63 across
+`searchQueryNormalization`/`searchSnippet`/`searchContentHash`/
+`whiteboardTextExtraction`/`searchCapabilities`); Playwright run twice
+consecutively, **314/314 both times** (unchanged from Phase 13 — this
+phase added no Phase 15 UI, so no new e2e coverage was in scope);
+`cargo fmt`/`clippy`/`test` all clean (184/184, no Rust files changed —
+this phase is entirely TypeScript-side, per the existing
+migrations/repositories-in-TypeScript architecture); frontend build
+successful (reconfirmed `better-sqlite3`/`betterSqliteDriver` absent
+from the `dist/assets/*.js` output via grep); `npm run tauri build --
+--debug` successful (`.app` + `.dmg` bundled), and the built binary was
+actually launched and confirmed live via `ps` (not just compiled),
+then stopped cleanly.
+
+**No release blockers.** Every known limitation (no Phase 15 UI, no
+attachment-content indexing, no `parentEntityId` filtering yet, no
+automatic rebuild/reconcile scheduling) is a deliberate, documented
+scope boundary for this specific foundation phase, not a defect — see
+[SEARCH_FTS5_FOUNDATION.md](SEARCH_FTS5_FOUNDATION.md) "Known
+Limitations / Explicit Non-Goals This Phase".
+
 ### Remaining phases — **not started**
 
-Phase 14 — SQLite FTS5 Search Foundation, per the standing directive.
-Not started this phase (explicitly out of scope for Phase 13).
+Phase 15 — Global search UI (Cmd+K palette, results screen), per the
+standing directive. Not started this phase (explicitly out of scope
+for Phase 14's foundation-only mandate).
 
 ## Safe resume command
 
@@ -2299,3 +2380,11 @@ npm run typecheck && npm run lint && cargo test && npm run test -- --run && npx 
 - New this session: `lopdf = "0.44.0"` (Cargo dependency, MIT license —
   see [DEPENDENCIES.md](DEPENDENCIES.md)). No new Tauri capability, no
   new npm package, no new CSP allowance.
+- New in the Phase 14 session: `better-sqlite3`/`@types/better-sqlite3`
+  (npm **devDependencies** only, MIT — see
+  [DEPENDENCIES.md](DEPENDENCIES.md)). No new Cargo dependency, no new
+  Tauri capability, no new CSP allowance, no production npm dependency.
+  A temporary Rust probe file
+  (`src-tauri/src/fts5_probe_test.rs` + a one-line `mod` addition to
+  `lib.rs`) was created and fully removed within the same session — not
+  part of any commit.

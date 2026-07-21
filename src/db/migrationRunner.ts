@@ -67,8 +67,12 @@ export async function runMigrations(
   for (const migration of pending) {
     try {
       await withTransaction(driver, async () => {
-        for (const statement of migration.up) {
-          await driver.execute(statement);
+        if (typeof migration.up === "function") {
+          await migration.up(driver);
+        } else {
+          for (const statement of migration.up) {
+            await driver.execute(statement);
+          }
         }
         await driver.execute(
           "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",

@@ -241,7 +241,7 @@ test("dismissing onboarding writes no scene content, no revision, and persists a
   await expect(page.getByRole("region", { name: "Whiteboard starter" })).toHaveCount(0);
 });
 
-test("keyboard shortcuts dialog lists only implemented shortcuts, traps focus, and Escape returns to onboarding", async ({
+test("keyboard shortcuts dialog lists only implemented shortcuts (including Phase 12's real presentation shortcuts), traps focus, and Escape returns to onboarding", async ({
   page,
 }) => {
   await newBlankWhiteboard(page);
@@ -250,7 +250,13 @@ test("keyboard shortcuts dialog lists only implemented shortcuts, traps focus, a
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Undo")).toBeVisible();
   await expect(dialog.getByText("Zoom to fit")).toBeVisible();
-  await expect(dialog.getByText(/presentation/i)).toHaveCount(0);
+  // Phase 12 implemented real presentation-mode keyboard shortcuts —
+  // they're now genuinely real, so the dialog legitimately lists them
+  // (this app's own rule is "never advertise an unimplemented
+  // shortcut", not "never mention presentation at all").
+  await expect(dialog.getByText("Exit presentation")).toBeVisible();
+  await expect(dialog.getByText(/laser pointer/i)).toHaveCount(0);
+  await expect(dialog.getByText(/presenter notes/i)).toHaveCount(0);
 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);

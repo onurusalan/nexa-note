@@ -57,7 +57,7 @@ is excluded the same way.
 | Add image | Excalidraw's own native image tool, activated via `api.setActiveTool({ type: "image" })` — the exact same file-picker flow the toolbar/paste/drop already trigger. No second file picker. |
 | Add page link | The existing `PageLinkPickerDialog` for page selection, combined with `createCard()` for the new element and the existing `makePageLink()` URI scheme — necessary because, unlike the toolbar's "Link selection to page," a blank board has no pre-existing selection to attach a link to. |
 | Open component library | The exact same `WhiteboardComponentBrowser` + `handleInsertComponent` the toolbar's "Components" button already opens. |
-| View keyboard shortcuts | New (`WhiteboardShortcutsDialog.tsx`) — no reusable shortcuts UI existed before this phase. Lists only real, already-implemented shortcuts (Excalidraw's own defaults); nothing unimplemented (no presentation mode, no export shortcuts) is listed. |
+| View keyboard shortcuts | New (`WhiteboardShortcutsDialog.tsx`) — no reusable shortcuts UI existed before this phase. Lists only real, already-implemented shortcuts (Excalidraw's own defaults, plus Phase 12's real presentation-mode shortcuts once that phase landed); nothing unimplemented (e.g. a laser pointer, presenter notes, any export shortcut) is listed. |
 
 ## Viewport-aware insertion and collision policy
 
@@ -221,7 +221,11 @@ class of interception impossible by construction, not just unlikely.
   to programmatically enter text-edit mode on a specific element id
   (it's normally triggered by a real double-click/Enter interaction).
   Documented honestly rather than attempting an unstable workaround.
-- The starter action grid does not yet include Presentation Mode or
-  any export shortcut — neither exists yet in this app (Phase 11+),
-  and the directive this phase implements explicitly says not to
-  advertise unimplemented functionality.
+- The starter action grid does not include Presentation Mode or any
+  export action — onboarding is specifically about starting content
+  on a blank board, not the full toolbar; export (Phase 11) and
+  presentation (Phase 12) are reachable from the main toolbar once a
+  board has content, and the shortcuts dialog lists their real
+  shortcuts once implemented, not before (the directive both phases
+  were built under explicitly says not to advertise unimplemented
+  functionality).

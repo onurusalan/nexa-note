@@ -16,6 +16,15 @@ import { parsePageLink } from "../../lib/whiteboard/pageLink";
  * built-in backend of its own; without those props supplied, nothing
  * here can make a collaboration network call, by construction.
  */
+export interface WhiteboardAppStateSummary {
+  scrollX: number;
+  scrollY: number;
+  zoom: number;
+  activeTool: string;
+  viewModeEnabled: boolean;
+  selectedCount: number;
+}
+
 export function WhiteboardCanvas({
   initialData,
   onSceneChange,
@@ -24,7 +33,9 @@ export function WhiteboardCanvas({
   onFilesChange,
   onApiReady,
   onPageLinkOpen,
+  onAppStateSummaryChange,
   theme,
+  viewModeEnabled,
 }: {
   initialData?: ExcalidrawInitialDataState | null;
   onSceneChange?: (sceneJson: string) => void;
@@ -59,7 +70,21 @@ export function WhiteboardCanvas({
   onApiReady?: (api: ExcalidrawImperativeAPI) => void;
   /** Called when the user clicks an element whose link is a `nexanote://page/<uuid>` reference. Any other link (a real external URL) is never opened — see `parsePageLink`. */
   onPageLinkOpen?: (pageId: string) => void;
+  /**
+   * Phase 12 — a cheap, plain-number summary of viewport/tool appState
+   * (never the full `AppState` object, never scene content), fired on
+   * every change. Exists as a deliberate, minimal testing seam: e2e
+   * coverage for presentation-mode viewport/selection/tool restoration
+   * has no other way to observe internal Excalidraw state (a single
+   * `<canvas>`, not per-element DOM) — see
+   * docs/WHITEBOARD_PRESENTATION_MODE.md "Testing". Harmless to leave
+   * wired in production; it's just numbers/strings already visible
+   * in-app via the canvas itself.
+   */
+  onAppStateSummaryChange?: (summary: WhiteboardAppStateSummary) => void;
   theme?: "light" | "dark";
+  /** Phase 12 — Excalidraw's own real view-mode: blocks every editing action (draw/move/resize/delete/type/…) at the source, not via an overlay or `pointer-events: none`. See docs/WHITEBOARD_PRESENTATION_MODE.md "Read-only guarantee". */
+  viewModeEnabled?: boolean;
 }) {
   function handleChange(
     elements: readonly OrderedExcalidrawElement[],
@@ -69,6 +94,14 @@ export function WhiteboardCanvas({
     onSelectionChange?.(appState.selectedElementIds);
     onFilesChange?.(files);
     onElementsChange?.(elements);
+    onAppStateSummaryChange?.({
+      scrollX: appState.scrollX,
+      scrollY: appState.scrollY,
+      zoom: appState.zoom.value,
+      activeTool: appState.activeTool.type,
+      viewModeEnabled: appState.viewModeEnabled,
+      selectedCount: Object.values(appState.selectedElementIds).filter(Boolean).length,
+    });
     if (!onSceneChange) return;
     onSceneChange(serializeAsJSON(elements, appState, files, "database"));
   }
@@ -93,6 +126,7 @@ export function WhiteboardCanvas({
         onChange={handleChange}
         onLinkOpen={handleLinkOpen}
         theme={theme}
+        viewModeEnabled={viewModeEnabled}
         UIOptions={{
           canvasActions: {
             saveToActiveFile: false,

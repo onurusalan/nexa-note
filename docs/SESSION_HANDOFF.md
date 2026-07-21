@@ -2085,14 +2085,96 @@ cancel button. No remembered export-option preferences yet.
 
 Committed at `ddfdef7` ("Add NexaNote professional whiteboard export").
 
+### Phase 12 — Professional Whiteboard Presentation Mode — **complete**
+
+Full design in [WHITEBOARD_PRESENTATION_MODE.md](WHITEBOARD_PRESENTATION_MODE.md).
+Summary: a "Present whiteboard" toolbar entry navigates the *same live
+Excalidraw viewport* (never a second editor, never a static image
+sequence) through real frame elements as slides — or the whole canvas
+as one slide when there are no frames — with a deterministic
+row/column default ordering algorithm, an optional board-overview
+slide, keyboard-accessible (button-based, no new drag-and-drop
+dependency) reordering, real cached thumbnails reusing the Phase 9/11
+static renderer, keyboard/HUD/fullscreen navigation, strict
+topmost-first Escape layering, and exact restoration of the original
+viewport/selection/tool on exit.
+
+**Real bugs found and fixed during this phase** (not assumed-correct
+code — each caught by a genuinely failing e2e test):
+1. Excalidraw silently ignores any attempt to populate
+   `appState.selectedElementIds` via `updateScene` while
+   `viewModeEnabled` is still `true` (it accepts clearing to `{}`, but
+   not setting real ids) — traced by direct instrumentation of
+   `api.getAppState()` immediately after the `updateScene` call
+   returned empty despite a correctly-filtered payload being sent.
+   Fixed by moving selection restoration out of
+   `WhiteboardPresentation` and into a `useEffect` in
+   `WhiteboardEditorView` keyed on `activePresentation` returning to
+   `null` — guaranteed to run only after that render has committed
+   `viewModeEnabled={false}`, and after `WhiteboardCanvas`/Excalidraw's
+   own effects for the same commit (React flushes a child's effects
+   before its parent's).
+2. An unhandled `Backspace` keypress during presentation (with focus
+   outside any editable element) fell through to WebKit's own
+   "navigate back in history" default behavior, tearing down the
+   entire presentation *and* the whiteboard editor underneath it —
+   found via a real 30-second Playwright timeout, not reasoned about
+   in the abstract. Fixed by explicitly intercepting and
+   `preventDefault()`-ing `Delete`/`Backspace` in the presentation
+   keydown handler (editing was already blocked by view mode either
+   way — this is purely about preventing the *browser's* fallback
+   behavior for an unhandled key).
+3. The original pre-presentation selection has to be captured from
+   `WhiteboardEditorView`'s reactively-tracked `selectedElementIdsRef`
+   (updated on every `onSelectionChange`) at the moment "Present
+   whiteboard" is clicked — not a fresh `api.getAppState()` read taken
+   later inside `WhiteboardPresentation`'s own mount effect, which can
+   already be stale by the time it runs (the same class of timing
+   issue `WhiteboardCanvas.tsx`'s `onSelectionChange` doc comment
+   already documents for the page-link feature).
+
+New files: `src/lib/whiteboard/presentationPlan.ts`,
+`presentationPreferences.ts`, `presentationViewportMath.ts`,
+`presentationViewport.ts`, `presentationThumbnail.ts`,
+`presentationThumbnailCache.ts`,
+`src/components/whiteboard/PresentationSetupPanel.tsx`,
+`WhiteboardPresentation.tsx`. 70 new Vitest tests (44 + 13 + 13 across
+the three Excalidraw-free domain modules — `presentationViewport.ts`
+itself has no direct unit tests; see the doc's "Testing" section for
+why). `e2e/whiteboardPresentation.spec.ts` (11 new tests) covering an
+empty-board disabled state, frameless single-slide presentation with
+attempted-edit read-only verification and exact scene restoration, a
+synthetic three-frame scene (imported via `.excalidraw` file) covering
+default order/overview/real thumbnails/reordering/persistence/full
+keyboard+HUD navigation with boundary clamping, Escape layering,
+fullscreen toggling, scroll/tool/selection restoration, resize
+refitting, preference write-safety, and a no-network audit.
+`e2e/whiteboardOnboarding.spec.ts`'s shortcuts-dialog test was updated
+(not weakened) to assert the real new presentation shortcuts are now
+listed, since they're genuinely implemented.
+
+Full validation gate passing: `tsc --noEmit`, `eslint .`, Vitest
+(1263/1263, 92 files), Playwright (full suite run twice consecutively),
+`cargo fmt`/`clippy`/`test` all clean (184/184) though no Rust files
+changed, frontend build and `npm run tauri build -- --debug` both
+successful. The pre-existing documented flaky "Align top" undo test
+was left unmodified per prior explicit user authorization to proceed
+without stabilizing it.
+
+**Known, documented limitations**: no presenter notes/laser
+pointer/remote control (explicitly out of scope, not listed in the
+shortcuts dialog); slide navigator thumbnails are session-cached, not
+persisted (same tradeoff Phase 9's gallery cache already makes);
+`selectedGroupIds` restoration uses a live read at mount time rather
+than the same click-time-ref pattern as `selectedElementIds` (a
+narrower, documented gap — no group-selection e2e coverage exercises
+it today).
+
 ### Remaining phases — **not started**
 
-Phase 12 (professional whiteboard presentation mode) through Phase 14
-(final visual regression/usability audit), then FTS5 search, global
-search UI, and Cmd+K — see the directive's own text for full
-requirements. Exact next task: continue with Phase 12 (professional
-whiteboard presentation mode) as a separate commit if capacity
-remains.
+Phase 13 (final visual regression/usability audit) — or whatever the
+next directive specifies — then FTS5 search, global search UI, and
+Cmd+K — see each directive's own text for full requirements.
 
 ## Safe resume command
 

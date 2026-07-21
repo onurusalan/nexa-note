@@ -145,6 +145,17 @@ local-image/page-link privacy handling specific to this richer export
 path, and the dimension safeguards that block an unsafely large
 render before the WebView is ever asked to allocate it.
 
+### Presentation Mode (Phase 12)
+
+A sixth toolbar entry, "Present whiteboard," navigates the *same* live
+Excalidraw viewport through real frames as slides (or the whole canvas
+as one slide, frameless) — reusing Excalidraw's own `viewModeEnabled`
+for a genuine read-only guarantee, never a second editor or an
+overlay. See [WHITEBOARD_PRESENTATION_MODE.md](WHITEBOARD_PRESENTATION_MODE.md)
+for the full design, including the deterministic slide-ordering
+algorithm, keyboard/HUD/fullscreen/escape-layering behavior, and the
+exact-restoration guarantee on exit.
+
 ## Database Schema (migration `0007_whiteboards`)
 
 Three additive tables — no existing table touched:

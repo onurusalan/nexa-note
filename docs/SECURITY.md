@@ -355,6 +355,39 @@ no-internal-leakage bar than in-app rendering:
   [WHITEBOARD_ARCHITECTURE.md](WHITEBOARD_ARCHITECTURE.md)) — no
   `dialog`/`fs` capability was added.
 
+## Whiteboard Presentation Mode Privacy (Phase 12)
+
+Presentation mode (`WhiteboardPresentation.tsx`,
+`PresentationSetupPanel.tsx` — see
+[WHITEBOARD_PRESENTATION_MODE.md](WHITEBOARD_PRESENTATION_MODE.md))
+never produces an exported artifact, but is held to the same
+no-internal-leakage bar in what it renders and stores:
+
+- **No raw internal ids in the UI**: slide titles fall back to `Slide
+  N` for an unnamed frame — never the frame's element id or a UUID;
+  setup-panel warnings for an invalid frame never surface the raw id
+  either.
+- **No new Tauri capability, no network, no remote fonts/assets**:
+  viewport navigation, thumbnails, and preferences all operate on the
+  already-loaded in-memory scene/files snapshot; the only rendering
+  primitive used (`exportToBlob`, for thumbnails) is the same one
+  Phase 9/11 already audited. Verified end-to-end in
+  `e2e/whiteboardPresentation.spec.ts`'s no-external-network test.
+- **No scene, revision, or thumbnail persistence**: every
+  presentation-mode `updateScene` call is `appState`-only with
+  `captureUpdate: CaptureUpdateAction.NEVER`; preferences (overview
+  toggle, transition mode, custom order) live in plain `localStorage`,
+  never `scene_json`, and never trigger `saveWhiteboardScene` or
+  `createAutomaticRevisionIfDue` (see "Zero scene mutation" in
+  [WHITEBOARD_PRESENTATION_MODE.md](WHITEBOARD_PRESENTATION_MODE.md)
+  for exactly why the autosave hook can't be triggered by a
+  viewport-only change).
+- **Read-only is real, not cosmetic**: enforced via Excalidraw's own
+  `viewModeEnabled`, the same mechanism the library ships for exactly
+  this purpose — not an overlay or a `pointer-events` hack, which
+  would still leave the underlying canvas editable to anything that
+  could dispatch events past it.
+
 ## Risks That Remain Even When Offline
 
 - **Physical/local access**: anyone with access to the logged-in macOS user

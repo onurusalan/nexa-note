@@ -16,6 +16,7 @@ import {
   Shapes,
   Spline,
   SlidersHorizontal,
+  Presentation as PresentationIcon,
 } from "lucide-react";
 import { useWhiteboardRepository } from "../app/RepositoryContext";
 import { useWhiteboardAutosave } from "../hooks/useWhiteboardAutosave";
@@ -41,6 +42,10 @@ import { WhiteboardOnboarding } from "../components/whiteboard/WhiteboardOnboard
 import { WhiteboardShortcutsDialog } from "../components/whiteboard/WhiteboardShortcutsDialog";
 import { WhiteboardExportDialog } from "../components/whiteboard/WhiteboardExportDialog";
 import type { ExportOptions, ExportResult } from "../lib/whiteboard/whiteboardExport";
+import { PresentationSetupPanel, type StartPresentationRequest } from "../components/whiteboard/PresentationSetupPanel";
+import { WhiteboardPresentation } from "../components/whiteboard/WhiteboardPresentation";
+import type { PresentationPlan } from "../lib/whiteboard/presentationPlan";
+import type { PresentationTransitionMode } from "../lib/whiteboard/presentationPreferences";
 import { TemplatePickerDialog } from "../components/whiteboard/TemplatePickerDialog";
 import type { WhiteboardTemplate } from "../lib/whiteboard/templates";
 import { makePageLink } from "../lib/whiteboard/pageLink";
@@ -143,6 +148,33 @@ export function WhiteboardEditorView() {
     files: ReturnType<ExcalidrawImperativeAPI["getFiles"]>;
     selectedElementIds: Readonly<Record<string, boolean>>;
   } | null>(null);
+  // Phase 12 — presentation mode. A single stable snapshot taken the
+  // moment the setup panel opens, exactly like `exportSnapshotRef`
+  // above — the setup panel and the live session below never re-read
+  // the Excalidraw API themselves.
+  const presentationSnapshotRef = useRef<{
+    elements: ReturnType<ExcalidrawImperativeAPI["getSceneElements"]>;
+    appState: ReturnType<ExcalidrawImperativeAPI["getAppState"]>;
+    files: ReturnType<ExcalidrawImperativeAPI["getFiles"]>;
+  } | null>(null);
+  const [presentationSetupOpen, setPresentationSetupOpen] = useState(false);
+  const [activePresentation, setActivePresentation] = useState<{
+    plan: PresentationPlan;
+    startSlideKey: string;
+    transitionMode: PresentationTransitionMode;
+  } | null>(null);
+  // The wrapper around both the canvas and the presentation overlay —
+  // fullscreen is requested on this (never the overlay alone), and
+  // `viewModeEnabled` below is the single source of truth Excalidraw's
+  // own real read-only mode is driven from, restored to its prior
+  // value (always `false` today — no other NexaNote feature sets it
+  // yet) the instant presentation ends.
+  const presentationContainerRef = useRef<HTMLDivElement | null>(null);
+  const wasViewModeEnabledBeforePresentationRef = useRef(false);
+  const preferredStartFrameIdRef = useRef<string | null>(null);
+  const originalSelectedElementIdsRef = useRef<Readonly<Record<string, boolean>>>({});
+  const pendingSelectionRestoreRef = useRef<Readonly<Record<string, boolean>> | null>(null);
+
   const [importError, setImportError] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkPickerOpen, setLinkPickerOpen] = useState(false);
@@ -343,6 +375,93 @@ export function WhiteboardEditorView() {
       return { status: "error", message: toUserMessage(error) };
     }
   }
+
+  /**
+   * Phase 12 — opens the presentation setup panel against a fresh
+   * snapshot of the live scene, exactly like `handleOpenExportDialog`
+   * above. Guarded by the toolbar button's own `disabled={isBlank}` —
+   * this never opens for a genuinely empty board (see
+   * `isMeaningfullyBlankWhiteboard`, the same predicate the onboarding
+   * surface already relies on).
+   */
+  function handleOpenPresentationSetup() {
+    const api = apiRef.current;
+    if (!api) return;
+    const elements = api.getSceneElements();
+    presentationSnapshotRef.current = {
+      elements,
+      appState: api.getAppState(),
+      files: api.getFiles(),
+    };
+    // Captured from the reactively-tracked ref (never a fresh
+    // `api.getAppState()` read here) for the same reason
+    // `WhiteboardCanvas`'s `onSelectionChange` doc comment already
+    // explains: this very click (on a DOM button outside the canvas)
+    // can itself clear Excalidraw's live selection before a later,
+    // fresh API read would see it. This is the selection presentation
+    // restores on exit — see `originalSelectedElementIdsRef` below.
+    originalSelectedElementIdsRef.current = selectedElementIdsRef.current;
+    // Exactly one frame selected on canvas → preselected as the setup
+    // panel's start slide; anything else (none, or multiple) has no
+    // single unambiguous preference.
+    const selectedIds = Object.keys(selectedElementIdsRef.current).filter((id) => selectedElementIdsRef.current[id]);
+    const singleSelected = selectedIds.length === 1 ? elements.find((el) => el.id === selectedIds[0]) : undefined;
+    preferredStartFrameIdRef.current = singleSelected && singleSelected.type === "frame" ? singleSelected.id : null;
+    setPresentationSetupOpen(true);
+  }
+
+  /**
+   * Re-reads the canonical scene fresh right before actually starting
+   * (per docs/WHITEBOARD_PRESENTATION_MODE.md "Stale plan safety" —
+   * the setup panel's own plan could otherwise go stale if scene
+   * content changed while it was open), enables Excalidraw's own real
+   * view mode on the very same editor instance, and mounts the live
+   * session. Never creates a second editor, never touches scene
+   * elements, never autosaves.
+   */
+  function handleStartPresentation(request: StartPresentationRequest) {
+    const api = apiRef.current;
+    if (!api) return;
+    wasViewModeEnabledBeforePresentationRef.current = api.getAppState().viewModeEnabled;
+    presentationSnapshotRef.current = {
+      elements: api.getSceneElements(),
+      appState: api.getAppState(),
+      files: api.getFiles(),
+    };
+    setPresentationSetupOpen(false);
+    setActivePresentation(request);
+  }
+
+  /**
+   * `WhiteboardPresentation` already restores scroll/zoom/tool itself
+   * before calling this — `selectionToRestore` is handled separately,
+   * one render later (see the `useEffect` below), because Excalidraw's
+   * own view mode silently ignores a populated `selectedElementIds`
+   * while `viewModeEnabled` is still `true`, and it only flips back to
+   * `false` once *this* state update actually re-renders.
+   */
+  function handleExitPresentation(selectionToRestore: Readonly<Record<string, boolean>>) {
+    pendingSelectionRestoreRef.current = selectionToRestore;
+    setActivePresentation(null);
+  }
+
+  // Runs after the render where `viewModeEnabled` has already gone
+  // back to `false` — React flushes a child's effects (here,
+  // `WhiteboardCanvas`/`Excalidraw` reacting to the prop change)
+  // before the parent's on the same commit, so by the time this runs,
+  // Excalidraw is genuinely out of view mode and ready to accept a
+  // real selection again.
+  useEffect(() => {
+    if (activePresentation) return;
+    const pending = pendingSelectionRestoreRef.current;
+    if (!pending) return;
+    pendingSelectionRestoreRef.current = null;
+    const api = apiRef.current;
+    if (!api) return;
+    void import("@excalidraw/excalidraw").then(({ CaptureUpdateAction }) => {
+      api.updateScene({ appState: { selectedElementIds: pending as never }, captureUpdate: CaptureUpdateAction.NEVER });
+    });
+  }, [activePresentation]);
 
   async function handleImportFile(file: File) {
     setImportError(null);
@@ -980,6 +1099,7 @@ export function WhiteboardEditorView() {
 
   return (
     <div className="flex h-full flex-col">
+      {!activePresentation && (
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <IconButton label="Back to Whiteboards" onClick={() => void handleBack()}>
@@ -1019,6 +1139,13 @@ export function WhiteboardEditorView() {
           <IconButton label="Export options" onClick={handleOpenExportDialog}>
             <SlidersHorizontal aria-hidden="true" size={16} />
           </IconButton>
+          <IconButton
+            label={isBlank ? "Present whiteboard (add content first)" : "Present whiteboard"}
+            disabled={isBlank}
+            onClick={handleOpenPresentationSetup}
+          >
+            <PresentationIcon aria-hidden="true" size={16} />
+          </IconButton>
           <IconButton label="Link selection to page" onClick={handleOpenLinkPicker}>
             <Link2 aria-hidden="true" size={16} />
           </IconButton>
@@ -1054,7 +1181,8 @@ export function WhiteboardEditorView() {
           )}
         </div>
       </div>
-      {(exportError || importError || linkError || templateError) && (
+      )}
+      {!activePresentation && (exportError || importError || linkError || templateError) && (
         <p role="alert" className="border-b border-border px-3 py-1.5 text-xs text-destructive">
           {exportError ?? importError ?? linkError ?? templateError}
         </p>
@@ -1110,7 +1238,7 @@ export function WhiteboardEditorView() {
         onAddBoth={handleAddBothBranches}
         onAddCustom={handleAddCustomBranch}
       />
-      {state.status === "ready" && isBlank && !onboardingDismissed && (
+      {state.status === "ready" && isBlank && !onboardingDismissed && !activePresentation && (
         <WhiteboardOnboarding
           onStartFromTemplate={handleOnboardingStartFromTemplate}
           onAddSticky={handleOnboardingAddSticky}
@@ -1123,7 +1251,7 @@ export function WhiteboardEditorView() {
           onDismiss={handleDismissOnboarding}
         />
       )}
-      <div className="relative min-h-0 flex-1">
+      <div ref={presentationContainerRef} data-testid="whiteboard-canvas-area" className="relative min-h-0 flex-1">
         {state.status === "ready" && (
           <Suspense
             fallback={
@@ -1144,11 +1272,50 @@ export function WhiteboardEditorView() {
                 apiRef.current = api;
               }}
               onPageLinkOpen={(pageId) => void handlePageLinkOpen(pageId)}
+              onAppStateSummaryChange={(summary) => {
+                // Written directly to the DOM (never React state) so a
+                // 60fps smooth presentation transition never triggers a
+                // re-render of this whole view — see
+                // `WhiteboardCanvas.tsx`'s doc comment on why this
+                // testing seam exists at all.
+                const el = presentationContainerRef.current;
+                if (!el) return;
+                el.dataset.nnScrollX = String(summary.scrollX);
+                el.dataset.nnScrollY = String(summary.scrollY);
+                el.dataset.nnZoom = String(summary.zoom);
+                el.dataset.nnActiveTool = summary.activeTool;
+                el.dataset.nnViewMode = String(summary.viewModeEnabled);
+                el.dataset.nnSelectedCount = String(summary.selectedCount);
+              }}
               theme={resolvedTheme}
+              viewModeEnabled={activePresentation !== null ? true : wasViewModeEnabledBeforePresentationRef.current}
             />
           </Suspense>
         )}
+        {activePresentation && apiRef.current && (
+          <WhiteboardPresentation
+            plan={activePresentation.plan}
+            startSlideKey={activePresentation.startSlideKey}
+            transitionMode={activePresentation.transitionMode}
+            api={apiRef.current}
+            elements={presentationSnapshotRef.current?.elements ?? []}
+            originalSelectedElementIds={originalSelectedElementIdsRef.current}
+            containerRef={presentationContainerRef}
+            onExit={handleExitPresentation}
+          />
+        )}
       </div>
+      <PresentationSetupPanel
+        open={presentationSetupOpen}
+        whiteboardId={whiteboardId ?? ""}
+        whiteboardTitle={whiteboard?.title ?? "Whiteboard"}
+        elements={presentationSnapshotRef.current?.elements ?? []}
+        appState={presentationSnapshotRef.current?.appState ?? null}
+        files={presentationSnapshotRef.current?.files ?? {}}
+        preferredStartFrameId={preferredStartFrameIdRef.current}
+        onClose={() => setPresentationSetupOpen(false)}
+        onStartPresentation={handleStartPresentation}
+      />
       <PageLinkPickerDialog
         open={linkPickerOpen}
         onClose={() => setLinkPickerOpen(false)}

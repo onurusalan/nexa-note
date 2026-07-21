@@ -18,21 +18,20 @@
  * module must only ever be reached via a dynamic `await import(...)`,
  * never a static top-level import, from any eagerly-loaded file (see
  * docs/WHITEBOARD_ARCHITECTURE.md "Lazy Loading").
+ *
+ * Phase 13: the actual `exportToBlob` rendering call and blob→data-URL
+ * conversion are no longer duplicated here — both are delegated to
+ * `whiteboardThumbnail.ts`'s `renderWhiteboardThumbnail`/`blobToDataUrl`,
+ * the same two-line PNG-encoding step every whiteboard thumbnail in
+ * this app ultimately goes through, so a future change to how a
+ * thumbnail is rendered only has one place to change.
  */
 
-import { exportToBlob, loadFromBlob } from "@excalidraw/excalidraw";
+import { loadFromBlob } from "@excalidraw/excalidraw";
 import { GALLERY_THUMBNAIL_MAX_DIMENSION } from "./thumbnailConstants";
+import { renderWhiteboardThumbnail } from "./whiteboardThumbnail";
 
 export { GALLERY_THUMBNAIL_MAX_DIMENSION, PREVIEW_THUMBNAIL_MAX_DIMENSION } from "./thumbnailConstants";
-
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error ?? new Error("failed to read thumbnail blob"));
-    reader.readAsDataURL(blob);
-  });
-}
 
 /**
  * Returns `null` for an empty or genuinely invalid scene — a
@@ -50,14 +49,7 @@ export async function renderSceneThumbnailFromJson(
     const blob = new Blob([sceneJson], { type: "application/json" });
     const restored = await loadFromBlob(blob, null, null);
     if (!Array.isArray(restored.elements) || restored.elements.length === 0) return null;
-    const pngBlob = await exportToBlob({
-      elements: restored.elements,
-      appState: restored.appState,
-      files: restored.files ?? {},
-      mimeType: "image/png",
-      maxWidthOrHeight: maxDimension,
-    });
-    return blobToDataUrl(pngBlob);
+    return await renderWhiteboardThumbnail(restored.elements, restored.appState, restored.files ?? {}, maxDimension);
   } catch {
     return null;
   }

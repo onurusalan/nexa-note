@@ -2179,11 +2179,103 @@ it today).
 Committed at `80b6029` ("Add NexaNote professional whiteboard
 presentation mode").
 
+### Phase 13 — Final Whiteboard Quality and Release-Readiness Audit — **complete**
+
+Full consolidated write-up in
+[WHITEBOARD_RELEASE_READINESS.md](WHITEBOARD_RELEASE_READINESS.md) —
+this section is a pointer/summary, not a duplicate. This was an audit
+and hardening phase, not a feature phase: read every whiteboard doc,
+ran a fresh baseline, audited architecture consistency, built and
+exercised a reusable canonical scene-integrity validator, added real
+regression coverage where the audit found a genuine gap, fixed what it
+proved was broken, re-audited security/performance/accessibility
+assumptions, and produced an honest release-readiness classification.
+
+**Real work done, not just re-running existing tests**:
+1. Generalized `templateValidation.ts`'s eleven structural checks from
+   a template-authoring-only type to a generic `ValidatableElement`
+   bound (`<T extends ValidatableElement>`), so the same, already-
+   tested checks validate real canonical scenes too — no second
+   implementation.
+2. Added `src/lib/whiteboard/sceneIntegrity.ts` (new): non-finite
+   geometry/version/versionNonce/angle detection, invalid `frameId`
+   reference detection, and unsafe/malformed `link` detection (a
+   mis-parsed internal page link, or an embedded `asset:`/absolute-
+   path URL). 25 new Vitest tests.
+3. Found and fixed one real, minor duplication:
+   `sceneThumbnail.ts`/`whiteboardThumbnail.ts` each independently
+   called `exportToBlob` and did their own blob→data-URL conversion.
+   `sceneThumbnail.ts` now delegates to `whiteboardThumbnail.ts` after
+   its own `loadFromBlob` parse step. Verified via 39 rerun Playwright
+   tests across whiteboards/gallery/user-templates/presentation.
+4. Added `e2e/whiteboardCrossFeatureLifecycle.spec.ts` — one deep,
+   real mixed-feature lifecycle test (decision branches → connector
+   label → connector reversal → component insertion → layout →
+   save/reload → presentation → PNG/SVG export → user-template cloning
+   → trash/restore, all against the same board), asserting
+   `sceneIntegrity.validateCanonicalScene` at seven checkpoints. This
+   test caught a real interaction the audit had to actually reason
+   through: aligning a decision node together with its own branch
+   targets produces near-total visual overlap, tripping the
+   template-authoring-oriented overlap heuristic — not a data-
+   integrity bug (bindings/labels/versions all remained valid), just a
+   sign that heuristic is scoped to curated template content, not
+   arbitrary live edits. The test was corrected to align two
+   *connector-bound, non-overlapping* nodes instead (still proving the
+   real property: bindings survive layout), not to weaken the
+   validator.
+5. Documented a genuine, pre-existing (not Phase 12/13-introduced)
+   architectural characteristic found while writing that test: both
+   built-in and user-template instantiation copy `scene_json`
+   verbatim, so two boards created from the same template start with
+   identical element ids. Classified low-severity, non-blocking (each
+   board's `scene_json` lives in its own independent DB row, only one
+   `<Excalidraw>` instance is ever mounted at a time, nothing queries
+   across boards by element id) — the property that actually matters
+   (editing a clone never mutates its source) is what the new
+   lifecycle test verifies. See WHITEBOARD_RELEASE_READINESS.md
+   "Template instantiation and shared element ids".
+6. Grep-swept the whiteboard subsystem for unsafe network/DOM/logging
+   primitives (`fetch`/`axios`/`XMLHttpRequest`/`eval`/
+   `dangerouslySetInnerHTML`/etc.) — zero matches beyond
+   already-audited same-origin `fetch()` calls; reconfirmed CSP and
+   Tauri capabilities are unchanged (no new capability, no `fs`/
+   `dialog`/`shell`).
+7. Actually launched `npm run tauri dev` (not just `npm run build`)
+   and confirmed the real compiled binary process was live via `ps`,
+   with a clean Vite/Cargo startup log, then stopped it cleanly — a
+   genuine, if necessarily limited (no native GUI-automation tool
+   available in this environment), manual smoke test.
+
+**No release blockers were found.** Every known limitation
+(Excalidraw undo race, decision-branch frame/group non-inheritance,
+backup restore's deliberate absence, template id sharing, session-only
+thumbnail caches, export/presentation's already-documented deferred
+items) is low-severity, deliberate, and already documented somewhere
+in the doc set — consolidated, not duplicated, in
+WHITEBOARD_RELEASE_READINESS.md.
+
+Full validation gate: `tsc --noEmit` and `eslint .` clean; Vitest
+1288/1288 (93 files, +25 from `sceneIntegrity.test.ts`); Playwright run
+twice consecutively, **314/314 both times** (313 pre-existing + 1 new
+lifecycle test), zero occurrences of the known Excalidraw undo race in
+either run; `cargo fmt`/`clippy`/`test` all clean (184/184, no Rust
+files changed); frontend build successful (reconfirmed
+`zoomToFitBounds`/`exportToBlob`/`exportToSvg` still absent from the
+eager `dist/assets/index-*.js` bundles); `npm run tauri build --
+--debug` successful (`.app` + `.dmg` bundled).
+
+**Release-readiness classification: READY WITH DOCUMENTED
+LIMITATIONS.** See WHITEBOARD_RELEASE_READINESS.md for the full
+consolidated limitations table and reasoning.
+
+Committed at `<pending — see git log>` ("Complete NexaNote whiteboard
+release-readiness audit").
+
 ### Remaining phases — **not started**
 
-Phase 13 (final visual regression/usability audit) — or whatever the
-next directive specifies — then FTS5 search, global search UI, and
-Cmd+K — see each directive's own text for full requirements.
+Phase 14 — SQLite FTS5 Search Foundation, per the standing directive.
+Not started this phase (explicitly out of scope for Phase 13).
 
 ## Safe resume command
 

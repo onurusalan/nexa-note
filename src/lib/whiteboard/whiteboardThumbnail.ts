@@ -12,9 +12,10 @@ import type { NonDeletedExcalidrawElement } from "@excalidraw/excalidraw/element
  * top-level import, from any eagerly-loaded file (see
  * docs/WHITEBOARD_ARCHITECTURE.md "Lazy Loading").
  */
-const THUMBNAIL_MAX_DIMENSION = 320;
+export const THUMBNAIL_MAX_DIMENSION = 320;
 
-function blobToDataUrl(blob: Blob): Promise<string> {
+/** Shared by `sceneThumbnail.ts` (Phase 9) rather than duplicated — both ultimately render the same `exportToBlob` PNG, just from a live API snapshot vs. a parsed `sceneJson` string. */
+export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
@@ -23,11 +24,22 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-/** Returns `null` for an empty scene — an untouched whiteboard should keep showing the home screen's fixed icon, not a blank/white thumbnail. */
+/**
+ * Returns `null` for an empty scene — an untouched whiteboard should
+ * keep showing the home screen's fixed icon, not a blank/white
+ * thumbnail. `appState` accepts the same permissive
+ * `Partial<Omit<AppState, "offsetTop" | "offsetLeft">>` shape
+ * `exportToBlob` itself declares (not a full `AppState`) — a live
+ * `api.getAppState()` snapshot satisfies it, and so does
+ * `sceneThumbnail.ts`'s `loadFromBlob`-restored `RestoredAppState`,
+ * which is missing viewport-only fields (`width`/`height`/offsets)
+ * that have no meaning for a scene that was never actually mounted.
+ */
 export async function renderWhiteboardThumbnail(
   elements: readonly NonDeletedExcalidrawElement[],
-  appState: AppState,
+  appState: Partial<Omit<AppState, "offsetTop" | "offsetLeft">>,
   files: BinaryFiles,
+  maxDimension: number = THUMBNAIL_MAX_DIMENSION,
 ): Promise<string | null> {
   if (elements.length === 0) return null;
   const blob = await exportToBlob({
@@ -35,7 +47,7 @@ export async function renderWhiteboardThumbnail(
     appState,
     files,
     mimeType: "image/png",
-    maxWidthOrHeight: THUMBNAIL_MAX_DIMENSION,
+    maxWidthOrHeight: maxDimension,
   });
   return blobToDataUrl(blob);
 }

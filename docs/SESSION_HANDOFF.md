@@ -2352,6 +2352,8 @@ scope boundary for this specific foundation phase, not a defect — see
 [SEARCH_FTS5_FOUNDATION.md](SEARCH_FTS5_FOUNDATION.md) "Known
 Limitations / Explicit Non-Goals This Phase".
 
+Committed at `95157cc` ("Add NexaNote SQLite FTS5 search foundation").
+
 ### Remaining phases — **not started**
 
 Phase 15 — Global search UI (Cmd+K palette, results screen), per the
